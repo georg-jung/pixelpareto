@@ -444,15 +444,29 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
                     cicp.color_primaries, cicp.transfer_function
                 )));
             }
-        } else if info.srgb.is_none()
-            && let Some(gamma) = info.source_gamma
-        {
-            let g = gamma.into_value();
-            // sRGB is close to gamma 1/2.2 = 0.45455.
-            if (g - 0.45455).abs() > 0.01 {
-                return Err(Error::UnsupportedColor(format!(
-                    "PNG declares gamma {g:.4} without an ICC profile; only sRGB-like gamma is supported."
-                )));
+        } else if info.srgb.is_none() {
+            // gAMA/cHRM without sRGB or ICC: accept only values close to sRGB
+            // (gamma 1/2.2 ≈ 0.45455, Rec.709 primaries, D65); otherwise the
+            // image would be misread.
+            if let Some(gamma) = info.gama_chunk.or(info.source_gamma) {
+                let g = gamma.into_value();
+                if (g - 0.45455).abs() > 0.01 {
+                    return Err(Error::UnsupportedColor(format!(
+                        "PNG declares gamma {g:.4} without an ICC profile; only sRGB-like gamma is supported."
+                    )));
+                }
+            }
+            if let Some(c) = info.chrm_chunk.or(info.source_chromaticities) {
+                let srgb = [(0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
+                let got = [c.white, c.red, c.green, c.blue];
+                let off = got.iter().zip(srgb).any(|(&(x, y), (sx, sy))| {
+                    (x.into_value() - sx).abs() > 0.01 || (y.into_value() - sy).abs() > 0.01
+                });
+                if off {
+                    return Err(Error::UnsupportedColor(
+                        "PNG declares non-sRGB primaries (cHRM) without an ICC profile.".into(),
+                    ));
+                }
             }
         }
     }
