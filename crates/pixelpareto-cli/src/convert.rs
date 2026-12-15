@@ -235,7 +235,22 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
                 remove_stale_partials(&dir, &names);
             }
             let mut matched = false;
-            for p in naming::plan(&names, policy) {
+            for mut p in naming::plan(&names, policy) {
+                // A 0-byte JPEG is an interrupted write (e.g. a reservation on
+                // a file system without hard links), not a converted photo.
+                if let Planned::Skip { input, output } = &p
+                    && fs::symlink_metadata(dir.join(output))
+                        .is_ok_and(|m| m.is_file() && m.len() == 0)
+                {
+                    eprintln!(
+                        "note: {} is empty (interrupted run); it will be replaced",
+                        dir.join(output).display()
+                    );
+                    p = Planned::Replace {
+                        input: input.clone(),
+                        output: output.clone(),
+                    };
+                }
                 // Explicit files match by collision key (case/Unicode
                 // spelling may differ from the directory entry).
                 if only
@@ -606,6 +621,23 @@ mod tests {
         let mut names = list_dir(&d).unwrap();
         names.sort();
         assert_eq!(names, vec![".x.jpg.123-0.pixelpareto-partial", "same.jpg"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn empty_leftover_jpegs_are_replaced_but_real_ones_skipped() {
+        let d = tmp("empty-leftover");
+        tiny_tiff(&d.join("a.tif"));
+        tiny_tiff(&d.join("b.tif"));
+        fs::write(d.join("a.jpg"), b"").unwrap();
+        fs::write(d.join("b.jpg"), b"not empty").unwrap();
+        let _ = run(args(&[d.to_str().unwrap()])).unwrap();
+        assert!(
+            fs::read(d.join("a.jpg"))
+                .unwrap()
+                .starts_with(&[0xFF, 0xD8])
+        );
+        assert_eq!(fs::read(d.join("b.jpg")).unwrap(), b"not empty");
         fs::remove_dir_all(&d).unwrap();
     }
 }

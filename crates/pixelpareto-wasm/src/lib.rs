@@ -77,10 +77,15 @@ fn install_panic_hook() {
     });
 }
 
-/// Allocate `len` bytes for JS to fill. Returns null on allocation failure.
+/// Allocate `len` bytes for JS to fill. Returns null on allocation failure
+/// or when `len` exceeds the input size limit (callers should check the file
+/// size first and report "too large").
 #[unsafe(no_mangle)]
 pub extern "C" fn pp_alloc(len: usize) -> *mut u8 {
     install_panic_hook();
+    if len > pixelpareto_core::decode::MAX_FILE_BYTES {
+        return std::ptr::null_mut();
+    }
     let mut v: Vec<u8> = Vec::new();
     if v.try_reserve_exact(len).is_err() {
         return std::ptr::null_mut();
@@ -235,6 +240,11 @@ mod tests {
         let (status, _, json) = run(&tiff, r#"{"quality": "high"}"#);
         assert_eq!(status, 1);
         assert_eq!(json["code"], "invalid-settings");
+    }
+
+    #[test]
+    fn oversized_allocations_are_refused() {
+        assert!(pp_alloc(pixelpareto_core::decode::MAX_FILE_BYTES + 1).is_null());
     }
 
     #[test]
