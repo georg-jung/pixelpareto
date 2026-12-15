@@ -421,9 +421,11 @@ Download mode overwrites nothing on disk and never asks.
 `scripts/build-wasm.sh` builds the module twice from the same code:
 `pixelpareto.wasm` (SIMD128) and `pixelpareto-relaxed.wasm` (SIMD128 plus
 relaxed SIMD). The page loads the relaxed build when `WebAssembly.validate`
-accepts a relaxed instruction (`web/src/capabilities.ts`: Chrome/Edge 114+
-and current Firefox) and the plain build otherwise (Safari as of 2026). The
-service worker precaches both (+2.8 MB) so either works offline.
+accepts a relaxed instruction (`web/src/capabilities.ts`: Chrome/Edge 114+,
+Firefox 145+) and the plain build otherwise (Safari as of 2026). The service
+worker precaches both (+2.8 MB, although a browser uses one): simpler than a
+per-browser precache list, and a browser update that adds relaxed SIMD
+still works offline.
 
 **Why.** fast-ssim2 computes SSIMULACRA2 with fused multiply-add (one
 rounding), like the libjxl reference, through magetypes' `mul_add_portable`.
@@ -444,15 +446,18 @@ an engine that rounds twice keeps the exact software path.
 - A relaxed-only build: Safari cannot load it.
 - A faster exact software FMA: needs a fork and would recover only ~2×.
 
-**Verified (2026-12-15).** On 8 images (two Kodak, three CLIC, synthetic
-16-bit sRGB and P3, 8-bit gray), the relaxed build's SSIMULACRA2, PSNR and
-JPEG bytes are identical to the native arm64 command line. The plain build
-matches for 8-bit inputs but is 0.005–0.05 points off for 16-bit ones and
-wrote different JPEG bytes for the gray image, because its non-portable
-`mul_add` stays unfused. A side effect of the relaxed build is intended:
-zenjpeg's `mul_add` is fused there too, and relaxed min/max/truncation follow
-the CPU, as in native code. Timings: docs/benchmarks.md ("Quality
-measurement in WASM").
+**Verified (2026-12-15)** in V8 on arm64 against the native arm64 command
+line, 8 images (two Kodak, three CLIC, synthetic 16-bit sRGB and P3, 8-bit
+gray): the relaxed build's SSIMULACRA2, PSNR and JPEG bytes are identical.
+The plain build matches for 8-bit inputs but is 0.005–0.05 points off for
+16-bit ones and wrote different JPEG bytes for the gray image: its
+non-portable `mul_add` (zenjpeg, parts of fast-ssim2) stays unfused, while
+the relaxed build fuses it as native code does. Consequence: WASM output is
+no longer the same on every machine; it depends on the browser (Safari or
+not) and on whether the CPU fuses (an x86 CPU without FMA3 rounds twice and
+gets Safari's measurement speed). Relaxed min/max differ from strict ones
+only for NaN and ±0, which pixel data does not produce. Timings:
+docs/benchmarks.md ("Quality measurement in WASM").
 
 ## 17. Things deliberately not done
 

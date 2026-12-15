@@ -10,7 +10,7 @@ setup: ## Install toolchains and dependencies (Rust via rust-toolchain.toml, npm
 	rustup show active-toolchain || rustup toolchain install
 	cd web && npm ci && npx playwright install chromium
 
-wasm: ## Build the WebAssembly module into web/src/wasm/
+wasm: ## Build the WebAssembly modules (plain and relaxed SIMD) into web/src/wasm/
 	scripts/build-wasm.sh
 
 licenses: ## Generate third-party license notices (needs cargo-about)
