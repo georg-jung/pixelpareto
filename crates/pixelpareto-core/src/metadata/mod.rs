@@ -252,16 +252,17 @@ pub fn prepare(
             if r.other_written {
                 written.add("XMP");
             }
-            if settings.xmp {
-                if r.removed.location_names {
-                    removed.add(LABEL_LOCATION_NAMES);
-                }
-                if r.removed.serials {
-                    removed.add(LABEL_SERIALS);
-                }
-                if r.removed.history {
-                    removed.add("Edit history");
-                }
+        }
+        // Also when filtering left no packet to write.
+        if settings.xmp {
+            if r.removed.location_names {
+                removed.add(LABEL_LOCATION_NAMES);
+            }
+            if r.removed.serials {
+                removed.add(LABEL_SERIALS);
+            }
+            if r.removed.history {
+                removed.add("Edit history");
             }
         }
         // Unparsable XMP counts as content the switch would have dropped.
@@ -734,6 +735,18 @@ mod tests {
             assert_eq!(p.report.source_had_location, pair);
             assert_eq!(p.report.location_written, pair);
         }
+    }
+
+    #[test]
+    fn removals_are_reported_when_no_xmp_property_survives() {
+        let xmp = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:aux="http://ns.adobe.com/exif/1.0/aux/" aux:SerialNumber="12345"/></rdf:RDF>"#;
+        let src = SourceMetadata {
+            xmp: Some(xmp.as_bytes().to_vec()),
+            ..Default::default()
+        };
+        let p = prepare(&src, &MetadataSettings::default(), &FACTS);
+        assert!(p.xmp.is_none());
+        assert_eq!(p.report.removed, [LABEL_SERIALS]);
     }
 
     #[test]

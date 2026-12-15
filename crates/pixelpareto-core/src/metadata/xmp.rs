@@ -742,6 +742,8 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             }
         }
     }
+    // What the switches removed holds even when no packet is written.
+    result.removed = stats.removed;
     if body.len() + OVERHEAD > MAX_XMP_PACKET {
         result.warnings.push(format!(
             "XMP is {} KB even after filtering; a JPEG holds at most 64 KB: XMP not written",
@@ -763,7 +765,6 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
     if !stats.kept_other && !stats.kept_copyright {
         return result;
     }
-    result.removed = stats.removed;
     result.removed.gps = result.found.gps && !result.gps_written;
     result.copyright_written = stats.kept_copyright;
     result.other_written = stats.kept_other;

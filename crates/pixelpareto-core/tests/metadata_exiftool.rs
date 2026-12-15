@@ -541,6 +541,8 @@ fn rights_fixture(et: &str, name: &str) -> PathBuf {
             "-XMP-iptcCore:CreatorWorkEmail=erika@example.com",
             "-XMP-photoshop:Credit=Example Agency",
             "-XMP-photoshop:Source=Example Archive",
+            // exifEX:Photographer (Exif 3.0) is unknown to older ExifTool
+            // releases (CI: 12.76); unit tests in xmp.rs cover it.
             "-XMP-photoshop:AuthorsPosition=Photographer",
             "-XMP-plus:CopyrightOwnerName=Erika Example",
             "-IPTC:By-lineTitle=Photographer",
@@ -549,7 +551,6 @@ fn rights_fixture(et: &str, name: &str) -> PathBuf {
             "-IPTC:Contact=erika@example.com",
             "-XMP-tiff:Artist=Erika Example",
             "-XMP-tiff:Copyright=(c) 2024 Erika Example",
-            "-XMP-exifEX:Photographer=Erika Example",
             "-XMP-xmpDM:Artist=Erika Example",
             "-XMP-xmpDM:Copyright=(c) 2024 Erika Example",
             "-XMP-cc:AttributionName=Erika Example",
@@ -562,11 +563,10 @@ fn rights_fixture(et: &str, name: &str) -> PathBuf {
 }
 
 /// Every creator and copyright field of [`rights_fixture`], as exiftool names them.
-const RIGHTS: [(&str, &str); 24] = [
+const RIGHTS: [(&str, &str); 23] = [
     ("IPTC:Contact", "erika@example.com"),
     ("XMP-tiff:Artist", "Erika Example"),
     ("XMP-tiff:Copyright", "(c) 2024 Erika Example"),
-    ("XMP-exifEX:Photographer", "Erika Example"),
     ("XMP-xmpDM:Artist", "Erika Example"),
     ("XMP-xmpDM:Copyright", "(c) 2024 Erika Example"),
     ("XMP-cc:AttributionName", "Erika Example"),
