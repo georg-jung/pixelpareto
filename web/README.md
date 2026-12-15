@@ -100,8 +100,11 @@ test/
 
 Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
 `{version: 2, settings, prefs}` (`prefs.level` is the sidebar level) and
-validated field by field on load; version-1 documents are migrated with
-their settings unchanged (`settings/store.ts`, docs/decisions.md #16). Nothing
+validated field by field on load (a newer version too, best effort);
+version-1 documents are migrated with their settings unchanged, missing
+fields taking the defaults of that time (`settings/store.ts`,
+docs/decisions.md #16). The default settings are shared with the Rust core
+as `testdata/default-settings.json`. Nothing
 about files or folders is stored. (The native folder picker remembers its
 last location by itself, keyed by the id `pixelpareto`; that is browser
 state, not app storage, and Reset does not clear it.)
@@ -140,7 +143,8 @@ batch runs.
   amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
   sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.
 - Preset buttons (Smaller files, Balanced, Higher quality) set quality,
-  chroma, progressive mode and effort to that preset, to flip between them.
+  chroma, progressive mode and effort to that preset and turn target mode
+  off, to flip between them.
 - "Apply to batch" writes quality, target, chroma, progressive, effort and
   color into the settings panel and closes. Closing terminates the worker,
   which frees its memory.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import sharedDefaults from '../../../testdata/default-settings.json';
 import {
   defaultPrefs,
   defaultSettings,
@@ -25,8 +26,9 @@ import {
   metadataPreset,
   nearestStop,
   PRESETS,
-  presetById,
+  presetMeta,
   SPEEDS,
+  stopMeta,
 } from '../../src/settings/presets';
 import {
   load,
@@ -53,10 +55,11 @@ class MemStorage implements StorageLike {
 }
 
 describe('settings model', () => {
-  it('defaults are the Balanced preset and match settings.rs Settings::default()', () => {
+  it('defaults match settings.rs Settings::default() (shared vector) and are the Balanced preset', () => {
+    expect(toWireSettings(defaultSettings())).toEqual(sharedDefaults);
     expect(defaultSettings()).toEqual({
       quality: 87,
-      chroma: '444',
+      chroma: 'auto',
       progressive: 'standard',
       effort: 'balanced',
       adaptiveQuantization: true,
@@ -107,7 +110,7 @@ describe('settings model', () => {
       targetSsimulacra2: 120,
     });
     expect(s.quality).toBe(87);
-    expect(s.chroma).toBe('444');
+    expect(s.chroma).toBe('auto');
     expect(s.progressive).toBe('search');
     expect(s.effort).toBe('balanced');
     expect(s.adaptiveQuantization).toBe(true);
@@ -165,13 +168,16 @@ describe('settings store', () => {
     expect(load(st)).toEqual({ settings, prefs });
   });
 
-  it('invalid JSON, other versions and wrong shapes give defaults', () => {
+  it('invalid JSON, unknown versions and wrong shapes give defaults; newer versions are read field by field', () => {
     const d = { settings: defaultSettings(), prefs: defaultPrefs() };
     expect(parseStored(null)).toEqual(d);
     expect(parseStored('{oops')).toEqual(d);
     expect(parseStored('"string"')).toEqual(d);
-    expect(migrate({ version: 3, settings: { quality: 50 } })).toEqual(d);
     expect(migrate({ settings: { quality: 50 } })).toEqual(d);
+    expect(migrate({ version: 0, settings: { quality: 50 } })).toEqual(d);
+    const newer = migrate({ version: 3, settings: { quality: 50, future: 1 }, prefs: { level: 'expert', x: 2 } });
+    expect(newer.settings).toEqual({ ...defaultSettings(), quality: 50 });
+    expect(newer.prefs).toEqual({ ...defaultPrefs(), level: 'expert' });
     expect(migrate({ version: 1, settings: { quality: 50 }, prefs: null }).settings.quality).toBe(50);
     expect(migrate({ version: 2, settings: { quality: 50 }, prefs: null }).settings.quality).toBe(50);
   });
@@ -231,6 +237,16 @@ describe('migration from version 1', () => {
     }
   });
 
+  it('missing fields of a version-1 document take the defaults of that time', () => {
+    const m = migrate({ version: 1, settings: { quality: 80 }, prefs: {} });
+    expect(m.settings).toMatchObject({ quality: 80, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
+    expect(migrate({ version: 1, settings: {}, prefs: {} }).settings.quality).toBe(90);
+    expect(migrate({ version: 1, settings: { chroma: '420' }, prefs: {} }).settings).toMatchObject({
+      quality: 90,
+      chroma: '420',
+    });
+  });
+
   it('the old defaults (Q90 auto) open in Simple, kept exactly (shown as Custom)', () => {
     const m = migrate(v1(oldDefaults));
     expect(m.prefs.level).toBe('simple');
@@ -240,6 +256,9 @@ describe('migration from version 1', () => {
     // Old defaults with anything else non-default are Expert.
     expect(migrate(v1({ ...oldDefaults, measure: 'full' })).prefs.level).toBe('expert');
     expect(migrate(v1({ ...oldDefaults, effort: 'fast' })).prefs.level).toBe('expert');
+    // Simple does not show color, so a conversion to sRGB opens in Expert.
+    expect(migrate(v1({ ...oldDefaults, color: 'convertToSrgb' })).prefs.level).toBe('expert');
+    expect(migrate(v1({ quality: 87, color: 'convertToSrgb' })).prefs.level).toBe('expert');
   });
 
   it('anything else opens in Expert with the settings kept exactly', () => {
@@ -306,9 +325,11 @@ describe('presets', () => {
 
   it('preset values are as documented', () => {
     const v = Object.fromEntries(PRESETS.map((p) => [p.id, p.values]));
-    expect(v.smaller).toEqual({ quality: 78, chroma: '420', progressive: 'standard', effort: 'balanced' });
-    expect(v.balanced).toEqual({ quality: 87, chroma: '444', progressive: 'standard', effort: 'balanced' });
-    expect(v.higher).toEqual({ quality: 95, chroma: '444', progressive: 'standard', effort: 'balanced' });
+    expect(v.smaller).toEqual({ quality: 78, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
+    expect(v.balanced).toEqual({ quality: 87, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
+    expect(v.higher).toEqual({ quality: 95, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
+    // Automatic chroma resolves to what the benchmark measured.
+    expect(PRESETS.map((p) => presetMeta(p.values))).toEqual(['Q78 · 4:2:0', 'Q87 · 4:4:4', 'Q95 · 4:4:4']);
     expect(PRESETS.map((p) => p.typicalSize)).toEqual(['≈2.4 MB', '≈3.8 MB', '≈6.8 MB']);
   });
 
@@ -322,14 +343,17 @@ describe('presets', () => {
 
 describe('Photographer choices', () => {
   it('detail stops: Compact, Balanced and Very high are the presets; 4:4:4 from Balanced up', () => {
-    expect(DETAIL_STOPS.map((d) => [d.label, d.quality, d.chroma])).toEqual([
-      ['Smallest', 70, '420'],
-      ['Compact', presetById('smaller').values.quality, '420'],
-      ['Balanced', presetById('balanced').values.quality, '444'],
-      ['High', 90, '444'],
-      ['Very high', presetById('higher').values.quality, '444'],
-      ['Maximum', 98, '444'],
+    expect(DETAIL_STOPS.map((d) => [d.label, stopMeta(d)])).toEqual([
+      ['Smallest', 'Quality 70 · 4:2:0'],
+      ['Compact', 'Quality 78 · 4:2:0'],
+      ['Balanced', 'Quality 87 · 4:4:4'],
+      ['High', 'Quality 90 · 4:4:4'],
+      ['Very high', 'Quality 95 · 4:4:4'],
+      ['Maximum', 'Quality 98 · 4:4:4'],
     ]);
+    for (const id of ['smaller', 'balanced', 'higher'] as const) {
+      expect(detectStop(applyPreset(defaultSettings(), id))).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it('a stop sets quality and chroma only, and is detected by effective chroma', () => {
@@ -344,7 +368,8 @@ describe('Photographer choices', () => {
       expect(detectStop(s)).toBe(i);
       expect(s).toMatchObject({ effort: 'fast', progressive: 'search', targetSsimulacra2: null });
     });
-    expect(detectStop({ ...defaultSettings(), quality: 90, chroma: 'auto' })).toBe(3);
+    expect(detectStop({ ...defaultSettings(), quality: 90, chroma: '444' })).toBe(3);
+    expect(detectStop({ ...defaultSettings(), quality: 90, chroma: '420' })).toBe(-1);
     expect(detectStop({ ...defaultSettings(), quality: 88 })).toBe(-1);
     expect(detectStop({ ...defaultSettings(), targetSsimulacra2: 85 })).toBe(-1);
     // Off the scale: the slider rests on the nearest stop, the settings stay.
@@ -361,7 +386,7 @@ describe('Photographer choices', () => {
     expect(detectSpeed({ ...defaultSettings(), progressive: 'search' })).toBe('custom');
     expect(detectSpeed({ ...defaultSettings(), effort: 'fast', progressive: 'sequential' })).toBe('custom');
     const q = applySpeed(defaultSettings(), 'fast');
-    expect([q.quality, q.chroma]).toEqual([87, '444']);
+    expect([q.quality, q.chroma]).toEqual([87, 'auto']);
   });
 
   it('photo information presets map onto the metadata switches', () => {

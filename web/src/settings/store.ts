@@ -10,6 +10,7 @@ import {
   defaultMetadata,
   defaultPrefs,
   defaultSettings,
+  LEGACY_ENCODER,
   type Level,
   METADATA_KEYS,
   type Prefs,
@@ -36,7 +37,7 @@ export interface StorageLike {
 }
 
 /**
- * Parse a stored document. Invalid JSON, another version or a malformed
+ * Parse a stored document. Invalid JSON, an unknown older version or a malformed
  * shape yield defaults; individual invalid fields fall back one by one.
  */
 export function parseStored(text: string | null): Stored {
@@ -61,6 +62,7 @@ export function levelForV1(s: Settings): Level {
   const d = defaultMetadata();
   const plain =
     (detectPreset(s) !== 'custom' || isLegacyDefault(s)) &&
+    s.color === 'preserve' &&
     METADATA_KEYS.every((k) => s.metadata[k] === d[k]) &&
     s.measure === 'off' &&
     s.targetSsimulacra2 === null;
@@ -73,14 +75,15 @@ export function migrate(raw: unknown): Stored {
     return { settings: defaultSettings(), prefs: defaultPrefs() };
   }
   const r = raw as Record<string, unknown>;
-  if (r.version === STORAGE_VERSION) {
-    return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
-  }
   if (r.version === 1) {
-    const settings = sanitizeSettings(r.settings);
+    // Missing fields meant the defaults of that time.
+    const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
     return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings) } };
   }
-  // Unknown (e.g. newer) versions: do not guess, start from defaults.
+  // The current version, or a newer one (best effort: every field is validated on its own).
+  if (typeof r.version === 'number' && r.version >= STORAGE_VERSION) {
+    return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
+  }
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 

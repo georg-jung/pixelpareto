@@ -14,12 +14,12 @@ test('settings persist across reloads, never include file names, and reset', asy
   await quality.press('Enter');
   await page.getByText('Encoder details').click();
   await page
-    .locator('label:visible')
+    .locator('label')
     .filter({ hasText: /^4:2:2$/ })
     .click();
   await page.getByRole('switch', { name: 'GPS location' }).check();
   await page
-    .locator('label:visible')
+    .locator('label')
     .filter({ hasText: /^Keep both$/ })
     .click();
   await page.getByLabel('Parallel workers', { exact: true }).selectOption('3');
@@ -50,7 +50,7 @@ test('settings persist across reloads, never include file names, and reset', asy
   await expect(quality).toHaveValue('87');
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
-  await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name: 'Balanced' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toHaveValue('auto');
 });
 
@@ -74,9 +74,10 @@ test('corrupt or unknown stored settings fall back to defaults per field', async
     KEY,
   );
   await page.reload();
-  // Not a preset with default metadata → Expert; invalid fields take the defaults.
+  // Not a preset with default metadata → Expert; invalid fields of a version-1
+  // document take the defaults of that time (quality 90).
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('87');
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
   await expect(page.getByRole('switch', { name: 'Camera & capture EXIF' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Include subfolders' })).toBeChecked();
@@ -87,12 +88,14 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await gotoApp(page);
   await setLevel(page, 'Expert');
   const custom = page.locator('.custom-tag');
-  await expect(page.getByRole('radio', { name: /^Balanced Q87/ })).toBeChecked();
+  await expect(page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name: 'Balanced' })).toBeChecked();
   await expect(custom).toBeHidden();
 
   await page.getByRole('switch', { name: 'GPS location' }).check();
   await page.locator('.preset').filter({ hasText: 'Smaller files' }).click();
-  await expect(page.getByRole('radio', { name: /^Smaller files Q/ })).toBeChecked();
+  await expect(
+    page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name: 'Smaller files' }),
+  ).toBeChecked();
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('78');
   await expect(page.getByRole('switch', { name: 'GPS location' })).toBeChecked();
 
@@ -101,7 +104,7 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await page.getByRole('spinbutton', { name: 'Quality value' }).press('Enter');
   await expect(custom).toHaveText('Custom');
   for (const name of ['Smaller files', 'Balanced', 'Higher quality']) {
-    await expect(page.getByRole('radio', { name: new RegExp(`^${name} Q`) })).not.toBeChecked();
+    await expect(page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name })).not.toBeChecked();
   }
   // Effort is covered by presets too.
   await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
@@ -160,7 +163,9 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   const before = (await storedDoc(page)).settings;
   expect(before).toMatchObject({ quality: 90, effort: 'fast', metadata: { location: true } });
   await setLevel(page, 'Simple');
-  await expect(page.getByRole('radio', { name: /^Custom Q90 · 4:4:4 · Fast/ })).toBeChecked();
+  const customRadio = page.getByRole('radio', { name: 'Custom', exact: true });
+  await expect(customRadio).toBeChecked();
+  await expect(customRadio).toHaveAccessibleDescription('Q90 · 4:4:4 · Fast');
   await expect(page.getByRole('switch', { name: 'Include GPS location' })).toBeChecked();
   await setLevel(page, 'Expert');
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
@@ -172,6 +177,46 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
   await expect(levels.getByRole('radio', { name: 'Expert' })).toBeChecked();
   expect((await storedDoc(page)).settings).toEqual(before);
+});
+
+test('custom Expert settings survive Simple and Photographer; the resting stop can be chosen', async ({ page }) => {
+  await gotoApp(page);
+  await setLevel(page, 'Expert');
+  const quality = page.getByRole('spinbutton', { name: 'Quality value' });
+  await quality.fill('88');
+  await quality.press('Enter');
+  await page.getByText('Encoder details').click();
+  const pick = (group: string, label: string) =>
+    page.getByRole('group', { name: group }).getByText(label, { exact: true }).click();
+  await pick('Chroma subsampling', '4:2:2');
+  await pick('Progressive', 'Search');
+  await pick('Effort', 'Fast');
+  await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
+  const original = (await storedDoc(page)).settings;
+  expect(original).toMatchObject({
+    quality: 88,
+    chroma: '422',
+    progressive: 'search',
+    effort: 'fast',
+    measure: 'full',
+  });
+
+  await setLevel(page, 'Simple');
+  await expect(page.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+  await setLevel(page, 'Photographer');
+  const detail = page.getByRole('slider', { name: 'How much detail?' });
+  await expect(detail).toHaveValue('2'); // nearest stop: Balanced (Q87)
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Custom (Q88 · 4:2:2)');
+  await expect(detail).toHaveAccessibleDescription('Custom (Q88 · 4:2:2). Move the slider to choose a stop.');
+  await setLevel(page, 'Expert');
+  expect((await storedDoc(page)).settings).toEqual(original);
+
+  // Choosing the stop the slider rests on (Enter) applies it.
+  await setLevel(page, 'Photographer');
+  await detail.focus();
+  await page.keyboard.press('Enter');
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Balanced, Quality 87 · 4:4:4');
+  expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: 'auto', effort: 'fast' });
 });
 
 test('an old version-1 document with custom settings opens in Expert, unchanged', async ({ page }) => {
@@ -230,13 +275,14 @@ test('a version-1 document with the old defaults opens in Simple, shown as Custo
   );
   await page.reload();
   await expect(page.getByRole('radio', { name: 'Simple' })).toBeChecked();
-  const custom = page.getByRole('radio', { name: /^Custom quality 90 \(your earlier setting\)/ });
+  const custom = page.getByRole('radio', { name: 'Custom', exact: true });
   await expect(custom).toBeChecked();
+  await expect(custom).toHaveAccessibleDescription('Q90 · automatic chroma (earlier default)');
   // Presets stay selectable; then the Custom entry goes away.
   await page.locator('.choice').filter({ hasText: 'Balanced' }).click();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
   await expect(custom).toHaveCount(0);
-  expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: '444' });
+  expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: 'auto' });
 });
 
 test('Simple: hidden slow settings are named and can be turned off; brief summary', async ({ page }) => {
@@ -244,10 +290,10 @@ test('Simple: hidden slow settings are named and can be turned off; brief summar
   await setLevel(page, 'Expert');
   await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
   await setLevel(page, 'Simple');
-  const note = page.locator('.hidden-note:visible');
+  const note = page.locator('.hidden-note');
   await expect(note).toContainText('Quality check');
   await note.getByRole('button', { name: 'Turn off' }).click();
-  await expect(note).toHaveCount(0);
+  await expect(note).toBeHidden();
   expect((await storedDoc(page)).settings.measure).toBe('off');
 
   await writeFolder(page, 'brief', [
@@ -256,7 +302,7 @@ test('Simple: hidden slow settings are named and can be turned off; brief summar
   ]);
   await openFolder(page, 'brief');
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted.');
   await expect(page.locator('.summary')).toContainText('per photo');
   await expect(page.locator('.summary')).toContainText('Full resolution. Originals untouched.');
   await expect(page.locator('.summary')).not.toContainText('of source images became');
@@ -289,7 +335,9 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'paused');
-  await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeDisabled();
+  await expect(
+    page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name: 'Balanced' }),
+  ).toBeDisabled();
   await expect(page.getByRole('switch', { name: 'Include subfolders' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Explain: Subfolders' })).toBeEnabled();
   const help = page.getByRole('button', { name: 'Explain: Quality', exact: true });

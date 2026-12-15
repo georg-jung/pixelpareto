@@ -101,19 +101,20 @@ levels never changes them ([docs/ux.md](docs/ux.md)).
 | Balanced (default) | Q87 · 4:4:4 | 82.3 | ≈3.8 MB |
 | Higher quality | Q95 · 4:4:4 | 87.4 | ≈6.8 MB |
 
-Measured on 12 real 24 MP exports (docs/benchmarks.md).
+Measured on 12 real 24 MP exports (docs/benchmarks.md). The presets store
+automatic chroma, which gives the subsampling shown.
 
 | Setting | Default | What it does |
 |---|---|---|
 | Quality | 87 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 87 (4:4:4) scores a median SSIMULACRA2 of 82.3 on real 24 MP exports. |
-| Chroma | 4:4:4 | Auto: 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
+| Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
 | Progressive | Standard | Search tries 64 scan scripts (< 0.6 % smaller on 24 MP exports, ~2.5× slower; Expert only); Sequential for very old decoders. |
 | Effort | Balanced | Fast skips trellis optimization: ~2.5× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
 
-The CLI uses the same defaults (`Settings::default()`); `--chroma auto`
-picks 4:4:4 from quality 85 and 4:2:0 below.
+The CLI uses the same defaults (`Settings::default()`, checked against
+`testdata/default-settings.json` by the Rust and the web tests).
 
 ## How it works
 

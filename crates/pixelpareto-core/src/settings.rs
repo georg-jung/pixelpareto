@@ -31,12 +31,13 @@ pub struct Settings {
 }
 
 /// The defaults are the web app's Balanced preset (web/src/settings/presets.ts;
-/// docs/decisions.md #16): quality 87 with full-resolution chroma.
+/// docs/decisions.md #16): quality 87 with automatic chroma (4:4:4 there).
+/// Shared vector: testdata/default-settings.json.
 impl Default for Settings {
     fn default() -> Self {
         Self {
             quality: 87.0,
-            chroma: Chroma::S444,
+            chroma: Chroma::Auto,
             progressive: Progressive::Standard,
             effort: Effort::Balanced,
             adaptive_quantization: true,
@@ -204,6 +205,31 @@ pub enum Measure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cross-language contract: the web app's `defaultSettings()` is checked
+    /// against the same file (web/test/unit/settings.test.ts).
+    #[test]
+    fn defaults_match_the_shared_vector() {
+        let json = include_str!("../../../testdata/default-settings.json");
+        // Same values (unknown fields are rejected) …
+        assert_eq!(Settings::from_json(json).unwrap(), Settings::default());
+        // … and every field is spelled out, so none hides behind a default.
+        let shared: serde_json::Value = serde_json::from_str(json).unwrap();
+        let ours = serde_json::to_value(Settings::default()).unwrap();
+        let keys = |v: &serde_json::Value| -> Vec<String> {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.extend(
+                v["metadata"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .map(|m| format!("metadata.{m}")),
+            );
+            k.sort();
+            k
+        };
+        assert_eq!(keys(&ours), keys(&shared));
+    }
 
     #[test]
     fn defaults_round_trip_through_json() {

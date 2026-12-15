@@ -31,9 +31,10 @@ Shows only:
   and a typical size per 24 MP photo (from docs/benchmarks.md, static text):
   *Smaller files*, *Balanced* (default, "Recommended"), *Higher quality*.
   Settings that match no preset add a fourth, selected entry *Custom* with
-  a short description ("Q88 · 4:4:4 · Fast", or "quality 90 (your earlier
-  setting)" for the defaults before presets); choosing a preset replaces
-  it.
+  a short description ("Q88 · 4:4:4 · Fast", or "Q90 · automatic chroma
+  (earlier default)" for the defaults before presets); choosing a preset
+  replaces it. Each radio is named by the preset alone; size and purpose
+  are its description.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings; a non-default combination shows
   "Custom photo information".
@@ -47,21 +48,26 @@ Shows only:
 
 Hidden settings that slow things down or change results (quality check,
 target mode) are mentioned in one line with a way to turn them off
-(Photographer, which does not show them either, does the same).
+(Photographer, which does not show them either, does the same). Color is
+not a control here, so the output line says "converted to sRGB" when that
+is on.
 
 ## Photographer
 
-Four questions, plus files:
+Four questions, plus files and the Compare button:
 
-1. **How much detail?** A slider with six labelled stops: Smallest,
-   Compact, Balanced, High, Very high, Maximum. Each stop is a quality and
-   chroma pair (tooltip shows "Quality 87 · 4:4:4"). Stops at and above
-   Balanced use 4:4:4. Compact, Balanced and Very high are the three
-   presets (Q78 4:2:0, Q87, Q95); the others are Smallest Q70 4:2:0, High
-   Q90 and Maximum Q98 (4:4:4).
-   Settings on no stop show "Custom (Q88 · 4:4:4)" with the slider resting
-   on the nearest stop; moving it chooses a stop (and turns target mode
-   off, like a preset).
+1. **How much detail?** A slider with six stops: Smallest, Compact,
+   Balanced, High, Very high, Maximum. Each stop is a quality with
+   automatic chroma (tooltip shows "Quality 87 · 4:4:4");
+   stops at and above Balanced resolve to 4:4:4. Compact, Balanced and
+   Very high are the three presets (Q78, Q87, Q95); the others are
+   Smallest Q70, High Q90 and Maximum Q98. Only the ends and Balanced are
+   labelled; the hint names the current stop. Settings on no stop show
+   "Custom (Q88 · 4:2:2)" with a hollow thumb resting on the nearest stop;
+   moving the slider, or clicking it / pressing Enter or Space on the
+   resting stop, chooses a stop (and turns target mode off, like a preset).
+   The typical size is shown only with Optimized speed (it was measured
+   with balanced effort).
 2. **Speed**: *Fast* (effort fast) or *Optimized* (effort balanced, the
    default). Progressive scan search is Expert-only: it saved < 0.6 % for
    ~2.5× the encode time. Settings with scan search (or baseline) show the
@@ -77,10 +83,8 @@ Four questions, plus files:
    and capture data only: ICC and EXIF switches on, all others off), or
    *Custom* (shown when the switches match none; edit them in Expert). A
    strict allowlist mode for public sharing is a later step.
-5. **Files**: existing JPEGs (Skip / Keep both / Replace), include
-   subfolders.
-
-Plus the Compare button.
+Files: existing JPEGs (Skip / Keep both / Replace), include subfolders
+(the same controls as in Expert, moved between the two levels).
 
 ## Expert
 
@@ -110,9 +114,9 @@ SSIMULACRA2 and typical JPEG size:
 
 | Preset | Settings | SSIMULACRA2 | Size |
 |---|---|---:|---:|
-| Smaller files | Q78 4:2:0 | 76.6 | ≈2.4 MB |
-| Balanced (default) | Q87 4:4:4 | 82.3 | ≈3.8 MB |
-| Higher quality | Q95 4:4:4 | 87.4 | ≈6.8 MB |
+| Smaller files | Q78 (auto → 4:2:0) | 76.6 | ≈2.4 MB |
+| Balanced (default) | Q87 (auto → 4:4:4) | 82.3 | ≈3.8 MB |
+| Higher quality | Q95 (auto → 4:4:4) | 87.4 | ≈6.8 MB |
 
 Balanced effort stays the default: at 24 MP 4:4:4 it needs only 1–3 % fewer
 bytes than Fast for the same score (zenjpeg's legacy trellis above its size
@@ -120,9 +124,11 @@ cap; 4–6 % on small images), but it is the product's differentiator and
 Fast is one click away. 4:2:0 is the more efficient choice below
 SSIMULACRA2 ≈ 81.5, hence Smaller files uses it; going from Q84 4:2:0 to
 Q85 4:4:4 buys +2.7 SSIMULACRA2 for +24 % bytes. Measurement stays off in
-every preset. The values live in one table in
-`web/src/settings/presets.ts`; `Settings::default()` in the core equals
-Balanced.
+every preset. Chroma is stored as `auto` in every preset; its rule gives
+the subsampling above. The values live in one table in
+`web/src/settings/presets.ts` (Balanced's are the defaults in model.ts);
+`Settings::default()` in the core equals Balanced
+(testdata/default-settings.json).
 
 ## Migration
 
@@ -131,9 +137,11 @@ Stored preferences move from version 1 to 2 (same localStorage key):
 - `settings` are kept exactly (no re-encoding difference after an update).
 - `level`: absent before. A user whose stored encoder settings match a
   new preset, or are exactly the old defaults (quality 90, chroma auto,
-  standard progressive, balanced effort, AQ on), with default metadata,
-  measurement off and no target starts in Simple; the old defaults show
-  there as "Custom · quality 90 (your earlier setting)". Anyone else
+  standard progressive, balanced effort, AQ on), with color preserved,
+  default metadata, measurement off and no target starts in Simple; the
+  old defaults show there as "Custom · Q90 · automatic chroma (earlier
+  default)". Fields missing from a version-1 document take those old
+  defaults. A newer version is read field by field. Anyone else
   starts in Expert, where their choices are visible. New users start in
   Simple.
 - The old preset ids (Balanced Q90 Auto, High Fidelity, Fine Detail,

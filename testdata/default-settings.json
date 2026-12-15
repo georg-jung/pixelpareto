@@ -1,0 +1,20 @@
+{
+  "quality": 87,
+  "chroma": "auto",
+  "progressive": "standard",
+  "effort": "balanced",
+  "adaptiveQuantization": true,
+  "color": "preserve",
+  "metadata": {
+    "icc": true,
+    "exif": true,
+    "location": false,
+    "xmp": true,
+    "editHistory": false,
+    "iptc": true,
+    "dpi": true,
+    "serialNumbers": false
+  },
+  "measure": "off",
+  "targetSsimulacra2": null
+}

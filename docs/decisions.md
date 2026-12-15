@@ -428,7 +428,8 @@ switch) and a wizard (configures once, hides what is active afterwards).
 - **Switching never changes settings.** A level that cannot express the
   current settings says "Custom (Q88 · 4:4:4 · Fast)" instead of snapping
   them to the nearest choice. Only an explicit choice (preset, slider stop,
-  speed, photo-information preset, Reset) writes settings.
+  speed, photo-information preset, Reset) writes settings. The settings
+  survive any round trip through the levels unchanged (an e2e test).
 - **Choices are detected by effective values.** Chroma `auto` is resolved
   before comparing, so Q87 auto and Q87 4:4:4 are the same choice. Target
   mode never matches a preset or stop.
@@ -437,10 +438,15 @@ switch) and a wizard (configures once, hides what is active afterwards).
   Balanced Q87 4:4:4 82.3 / 3.8 MB, Higher quality Q95 4:4:4 87.4 / 6.8 MB,
   all balanced effort and standard progressive. 4:2:0 is more efficient
   below SSIMULACRA2 ≈ 81.5 (Q84 4:2:0 → Q85 4:4:4: +2.7 for +24 % bytes),
-  so only the small preset uses it. They live in one table
-  (`presets.ts`) with a one-line purpose and the typical size. Balanced is
-  the default everywhere: `Settings::default()` in the core (and so the
-  CLI) is Q87 4:4:4 too, and `auto` keeps its rule (4:4:4 from Q85).
+  so only the small preset uses it. Every preset (and every detail stop)
+  stores chroma `auto`, whose rule (4:4:4 from Q85) gives exactly these
+  subsamplings, so a user who lowers the quality later still gets the
+  automatic choice. They live in one table (`presets.ts`) with a one-line
+  purpose and the typical size; Balanced's values are the defaults in
+  model.ts. Balanced is the default everywhere: `Settings::default()` in
+  the core (and so the CLI) is Q87 with `auto` too, the old default changes
+  only in quality (90 → 87). testdata/default-settings.json is the shared
+  vector that both the Rust and the web tests compare against.
 - **Speed is effort only.** Balanced vs. fast at equal score saves just
   1–3 % at 24 MP 4:4:4 (zenjpeg's legacy trellis above its size cap; 4–6 %
   on small images); Fast Q87 scores like balanced Q85 at +2.6 % bytes and
@@ -451,14 +457,19 @@ switch) and a wizard (configures once, hides what is active afterwards).
 - **Storage moves to version 2** (same key) and keeps settings exactly: an
   update must not change the bytes a user's next batch writes. Version-1
   users whose settings are a new preset, or exactly the old defaults (Q90
-  auto, which most users never changed), with default metadata,
-  measurement off and no target open in Simple (the old defaults as a
-  Custom entry next to the presets); everyone else in Expert, where their
-  choices are visible. Reset restores settings and preferences but keeps
-  the level, which is a view choice.
+  auto, which most users never changed), with color preserved, default
+  metadata, measurement off and no target open in Simple (the old defaults
+  as a Custom entry next to the presets); everyone else in Expert, where
+  their choices are visible. Fields missing from a version-1 document take
+  the defaults of that time (Q90 auto), not today's. A document from a
+  newer version is read field by field (best effort) instead of being
+  discarded. Reset restores settings and preferences but keeps the level,
+  which is a view choice.
 - **Hidden but active**: Simple and Photographer do not show the quality
   check or target mode, so when either is on they say so in one line with a
-  "Turn off" button. Results are shown by level too: Simple and
+  "Turn off" button. Simple does not show color either: its output line
+  says "converted to sRGB" when that is on, and such users migrate to
+  Expert. Results are shown by level too: Simple and
   Photographer report size per photo and time instead of the source-vs-JPEG
   percentage, and the file table hides columns with a level attribute (CSS)
   rather than being rebuilt.

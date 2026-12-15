@@ -1378,6 +1378,15 @@ fieldset {
   display: block;
 }
 
+/* "Photographer" needs more room than the other two in a 348 px sidebar. */
+.level-switch .seg {
+  grid-template-columns: 1fr minmax(max-content, 1.3fr) 1fr;
+}
+
+.level-switch .seg-face {
+  padding: 4px 8px;
+}
+
 .hidden-note {
   padding: 10px 18px;
   background: var(--surface-2);
@@ -1501,6 +1510,29 @@ fieldset {
   left: calc(8px + (100% - 16px) * var(--at));
   transform: translateX(-50%);
   white-space: nowrap;
+}
+
+/* The ends are anchored inside the track instead of centred under it. */
+.stop:first-child {
+  left: 0;
+  transform: none;
+}
+
+.stop:last-child {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* Custom settings: the thumb rests on the nearest stop, hollow. */
+.detail-range.is-custom::-webkit-slider-thumb {
+  background: var(--bg);
+  border-color: var(--accent);
+}
+
+.detail-range.is-custom::-moz-range-thumb {
+  background: var(--bg);
+  border-color: var(--accent);
 }
 
 .cmp-presets {
@@ -1954,17 +1986,11 @@ fieldset {
     visibility: hidden;
     padding: 0;
   }
-  .files[data-level] .tr {
+  .files:is([data-level="simple"], [data-level="photographer"]) .tr {
     --cols: 100px minmax(0, 1fr) 0 76px 0 0 0 0 26px;
   }
-  .files[data-level].has-metrics .tr {
+  .files:is([data-level="simple"], [data-level="photographer"]).has-metrics .tr {
     --cols: 100px minmax(0, 1fr) 0 76px 0 60px 0 0 26px;
-  }
-  .files[data-level="expert"] .tr {
-    --cols: 100px minmax(0, 1fr) 76px 76px 70px 0 0 0 26px;
-  }
-  .files[data-level="expert"].has-metrics .tr {
-    --cols: 100px minmax(0, 1fr) 0 76px 70px 60px 0 0 26px;
   }
 }
 
@@ -2014,8 +2040,8 @@ fieldset {
     visibility: hidden;
     padding: 0;
   }
-  .files[data-level] .tr,
-  .files[data-level].has-metrics .tr {
+  .files:is([data-level="simple"], [data-level="photographer"]) .tr,
+  .files:is([data-level="simple"], [data-level="photographer"]).has-metrics .tr {
     --cols: 92px minmax(0, 1fr) 0 84px 0 0 0 0 22px;
   }
   .fout {

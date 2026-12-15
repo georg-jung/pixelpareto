@@ -19,7 +19,7 @@ USAGE:
 
 CONVERT OPTIONS:
     -q, --quality <1-100>        Quality on zenjpeg's jpegli scale [default: 87]
-        --chroma <auto|444|422|420>  auto: 4:4:4 from quality 85  [default: 444]
+        --chroma <auto|444|422|420>  auto: 4:4:4 from quality 85  [default: auto]
         --progressive <search|standard|sequential> [default: standard]
         --effort <fast|balanced>             [default: balanced]
         --no-aq                  Disable adaptive quantization (research; no effect

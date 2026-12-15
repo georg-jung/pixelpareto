@@ -109,7 +109,7 @@ test('@layout keyboard only: choose folder, start, read the result, open help', 
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
-  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted.');
   await expect(page.locator('.summary button').first()).toBeFocused();
 
   // Open a row's details with the keyboard.
@@ -170,7 +170,7 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
     downloads.push({ name: d.suggestedFilename(), bytes: readFileSync(path) });
   });
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText('✓ 3 JPEGs offered for download');
+  await expect(page.locator('.sum-title')).toHaveText('✓ 3 JPEGs offered for download.');
   await expect(page.locator('.tdetail').getByText('nested_first.jpg', { exact: true })).toBeVisible();
   await expect.poll(() => downloads.length).toBe(3);
   expect(downloads.map((d) => d.name).sort()).toEqual(['first.jpg', 'nested_first.jpg', 'third.jpg']);

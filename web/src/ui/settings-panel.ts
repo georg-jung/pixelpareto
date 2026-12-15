@@ -21,15 +21,29 @@ import {
   MAX_WORKERS,
   type MetadataSettings,
   MIN_TARGET,
+  POLICY_VALUES,
   type Prefs,
   type Progressive,
   resolveChroma,
   type Settings,
 } from '../settings/model';
-import { applyPreset, detectPreset, PRESETS } from '../settings/presets';
+import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setAttr, setText } from './dom';
-import { type Kit, type Option, photographerView, simpleView } from './settings-levels';
+import {
+  hiddenNote,
+  type Kit,
+  POLICY_LABEL,
+  photographerView,
+  presetRadios,
+  simpleView,
+  slot,
+} from './settings-levels';
+
+export interface Option<T extends string> {
+  value: T;
+  label: string;
+}
 
 export interface SettingsPanelDeps {
   get(): { settings: Settings; prefs: Prefs };
@@ -135,50 +149,44 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     );
   }
 
+  // ---------------------------------------------------------- levels kit
+  const compareButtons: HTMLButtonElement[] = [];
+  const kit: Kit = {
+    st,
+    pf,
+    setS: (s) => deps.setSettings(s),
+    updS,
+    setLevel: (level) => updP({ level }),
+    onSync: (f) => syncers.push(f),
+    downloads: deps.downloads,
+    sectionHead,
+    segmented,
+    toggle,
+    compareButton() {
+      const b = h(
+        'button',
+        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
+        'Compare quality on one of your photos…',
+      );
+      b.addEventListener('click', () => deps.compare());
+      compareButtons.push(b);
+      return b;
+    },
+  };
+
   // ---------------------------------------------------------- presets
-  const presetName = nextId('preset');
-  const presetInputs = PRESETS.map((p) => {
-    const input = h('input', { type: 'radio', name: presetName, value: p.id, class: 'sr-only' });
-    input.addEventListener('change', () => {
-      if (input.checked) deps.setSettings(applyPreset(st(), p.id));
-    });
-    return { p, input };
-  });
+  const presetHead = nextId('preset-h');
   const customBadge = h('span', { class: 'custom-tag', 'aria-live': 'polite' });
   const presetSection = h(
     'section',
-    { class: 'sec', 'aria-labelledby': `${presetName}-h` },
-    h(
-      'div',
-      { class: 'sec-head' },
-      h('h3', { class: 'label', id: `${presetName}-h` }, 'Preset'),
-      customBadge,
-      helpButton('preset', 'Presets'),
-    ),
-    h(
-      'div',
-      { class: 'presets', role: 'radiogroup', 'aria-labelledby': `${presetName}-h` },
-      ...presetInputs.map(({ p, input }) =>
-        h(
-          'label',
-          { class: 'preset' },
-          input,
-          h(
-            'span',
-            { class: 'preset-face' },
-            h('span', { class: 'preset-name' }, p.name),
-            h('span', { class: 'preset-meta mono' }, `Q${p.values.quality} · ${chromaLabel(p.values.chroma)}`),
-            h('span', { class: 'preset-sum' }, p.typicalSize),
-          ),
-        ),
-      ),
-    ),
+    { class: 'sec' },
+    sectionHead('Preset', 'preset', customBadge, presetHead),
+    presetRadios(kit, 'tiles', presetHead),
   );
   syncers.push(() => {
-    const id = detectPreset(st());
-    for (const { p, input } of presetInputs) input.checked = p.id === id;
-    setText(customBadge, id === 'custom' ? 'Custom' : '');
-    setAttr(customBadge, 'hidden', id !== 'custom');
+    const custom = detectPreset(st()) === 'custom';
+    setText(customBadge, custom ? 'Custom' : '');
+    setAttr(customBadge, 'hidden', !custom);
   });
 
   // ---------------------------------------------------------- quality
@@ -413,35 +421,29 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- batch prefs
-  /** Existing JPEGs and subfolders (Photographer and Expert each get their own). */
-  function filesFields(): HTMLElement {
-    return h(
-      'fieldset',
-      { class: 'lockable' },
-      h('legend', { class: 'sr-only' }, 'Folder options'),
-      segmented<ExistingPolicy>(
-        'Existing JPEGs',
-        [
-          { value: 'skip', label: 'Skip' },
-          { value: 'keepBoth', label: 'Keep both' },
-          { value: 'replace', label: 'Replace' },
-        ],
-        () => pf().existingPolicy,
-        (v) => updP({ existingPolicy: v }),
-        { topic: 'existing' },
+  /** Existing JPEGs and subfolders: one node, shown in Photographer or Expert. */
+  const files = h(
+    'fieldset',
+    { class: 'lockable' },
+    h('legend', { class: 'sr-only' }, 'Folder options'),
+    segmented<ExistingPolicy>(
+      'Existing JPEGs',
+      POLICY_VALUES.map((v) => ({ value: v, label: POLICY_LABEL[v] })),
+      () => pf().existingPolicy,
+      (v) => updP({ existingPolicy: v }),
+      { topic: 'existing' },
+    ),
+    h(
+      'div',
+      { class: 'field field-inline' },
+      toggle(
+        'Include subfolders',
+        () => pf().recursive,
+        (v) => updP({ recursive: v }),
       ),
-      h(
-        'div',
-        { class: 'field field-inline' },
-        toggle(
-          'Include subfolders',
-          () => pf().recursive,
-          (v) => updP({ recursive: v }),
-        ),
-        helpButton('recursive', 'Subfolders'),
-      ),
-    );
-  }
+      helpButton('recursive', 'Subfolders'),
+    ),
+  );
 
   const workersId = nextId('workers');
   const autoOption = h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`);
@@ -463,7 +465,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'section',
     { class: 'sec' },
     sectionHead('Files & performance', null),
-    filesFields(),
+    slot('files'),
     h(
       'div',
       { class: 'field field-row' },
@@ -474,36 +476,12 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- levels
-  const compareButtons: HTMLButtonElement[] = [];
-  const kit: Kit = {
-    st,
-    pf,
-    setS: (s) => deps.setSettings(s),
-    updS,
-    updP,
-    setLevel: (level) => updP({ level }),
-    onSync: (f) => syncers.push(f),
-    downloads: deps.downloads,
-    sectionHead,
-    segmented,
-    toggle,
-    filesFields,
-    compareButton() {
-      const b = h(
-        'button',
-        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
-        'Compare quality on one of your photos…',
-      );
-      b.addEventListener('click', () => deps.compare());
-      compareButtons.push(b);
-      return b;
-    },
-  };
   const views: Record<Level, HTMLElement> = {
     simple: simpleView(kit),
     photographer: photographerView(kit),
     expert: h('div', { class: 'level-view' }, encoderFieldset, filesSection),
   };
+  const shared = { files, note: hiddenNote(kit) };
   const levelSwitch = h(
     'div',
     { class: 'level-switch' },
@@ -519,9 +497,18 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       { visibleLegend: false },
     ),
   );
+  /** Shared controls move into the visible level's slot (they stay in the panel otherwise). */
+  function placeShared(level: Level): void {
+    for (const [name, node] of Object.entries(shared)) {
+      const target = views[level].querySelector(`[data-slot="${name}"]`);
+      if (target && node.parentElement !== target) target.append(node);
+    }
+  }
+  placeShared('photographer');
   syncers.push(() => {
     const level = pf().level;
     for (const [k, v] of Object.entries(views)) v.hidden = k !== level;
+    placeShared(level);
   });
 
   const lockNote = h('p', { class: 'lock-note', hidden: true }, 'Settings are locked while a batch runs.');
@@ -539,10 +526,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     views.expert,
   );
 
-  // Disable the settings themselves so the explanation buttons remain usable.
-  const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
-    '.lockable input, .lockable select, .lockable button:not(.help)',
-  );
   let compareEnabled = false;
   let locked = false;
   return {
@@ -553,6 +536,10 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     setLocked(on: boolean) {
       if (locked === on) return;
       locked = on;
+      // Disable the settings themselves so the explanation buttons remain usable.
+      const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+        '.lockable input, .lockable select, .lockable button:not(.help)',
+      );
       for (const control of controls) control.disabled = on;
       resetBtn.disabled = on;
       lockNote.hidden = !on;

@@ -50,7 +50,7 @@ test('converts a folder: names, valid JPEGs, collisions, existing files, sources
   await expect(page.getByText('renamed to avoid a name collision')).toBeVisible();
 
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText('✓ 4 photos converted');
+  await expect(page.locator('.sum-title')).toHaveText('✓ 4 photos converted.');
 
   const names = (await listFolder(page, 'shoot')).map((e) => e.path);
   expect(names).toEqual([
@@ -194,7 +194,7 @@ test('invalid files fail with a reason, valid ones succeed, retry works', async 
   ]);
   await openFolder(page, 'mixed');
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted.');
   await expect(page.locator('.failed-box')).toContainText('2 files failed');
   const names = (await listFolder(page, 'mixed')).map((e) => e.path);
   expect(names).toEqual(['cut.tif', 'fake.tif', 'good.jpg', 'good.tif', 'good2.jpg', 'good2.tif']);

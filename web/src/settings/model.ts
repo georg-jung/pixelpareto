@@ -5,7 +5,6 @@
  */
 
 import type { ExistingPolicy } from '../batch/naming';
-import { DEFAULT_PRESET, presetById } from './presets';
 
 export type Chroma = 'auto' | '444' | '422' | '420';
 export type Progressive = 'search' | 'standard' | 'sequential';
@@ -100,12 +99,18 @@ export function defaultMetadata(): MetadataSettings {
 }
 
 /**
- * The Balanced preset with default metadata; the same values as
- * `Settings::default()` in settings.rs (docs/decisions.md #16).
+ * The encoder part of the defaults: the Balanced preset (presets.ts uses
+ * these values). Same as `Settings::default()` in settings.rs; the shared
+ * vector is testdata/default-settings.json (docs/decisions.md #16).
  */
+export const DEFAULT_ENCODER = { quality: 87, chroma: 'auto', progressive: 'standard', effort: 'balanced' } as const;
+
+/** The encoder defaults before the presets, for version-1 documents (store.ts). */
+export const LEGACY_ENCODER = { quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced' } as const;
+
 export function defaultSettings(): Settings {
   return {
-    ...presetById(DEFAULT_PRESET).values,
+    ...DEFAULT_ENCODER,
     adaptiveQuantization: true,
     color: 'preserve',
     metadata: defaultMetadata(),
@@ -157,15 +162,14 @@ export function clampQuality(q: number): number {
 
 /**
  * Validate untrusted settings (from localStorage) field by field: anything
- * unknown or invalid takes its default, unknown fields are dropped. The
- * result always passes the Rust validation.
+ * missing or invalid takes its value from `d` (the defaults unless given),
+ * unknown fields are dropped. The result always passes the Rust validation.
  */
-export function sanitizeSettings(raw: unknown): Settings {
-  const d = defaultSettings();
+export function sanitizeSettings(raw: unknown, d: Settings = defaultSettings()): Settings {
   if (!isRecord(raw)) return d;
   const q = raw.quality;
   const meta = isRecord(raw.metadata) ? raw.metadata : {};
-  const metadata = defaultMetadata();
+  const metadata = { ...d.metadata };
   for (const k of METADATA_KEYS) metadata[k] = bool(meta[k], metadata[k]);
   return {
     quality:

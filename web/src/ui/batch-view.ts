@@ -9,7 +9,7 @@ import type { Capabilities } from '../capabilities';
 import type { Level } from '../settings/model';
 import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
-import { h, replace, setAttr, setText } from './dom';
+import { type Child, h, replace, setAttr, setText } from './dom';
 import * as fmt from './format';
 import { lightroomNote, lightroomSteps } from './lightroom';
 import { frontierFigure } from './logo';
@@ -48,6 +48,26 @@ interface PhaseView {
 
 function folderLabel(name: string): string {
   return `${name}/`;
+}
+
+/** Simple and Photographer: what was made (the ✓ is decoration). */
+function briefHeadline(st: Stats, cancelled: boolean, downloads: boolean): Child[] {
+  const unit = downloads ? 'JPEG' : 'photo';
+  const made = downloads ? 'offered for download' : 'converted';
+  if (cancelled) return [`Cancelled. ${fmt.plural(st.done, unit)} ${made}.`];
+  if (st.done === 0 && st.failed === 0) return ['Nothing to convert.'];
+  if (st.done === 0) return [`No ${unit}s ${made}.`];
+  return [h('span', { 'aria-hidden': 'true' }, '✓ '), `${fmt.plural(st.done, unit)} ${made}.`];
+}
+
+/** Expert: the headline with the time. */
+function fullHeadline(st: Stats, cancelled: boolean, downloads: boolean): string {
+  const took = st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : '';
+  if (cancelled) return `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${downloads ? 'offered for download' : 'written'}.`;
+  if (st.done === 0 && st.failed === 0) return 'Nothing to convert.';
+  return downloads
+    ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${took}.`
+    : `Converted ${fmt.plural(st.done, 'photo')}${took}.`;
 }
 
 export function batchView(deps: BatchViewDeps): BatchView {
@@ -444,26 +464,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
     // Simple and Photographer: what was made, not how it compares to the
     // source (that mostly measures TIFF vs. JPEG; docs/ux.md).
     const brief = deps.level() !== 'expert';
-    const verb = downloads ? 'offered for download' : 'written';
-    const nothingToDo = st.done === 0 && st.failed === 0;
     const took = st.elapsedMs ? fmt.duration(st.elapsedMs / 1000) : '';
-    const headline = brief
-      ? cancelled
-        ? `Cancelled. ${fmt.plural(st.done, downloads ? 'JPEG' : 'photo')} ${downloads ? 'offered for download' : 'converted'}.`
-        : nothingToDo
-          ? 'Nothing to convert.'
-          : st.done === 0
-            ? 'No photos converted.'
-            : downloads
-              ? `✓ ${fmt.plural(st.done, 'JPEG')} offered for download`
-              : `✓ ${fmt.plural(st.done, 'photo')} converted`
-      : cancelled
-        ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${verb}.`
-        : nothingToDo
-          ? 'Nothing to convert.'
-          : downloads
-            ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${took ? ` in ${took}` : ''}.`
-            : `Converted ${fmt.plural(st.done, 'photo')}${took ? ` in ${took}` : ''}.`;
+    const headline = brief ? briefHeadline(st, cancelled, downloads) : [fullHeadline(st, cancelled, downloads)];
     const lines: HTMLElement[] = [];
     if (st.done && brief) {
       lines.push(
@@ -473,8 +475,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
           h('span', { class: 'mono strong accent' }, fmt.bytes(st.outputBytesDone)),
           ' total · ',
           h('span', { class: 'mono strong' }, fmt.bytes(st.outputBytesDone / st.done)),
-          ' per photo',
-          took ? ` · ${took}` : '',
+          downloads ? ' per JPEG' : ' per photo',
+          took ? ` · ${took}.` : '.',
         ),
         h('p', null, 'Full resolution. Originals untouched.'),
       );
@@ -567,7 +569,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         cancelled ? 'Cancelled' : 'Done',
         h('div', { class: 'btn-row' }, cancelled && remaining > 0 ? cont : null, again, another),
       ),
-      h('h1', { class: 'sum-title', id: 'sum-h' }, headline),
+      h('h1', { class: 'sum-title', id: 'sum-h' }, ...headline),
       ...lines,
       failedBox,
       verify,

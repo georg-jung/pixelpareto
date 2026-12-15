@@ -9,9 +9,11 @@
 import {
   type Chroma,
   chromaLabel,
+  DEFAULT_ENCODER,
   defaultMetadata,
   type Effort,
   effectiveChroma,
+  LEGACY_ENCODER,
   METADATA_KEYS,
   type MetadataSettings,
   type Progressive,
@@ -25,7 +27,7 @@ export type PresetId = 'smaller' | 'balanced' | 'higher';
 
 export interface PresetValues {
   quality: number;
-  chroma: Exclude<Chroma, 'auto'>;
+  chroma: Chroma;
   progressive: Progressive;
   effort: Effort;
 }
@@ -42,8 +44,9 @@ export interface Preset {
 
 /**
  * Values and typical sizes from the preset benchmark on 12 real 24 MP
- * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #16). This
- * table is the only place they live.
+ * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #16). Chroma is
+ * `auto` everywhere (Q78 → 4:2:0, Q87/Q95 → 4:4:4). Balanced is the
+ * default, so its values come from model.ts.
  */
 export const PRESETS: readonly Preset[] = [
   {
@@ -51,25 +54,23 @@ export const PRESETS: readonly Preset[] = [
     name: 'Smaller files',
     summary: 'For sharing and the web.',
     typicalSize: '≈2.4 MB',
-    values: { quality: 78, chroma: '420', progressive: 'standard', effort: 'balanced' },
+    values: { quality: 78, chroma: 'auto', progressive: 'standard', effort: 'balanced' },
   },
   {
     id: 'balanced',
     name: 'Balanced',
     summary: 'Hard to tell from the original. For everyday use.',
     typicalSize: '≈3.8 MB',
-    values: { quality: 87, chroma: '444', progressive: 'standard', effort: 'balanced' },
+    values: { ...DEFAULT_ENCODER },
   },
   {
     id: 'higher',
     name: 'Higher quality',
     summary: 'For printing and close inspection.',
     typicalSize: '≈6.8 MB',
-    values: { quality: 95, chroma: '444', progressive: 'standard', effort: 'balanced' },
+    values: { quality: 95, chroma: 'auto', progressive: 'standard', effort: 'balanced' },
   },
 ];
-
-export const DEFAULT_PRESET: PresetId = 'balanced';
 
 export function presetById(id: PresetId): Preset {
   return PRESETS.find((p) => p.id === id) as Preset;
@@ -81,11 +82,21 @@ export function detectPreset(s: Settings): PresetId | 'custom' {
   const chroma = resolveChroma(s.chroma, s.quality);
   for (const p of PRESETS) {
     const v = p.values;
-    if (s.quality === v.quality && chroma === v.chroma && s.progressive === v.progressive && s.effort === v.effort) {
+    if (
+      s.quality === v.quality &&
+      chroma === resolveChroma(v.chroma, v.quality) &&
+      s.progressive === v.progressive &&
+      s.effort === v.effort
+    ) {
       return p.id;
     }
   }
   return 'custom';
+}
+
+/** "Q87 · 4:4:4": quality and the chroma it resolves to. */
+export function presetMeta(v: PresetValues): string {
+  return `Q${v.quality} · ${chromaLabel(resolveChroma(v.chroma, v.quality))}`;
 }
 
 /** The preset's name, or "Custom". */
@@ -105,11 +116,12 @@ export function applyPreset(s: Settings, id: PresetId): Settings {
  * Simple after the update, with these settings shown as Custom.
  */
 export function isLegacyDefault(s: Settings): boolean {
+  const l = LEGACY_ENCODER;
   return (
-    s.quality === 90 &&
-    s.chroma === 'auto' &&
-    s.progressive === 'standard' &&
-    s.effort === 'balanced' &&
+    s.quality === l.quality &&
+    s.chroma === l.chroma &&
+    s.progressive === l.progressive &&
+    s.effort === l.effort &&
     s.adaptiveQuantization &&
     s.targetSsimulacra2 === null
   );
@@ -117,32 +129,32 @@ export function isLegacyDefault(s: Settings): boolean {
 
 // ------------------------------------------------------------ detail stops (Photographer)
 
+/** A stop is a quality with automatic chroma (4:4:4 from Q85, so from Balanced up). */
 export interface DetailStop {
   label: string;
   quality: number;
-  chroma: Exclude<Chroma, 'auto'>;
 }
-
-const stopOf = (label: string, id: PresetId): DetailStop => {
-  const v = presetById(id).values;
-  return { label, quality: v.quality, chroma: v.chroma };
-};
 
 /** The detail slider, smallest first. Compact, Balanced and Very high are the three presets. */
 export const DETAIL_STOPS: readonly DetailStop[] = [
-  { label: 'Smallest', quality: 70, chroma: '420' },
-  stopOf('Compact', 'smaller'),
-  stopOf('Balanced', 'balanced'),
-  { label: 'High', quality: 90, chroma: '444' },
-  stopOf('Very high', 'higher'),
-  { label: 'Maximum', quality: 98, chroma: '444' },
+  { label: 'Smallest', quality: 70 },
+  { label: 'Compact', quality: presetById('smaller').values.quality },
+  { label: 'Balanced', quality: presetById('balanced').values.quality },
+  { label: 'High', quality: 90 },
+  { label: 'Very high', quality: presetById('higher').values.quality },
+  { label: 'Maximum', quality: 98 },
 ];
 
-/** Index of the stop the settings are on, or -1 (target mode counts as off the scale). */
+/** "Quality 87 · 4:4:4". */
+export function stopMeta(d: DetailStop): string {
+  return `Quality ${d.quality} · ${chromaLabel(resolveChroma('auto', d.quality))}`;
+}
+
+/** Index of the stop the settings are on (effective chroma), or -1 (target mode counts as off the scale). */
 export function detectStop(s: Settings): number {
   if (s.targetSsimulacra2 !== null) return -1;
   const chroma = resolveChroma(s.chroma, s.quality);
-  return DETAIL_STOPS.findIndex((d) => d.quality === s.quality && d.chroma === chroma);
+  return DETAIL_STOPS.findIndex((d) => d.quality === s.quality && resolveChroma('auto', d.quality) === chroma);
 }
 
 /** The stop closest in quality, where the slider rests while the settings are custom. */
@@ -157,7 +169,7 @@ export function nearestStop(s: Settings): number {
 export function applyStop(s: Settings, index: number): Settings {
   const d = DETAIL_STOPS[index];
   if (!d) return s;
-  return { ...s, quality: d.quality, chroma: d.chroma, targetSsimulacra2: null };
+  return { ...s, quality: d.quality, chroma: 'auto', targetSsimulacra2: null };
 }
 
 // ------------------------------------------------------------ speed (Photographer)

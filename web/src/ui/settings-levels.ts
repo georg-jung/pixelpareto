@@ -1,12 +1,13 @@
 /**
- * The Simple and Photographer levels of the settings sidebar (docs/ux.md).
- * They show named choices over the same Settings as Expert: a level never
- * changes settings by itself, and settings it cannot express show as
- * "Custom (…)" until the user picks something.
+ * The Simple and Photographer levels of the settings sidebar (docs/ux.md),
+ * plus the preset radios Simple and Expert share. They show named choices
+ * over the same Settings as Expert: a level never changes settings by
+ * itself, and settings it cannot express show as "Custom" until the user
+ * picks something.
  */
 
 import type { ExistingPolicy } from '../batch/naming';
-import { type ColorHandling, chromaLabel, type Prefs, type Settings } from '../settings/model';
+import type { ColorHandling, Prefs, Settings } from '../settings/model';
 import {
   applyMetadataPreset,
   applyPreset,
@@ -23,16 +24,14 @@ import {
   type MetadataPresetId,
   nearestStop,
   PRESETS,
+  presetMeta,
   SPEEDS,
   type SpeedId,
+  stopMeta,
 } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setText } from './dom';
-
-export interface Option<T extends string> {
-  value: T;
-  label: string;
-}
+import type { Option } from './settings-panel';
 
 /** What the levels need from the panel: state, updates and the shared controls. */
 export interface Kit {
@@ -40,7 +39,6 @@ export interface Kit {
   pf(): Prefs;
   setS(s: Settings): void;
   updS(patch: Partial<Settings>): void;
-  updP(patch: Partial<Prefs>): void;
   setLevel(level: Prefs['level']): void;
   onSync(f: () => void): void;
   /** JPEGs are downloaded instead of written next to the originals. */
@@ -54,16 +52,88 @@ export interface Kit {
     opts?: { topic?: string; cols?: number; visibleLegend?: boolean },
   ): HTMLFieldSetElement;
   toggle(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string): HTMLElement;
-  /** Existing JPEGs and subfolders. */
-  filesFields(): HTMLElement;
   /** "Compare quality on one of your photos…", enabled once a folder with images is open. */
   compareButton(): HTMLButtonElement;
 }
 
 export const POLICY_LABEL: Record<ExistingPolicy, string> = { skip: 'Skip', keepBoth: 'Keep both', replace: 'Replace' };
 
+/**
+ * Where a control shared by several levels (existing JPEGs and subfolders,
+ * the hidden-settings note) is placed; the panel moves the one node into
+ * the slot of the visible level.
+ */
+export function slot(name: 'files' | 'note'): HTMLElement {
+  return h('div', { class: 'slot', dataset: { slot: name } });
+}
+
+/**
+ * The quality presets as a radio group: a list with purpose and size
+ * (Simple, with a Custom entry when nothing matches) or compact tiles
+ * (Expert). Each radio is named by the preset alone; the rest describes it.
+ */
+export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: string): HTMLElement {
+  const name = nextId('preset');
+  const entry = (title: string, extra: Child, details: HTMLElement[], onPick?: () => void) => {
+    const id = nextId('preset-o');
+    details.forEach((d, i) => {
+      d.id = `${id}-d${i}`;
+    });
+    const input = h('input', {
+      type: 'radio',
+      name,
+      class: 'sr-only',
+      'aria-labelledby': `${id}-n`,
+      'aria-describedby': details.map((d) => d.id).join(' '),
+    });
+    if (onPick) {
+      input.addEventListener('change', () => {
+        if (input.checked) onPick();
+      });
+    }
+    const cls = variant === 'list' ? 'choice' : 'preset';
+    const face = h(
+      'span',
+      { class: `${cls}-face` },
+      h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), extra),
+      ...details,
+    );
+    return { input, label: h('label', { class: cls }, input, face) };
+  };
+  const presets = PRESETS.map((p) => {
+    const details =
+      variant === 'list'
+        ? [h('span', { class: 'choice-size mono' }, p.typicalSize), h('span', { class: 'choice-sum' }, p.summary)]
+        : [
+            h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
+            h('span', { class: 'preset-sum' }, p.typicalSize),
+          ];
+    const tag = variant === 'list' && p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
+    return { p, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
+  });
+  // Settings that match no preset: a fourth, checked entry; choosing it changes nothing.
+  const customSum = h('span', { class: 'choice-sum' });
+  const custom = variant === 'list' ? entry('Custom', null, [customSum]) : null;
+  k.onSync(() => {
+    const s = k.st();
+    const id = detectPreset(s);
+    for (const { p, input } of presets) input.checked = p.id === id;
+    if (custom) {
+      custom.label.hidden = id !== 'custom';
+      custom.input.checked = id === 'custom';
+      setText(customSum, isLegacyDefault(s) ? 'Q90 · automatic chroma (earlier default)' : describeEncoder(s));
+    }
+  });
+  return h(
+    'div',
+    { class: variant === 'list' ? 'choices' : 'presets', role: 'radiogroup', 'aria-labelledby': labelledBy },
+    ...presets.map((x) => x.label),
+    custom?.label ?? null,
+  );
+}
+
 /** One line about active settings this level hides that slow conversion down, with a way to turn them off. */
-function hiddenNote(k: Kit): HTMLElement {
+export function hiddenNote(k: Kit): HTMLElement {
   const text = h('span');
   const off = h('button', { type: 'button', class: 'linkbtn' }, 'Turn off');
   off.addEventListener('click', () => k.updS({ measure: 'off', targetSsimulacra2: null }));
@@ -82,73 +152,15 @@ function hiddenNote(k: Kit): HTMLElement {
   return el;
 }
 
-function customLine(k: Kit, describe: () => string | null): HTMLElement {
-  const el = h('p', { class: 'custom-line', 'aria-live': 'polite' });
-  k.onSync(() => {
-    const d = describe();
-    el.hidden = d === null;
-    setText(el, d ?? '');
-  });
-  return el;
-}
-
 // ------------------------------------------------------------ Simple
 
 export function simpleView(k: Kit): HTMLElement {
-  const name = nextId('simple-q');
-  const headId = `${name}-h`;
-  const inputs = PRESETS.map((p) => {
-    const input = h('input', { type: 'radio', name, value: p.id, class: 'sr-only' });
-    input.addEventListener('change', () => {
-      if (input.checked) k.setS(applyPreset(k.st(), p.id));
-    });
-    return { p, input };
-  });
-  // Settings that match no preset are a fourth, checked entry; choosing it changes nothing.
-  const customInput = h('input', { type: 'radio', name, value: 'custom', class: 'sr-only' });
-  const customSum = h('span', { class: 'choice-sum' });
-  const customRow = h(
-    'label',
-    { class: 'choice' },
-    customInput,
-    h('span', { class: 'choice-face' }, h('span', { class: 'choice-name' }, 'Custom'), customSum),
-  );
-  k.onSync(() => {
-    const s = k.st();
-    const id = detectPreset(s);
-    for (const { p, input } of inputs) input.checked = p.id === id;
-    customRow.hidden = id !== 'custom';
-    customInput.checked = id === 'custom';
-    setText(customSum, isLegacyDefault(s) ? `quality ${s.quality} (your earlier setting)` : describeEncoder(s));
-  });
+  const headId = nextId('simple-q');
   const quality = h(
     'section',
-    { class: 'sec', 'aria-labelledby': headId },
+    { class: 'sec' },
     k.sectionHead('JPEG quality', 'preset', null, headId),
-    h(
-      'div',
-      { class: 'choices', role: 'radiogroup', 'aria-labelledby': headId },
-      ...inputs.map(({ p, input }) =>
-        h(
-          'label',
-          { class: 'choice' },
-          input,
-          h(
-            'span',
-            { class: 'choice-face' },
-            h(
-              'span',
-              { class: 'choice-name' },
-              p.name,
-              p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null,
-            ),
-            h('span', { class: 'choice-size mono' }, p.typicalSize),
-            h('span', { class: 'choice-sum' }, p.summary),
-          ),
-        ),
-      ),
-      customRow,
-    ),
+    presetRadios(k, 'list', headId),
     h('p', { class: 'hint' }, 'Sizes: typical JPEG of a 24-megapixel photo.'),
   );
 
@@ -173,11 +185,12 @@ export function simpleView(k: Kit): HTMLElement {
   const output = h('p', { class: 'output-line' });
   k.onSync(() => {
     const p = k.pf();
-    const parts = [
-      'Full resolution',
+    const parts = ['Full resolution'];
+    if (k.st().color === 'convertToSrgb') parts.push('converted to sRGB');
+    parts.push(
       k.downloads ? 'downloaded' : 'next to the originals',
       `existing JPEGs: ${POLICY_LABEL[p.existingPolicy]}`,
-    ];
+    );
     if (p.recursive) parts.push('subfolders included');
     setText(output, parts.join(' · '));
   });
@@ -192,7 +205,7 @@ export function simpleView(k: Kit): HTMLElement {
       'fieldset',
       { class: 'lockable' },
       h('legend', { class: 'sr-only' }, 'Conversion settings'),
-      hiddenNote(k),
+      slot('note'),
       quality,
       info,
       h('section', { class: 'sec' }, k.sectionHead('Output', null), output),
@@ -203,8 +216,7 @@ export function simpleView(k: Kit): HTMLElement {
 
 // ------------------------------------------------------------ Photographer
 
-export function photographerView(k: Kit): HTMLElement {
-  // 1. Detail: six stops; quality and chroma only.
+function detailSection(k: Kit): HTMLElement {
   const dId = nextId('detail');
   const last = DETAIL_STOPS.length - 1;
   const range = h('input', {
@@ -216,28 +228,46 @@ export function photographerView(k: Kit): HTMLElement {
     class: 'range detail-range',
     'aria-describedby': `${dId}-hint`,
   });
-  range.addEventListener('input', () => k.setS(applyStop(k.st(), Number(range.value))));
-  const detailHint = h('p', { class: 'hint', id: `${dId}-hint` });
+  // Moving the slider chooses a stop. While the settings are Custom it rests
+  // on the nearest stop; clicking it or pressing Enter/Space takes that one.
+  const choose = () => {
+    const i = Number(range.value);
+    if (detectStop(k.st()) !== i) k.setS(applyStop(k.st(), i));
+  };
+  range.addEventListener('input', choose);
+  range.addEventListener('pointerup', choose);
+  range.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      choose();
+    }
+  });
+  const hint = h('p', { class: 'hint', id: `${dId}-hint` });
   k.onSync(() => {
     const s = k.st();
     const at = detectStop(s);
     const i = at >= 0 ? at : nearestStop(s);
     if (range.value !== String(i)) range.value = String(i);
     range.style.setProperty('--fill', `${(i / last) * 100}%`);
-    const stop = DETAIL_STOPS[i];
-    const tip = stop ? `Quality ${stop.quality} · ${chromaLabel(stop.chroma)}` : '';
-    range.title = tip;
-    if (at >= 0 && stop) {
-      range.setAttribute('aria-valuetext', `${stop.label}, ${tip}`);
-      const preset = PRESETS.find((p) => p.values.quality === stop.quality && p.values.chroma === stop.chroma);
-      setText(detailHint, `${stop.label} · ${tip}${preset ? ` · ${preset.typicalSize} per 24 MP photo` : ''}`);
+    range.classList.toggle('is-custom', at < 0);
+    const stop = DETAIL_STOPS[at];
+    if (stop) {
+      const preset = PRESETS.find((p) => p.values.quality === stop.quality);
+      // Typical sizes were measured with balanced effort.
+      const size = preset && s.effort === 'balanced' ? ` · ${preset.typicalSize} per 24 MP photo` : '';
+      range.title = stopMeta(stop);
+      range.setAttribute('aria-valuetext', `${stop.label}, ${stopMeta(stop)}`);
+      setText(hint, `${stop.label} · ${stopMeta(stop)}${size}`);
     } else {
       const custom = `Custom (${describeEncoder({ ...s, effort: 'balanced', progressive: 'standard' })})`;
+      range.title = custom;
       range.setAttribute('aria-valuetext', custom);
-      setText(detailHint, `${custom}. Move the slider to choose a level.`);
+      setText(hint, `${custom}. Move the slider to choose a stop.`);
     }
   });
-  const detail = h(
+  // Labels for the ends and Balanced; the hint names the current stop.
+  const labelled = new Set([0, DETAIL_STOPS.findIndex((d) => d.label === 'Balanced'), last]);
+  return h(
     'section',
     { class: 'sec' },
     h(
@@ -250,12 +280,25 @@ export function photographerView(k: Kit): HTMLElement {
     h(
       'div',
       { class: 'stops', 'aria-hidden': 'true' },
-      ...DETAIL_STOPS.map((d, i) => h('span', { class: 'stop', style: `--at:${i / last}` }, d.label)),
+      ...DETAIL_STOPS.flatMap((d, i) =>
+        labelled.has(i) ? [h('span', { class: 'stop', style: `--at:${i / last}` }, d.label)] : [],
+      ),
     ),
-    detailHint,
+    hint,
   );
+}
 
-  // 2. Speed: effort and progressive mode together.
+function customLine(k: Kit, describe: () => string | null): HTMLElement {
+  const el = h('p', { class: 'custom-line', 'aria-live': 'polite' });
+  k.onSync(() => {
+    const d = describe();
+    el.hidden = d === null;
+    setText(el, d ?? '');
+  });
+  return el;
+}
+
+export function photographerView(k: Kit): HTMLElement {
   const speed = h(
     'section',
     { class: 'sec' },
@@ -278,7 +321,6 @@ export function photographerView(k: Kit): HTMLElement {
     }),
   );
 
-  // 3. Color.
   const color = h(
     'section',
     { class: 'sec' },
@@ -295,7 +337,6 @@ export function photographerView(k: Kit): HTMLElement {
     ),
   );
 
-  // 4. Photo information.
   const infoHint = h('p', { class: 'hint' });
   k.onSync(() => {
     const id = detectMetadataPreset(k.st().metadata);
@@ -330,12 +371,12 @@ export function photographerView(k: Kit): HTMLElement {
       'fieldset',
       { class: 'lockable' },
       h('legend', { class: 'sr-only' }, 'Conversion settings'),
-      hiddenNote(k),
-      detail,
+      slot('note'),
+      detailSection(k),
       speed,
       color,
       info,
-      h('section', { class: 'sec' }, k.sectionHead('Files', null), k.filesFields()),
+      h('section', { class: 'sec' }, k.sectionHead('Files', null), slot('files')),
     ),
     h('div', { class: 'sec sec-actions' }, k.compareButton()),
   );

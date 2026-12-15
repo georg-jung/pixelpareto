@@ -2,8 +2,7 @@
  * Explanations behind the "?" buttons. Concise and accurate; no marketing.
  */
 
-import { chromaLabel } from '../settings/model';
-import { DETAIL_STOPS, PRESETS } from '../settings/presets';
+import { DETAIL_STOPS, PRESETS, presetMeta, stopMeta } from '../settings/presets';
 import { type Child, h } from './dom';
 
 export interface HelpTopic {
@@ -28,7 +27,7 @@ export const HELP: Record<string, HelpTopic> = {
         ...PRESETS.map((x) =>
           li(
             b(x.name),
-            ` — quality ${x.values.quality}, ${chromaLabel(x.values.chroma)}, ${x.values.progressive} progressive, ${x.values.effort} effort; typically ${x.typicalSize} for a 24 MP photo. ${x.summary}`,
+            ` — ${presetMeta(x.values)} (automatic chroma), ${x.values.progressive} progressive, ${x.values.effort} effort; typically ${x.typicalSize} for a 24 MP photo. ${x.summary}`,
           ),
         ),
       ),
@@ -41,11 +40,11 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'How much detail?',
     body: () => [
       p(
-        'Each stop is a quality value and a chroma subsampling. More detail means larger files. From Balanced up, color is kept at full resolution (4:4:4).',
+        'Each stop is a quality value with automatic chroma subsampling. More detail means larger files. From Balanced up, color is kept at full resolution (4:4:4).',
       ),
-      h('ul', null, ...DETAIL_STOPS.map((d) => li(b(d.label), ` — quality ${d.quality}, ${chromaLabel(d.chroma)}`))),
+      h('ul', null, ...DETAIL_STOPS.map((d) => li(b(d.label), ` — ${stopMeta(d)}`))),
       p(
-        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you move the slider.',
+        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you choose a stop: move the slider, or click it or press Enter to take the stop it rests on.',
       ),
     ],
   },
@@ -135,7 +134,7 @@ export const HELP: Record<string, HelpTopic> = {
         null,
         li(
           b('Fast'),
-          ' — skips trellis optimization: about 2.5× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need ~2–3 % more bytes.',
+          ' — skips trellis optimization: about 2.5× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need more bytes: +1–3 % for 24 MP photos at 4:4:4, +4–6 % for small images and about 6 % at 4:2:0.',
         ),
         li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
       ),

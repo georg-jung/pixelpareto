@@ -242,7 +242,7 @@ Bold: the chosen presets (Smaller files, Balanced, Higher quality).
   needs +5–16 % around Q78), they break even at ≈ 81.5–82.5, 4:4:4 wins
   above. Q84 4:2:0 → Q85 4:4:4 (the auto switch) is +2.7 points for +24 %
   bytes.
-- **Progressive scan search** saves 0.4–0.6 % at the same score for about
+- **Progressive scan search** saves 0.3–0.7 % at the same score for about
   2.5× the encode time.
 - **Browser time per photo** (WASM, Node 26, fresh instance, loaded
   machine): Q78 4:2:0 balanced ≈ 2 s, Q87 4:4:4 fast ≈ 1.3 s, Q85–87 4:4:4

@@ -118,13 +118,13 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   // Live settings: lower quality → smaller file, lower score.
   const ssim90 = Number(await dlg.locator('[data-result="ssimulacra2"]').textContent());
   await dlg.getByRole('slider', { name: 'Quality', exact: true }).fill('40');
-  await ready(dlg, /^Q40 · 4:4:4/);
+  await ready(dlg, /^Q40 · 4:2:0/);
   const q40 = Number(await dlg.getAttribute('data-bytes'));
   expect(q40).toBeLessThan(q90);
   await expect(dlg.locator('[data-result="ssimulacra2"]')).not.toHaveText('measuring…');
   expect(Number(await dlg.locator('[data-result="ssimulacra2"]').textContent())).toBeLessThan(ssim90);
   await dlg.getByLabel('Progressive').selectOption('sequential');
-  await ready(dlg, /^Q40 · 4:4:4 · sequential/);
+  await ready(dlg, /^Q40 · 4:2:0 · sequential/);
   const chosen = Number(await dlg.getAttribute('data-bytes'));
   expect(chosen).not.toBe(q40);
 
