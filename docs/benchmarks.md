@@ -343,10 +343,11 @@ balanced WASM time is zenjpeg's scalar AC trellis. On 24 MP 4:4:4 its
 faster rate-distortion trellis is skipped (raw-DCT cap 128 MiB) and an older
 implementation runs, which recomputes per-block constants and uses a dense
 O(n²) lookback. Measured with the fork branch `perf/ac-trellis-simd-v2`
-(exact SIMD on zenjpeg v0.9.1, byte-identical output): the whole balanced
-4:4:4 encode gets ~1.5× (q85) to ~2.0× (q95) faster natively (1.39–2.19×
-on three 24 MP images) and 1.42–1.98× in WASM, 1.2× faster than the
-earlier prototype `perf/ac-trellis-simd`; details in `docs/upstream.md`. Also upstream: adaptive quantization is computed and
+(exact SIMD on zenjpeg v0.9.1, byte-identical output): the balanced 4:4:4
+encode of a 24 MP image gets ~1.5× (q85) to ~1.9× (q95) faster natively
+(0.36–0.69 s instead of 0.55–1.51 s on three images) and 1.40–1.93× in
+WASM, ~1.2× faster than the earlier prototype `perf/ac-trellis-simd`;
+details in `docs/upstream.md`. Also upstream: adaptive quantization is computed and
 then discarded in that path (verified: byte-identical output with AQ off).
 
 The cap is on raw DCT data (128 bytes per block): it is exceeded above

@@ -55,13 +55,15 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    **byte-identical** to stock v0.9.1: 42 native and 36 wasm32+simd128
    encodes of 24 MP 4:4:4 images (12 real exports, 2 synthetic, q85–q95),
    plus unit tests against the v0.9.1 code on random blocks, exact ties
-   and every SIMD tier. Whole encode, balanced 4:4:4, three 24 MP images,
-   cycle counters (the machine was loaded, so wall times were unusable):
-   native arm64 **1.39–2.19× vs stock** (1.77× overall; ~1.5× at q85,
-   ~1.7× at q90, ~2.0× at q95) and **1.13–1.29× vs `perf/ac-trellis-simd`**;
-   WASM (V8, encode stage) 1.42–1.98× vs stock (1.63×) and 1.14–1.23× vs
-   `perf/ac-trellis-simd`. Its scalar tier alone is ~4× faster than the
-   v0.9.1 code per block.
+   and every SIMD tier (x86-64 AVX2 in the fork's CI). Balanced 4:4:4,
+   three 24 MP images (two photos, one synthetic), q85–q95, encode stage,
+   single thread on Apple Silicon P-cores: native **0.36–0.69 s per image
+   vs 0.55–1.51 s stock**, 1.37–2.17× faster (1.75× overall; ~1.5× at q85,
+   ~1.7× at q90, ~1.9× at q95) and **1.11–1.33× faster than
+   `perf/ac-trellis-simd`** (1.21×); WASM (V8) 0.68–1.16 s vs 1.03–2.34 s
+   stock, 1.40–1.93× (1.64×) and 1.16–1.24× vs `perf/ac-trellis-simd`
+   (ratios from cycle counters; wall times agree). Its scalar tier alone is
+   ~4× faster than the v0.9.1 code per block.
    The branches live on the fork
    [georg-jung/zenjpeg](https://github.com/georg-jung/zenjpeg)
    (`perf/ac-trellis-simd-v2`; the older prototypes
