@@ -395,6 +395,7 @@ export class BatchController {
       item.error = null;
       item.fraction = 0;
       this.queue.push(item.id);
+      this.costs.delete(item.id); // the file may have been fixed: read its header again
     }
     if (this.phase === 'paused') {
       this.changed();
@@ -548,7 +549,7 @@ export class BatchController {
       const timer = setTimeout(() => settle(Number.POSITIVE_INFINITY), DIMENSIONS_TIMEOUT_MS);
       void estimateFile(adapter, item, jobMode(settings)).then((cost) => {
         clearTimeout(timer);
-        if (this.costs.get(id) === null || item.status === 'queued') settle(cost);
+        if (item.status === 'queued') settle(cost);
       });
     }
   }
@@ -718,6 +719,8 @@ export class BatchController {
         this.changed();
         return;
       }
+      // Header reads failed without access; read the waiting files' headers again.
+      for (const id of this.queue) this.costs.delete(id);
     }
     this.notice = null;
     this.phase = 'running';

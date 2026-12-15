@@ -178,6 +178,30 @@ describe('WorkerPool memory budget', () => {
     expect(t.pool.committedBytes).toBe(7);
   });
 
+  it('looks up the cost of a waiting job again on every pump', async () => {
+    const farm = new FakeWorkerFarm();
+    const queue = ['a', 'b'];
+    const costs: Record<string, number> = { a: 5, b: Number.POSITIVE_INFINITY };
+    const pool = new WorkerPool<string>({
+      size: 2,
+      budgetBytes: 10,
+      cost: (job) => costs[job] ?? 0,
+      createWorker: farm.create,
+      next: () => queue.shift(),
+      run: async (job, worker) => {
+        await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
+      },
+    });
+    pool.pump();
+    await flush();
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a']);
+    expect(pool.hasWaiting).toBe(true); // b: unknown, waits
+    costs.b = 3; // its estimate arrives
+    pool.pump();
+    await flush();
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a', 'b']);
+  });
+
   it('runs a job larger than the whole budget alone instead of deadlocking', async () => {
     const t = budgeted(3, 5, ['a:2', 'b:2', 'big:10', 'c:2']);
     t.pool.pump();

@@ -12,7 +12,7 @@
 // Build the inputs with:
 //   scripts/build-wasm.sh
 //   cargo run --release -p pixelpareto-cli -- gen-fixture --width 6000 --height 4000 /tmp/24mp.tif
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
@@ -41,23 +41,22 @@ if (isMainThread) {
       w.once('message', resolve);
       w.once('error', reject);
     });
-  if (!sequence) {
-    console.log('| image | MB | MP | mode | peak wasm memory | bytes/px |');
-    console.log('|---|---:|---:|---|---:|---:|');
-  }
-  for (const path of sequence ? [] : images) {
-    const bytes = readFileSync(path).length;
-    for (const [mode, settings] of modes) {
-      const [r] = await run([path], { ...settings, ...extra });
-      console.log(
-        `| ${basename(path)} | ${(bytes / 1e6).toFixed(1)} | ${(r.pixels / 1e6).toFixed(1)} | ${mode} | ${(r.memory / 2 ** 20).toFixed(0)} MiB | ${(r.memory / r.pixels).toFixed(1)} |`,
-      );
-    }
-  }
   if (sequence) {
     for (const [mode, settings] of modes) {
       const rs = await run(images, { ...settings, ...extra });
       console.log(`sequence (${mode}): ${rs.map((r) => `${(r.memory / 2 ** 20).toFixed(0)}`).join(' → ')} MiB`);
+    }
+  } else {
+    console.log('| image | MB | MP | mode | peak wasm memory | bytes/px |');
+    console.log('|---|---:|---:|---|---:|---:|');
+    for (const path of images) {
+      const bytes = statSync(path).size;
+      for (const [mode, settings] of modes) {
+        const [r] = await run([path], { ...settings, ...extra });
+        console.log(
+          `| ${basename(path)} | ${(bytes / 1e6).toFixed(1)} | ${(r.pixels / 1e6).toFixed(1)} | ${mode} | ${(r.memory / 2 ** 20).toFixed(0)} MiB | ${(r.memory / r.pixels).toFixed(1)} |`,
+        );
+      }
     }
   }
 } else {

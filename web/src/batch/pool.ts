@@ -52,10 +52,10 @@ interface Running {
 
 export class WorkerPool<J> {
   private size: number;
-  private budget: number;
+  private readonly budget: number;
   private readonly running = new Map<J, Running>();
-  /** A job taken from `next` that waits for memory. */
-  private head: { job: J; cost: number } | null = null;
+  /** A job taken from `next` that waits for memory (its cost is looked up again on every pump). */
+  private head: { job: J } | null = null;
   private paused = false;
   private disposed = false;
 
@@ -87,9 +87,10 @@ export class WorkerPool<J> {
       if (!this.head) {
         const job = this.opts.next();
         if (job === undefined) break;
-        this.head = { job, cost: Math.max(0, this.opts.cost?.(job) ?? 0) };
+        this.head = { job };
       }
-      const { job, cost } = this.head;
+      const { job } = this.head;
+      const cost = Math.max(0, this.opts.cost?.(job) ?? 0);
       if (this.running.size > 0 && this.committedBytes + cost > this.budget) break; // waits for a running job
       this.head = null;
       this.start(job, cost);
@@ -131,10 +132,9 @@ export class WorkerPool<J> {
     this.pump();
   }
 
-  /** Change the number of slots and the budget. */
-  resize(n: number, budgetBytes: number = this.budget): void {
+  /** Change the number of slots. */
+  resize(n: number): void {
     this.size = Math.max(1, Math.floor(n));
-    this.budget = budgetBytes;
     this.pump();
   }
 

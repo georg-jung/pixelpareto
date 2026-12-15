@@ -289,8 +289,9 @@ sixteen 144 MB 24 MP TIFFs was never sampled, so the pool ran 6 workers
 where a pool sized for the panorama would have had 3. But sizing for the
 largest image would have slowed every other file of a mixed batch to that
 pool size. Admission per file is both safe and faster: the 24 MP photos
-run at the full worker count, and only the panorama runs with fewer
-neighbours (`web/test/unit/admission.test.ts`, "mixed batch").
+run at the full worker count, and only while the panorama runs do fewer
+files run alongside it, when memory requires (`web/test/unit/admission.test.ts`,
+"mixed batch": 10 workers, 4 GiB, the panorama with 8 others).
 
 **Why not reuse workers.** A reused instance keeps its largest file's
 memory and fragments: converting alternating 144 MB and 115 MB 24 MP TIFFs
@@ -318,7 +319,9 @@ highly compressible TIFFs; default settings, target SSIMULACRA2 85):
 Model: plain 48 MiB + 13 B/px; measurement 128 MiB + 25 B/px; target 128
 MiB + 27 B/px. With the default 4 GiB budget the 6-worker cap is reached
 by plain 24 MP conversions (11 would fit), 5 run with measurement or a
-target, and 6 still run next to a 100 MP panorama. Progressive mode,
+target. A 100 MP panorama fits next to 8 plain 24 MP photos, so the cap,
+not memory, limits such a batch; budgets of 2 GiB (4 GB devices) or
+larger panoramas throttle. Progressive mode,
 effort, quality 99 and conversion to sRGB left the 24 MP peak at 322 MiB;
 forced 4:2:0 lowers it to 289 MiB.
 
