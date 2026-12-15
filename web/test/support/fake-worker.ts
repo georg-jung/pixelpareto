@@ -25,8 +25,6 @@ export class FakeWorkerFarm {
   rejectWith: Error | null = null;
   /** Settings of every job, for assertions. */
   settingsSeen: unknown[] = [];
-  /** WASM memory a worker reports after a job (its high-water mark); unset: unknown. */
-  memoryFor: ((job: ConvertJob, worker: FakeWorker) => number) | null = null;
   /** Names of the jobs running together, recorded whenever one starts. */
   concurrent: string[][] = [];
 
@@ -41,7 +39,6 @@ export class FakeWorkerFarm {
     const p = this.pending.splice(index, 1)[0];
     if (!p) throw new Error('no pending job');
     this.active -= 1;
-    if (this.memoryFor) p.worker.memoryBytes = this.memoryFor(p.job, p.worker);
     p.resolve(outcome && outcome.ok === false ? (outcome as ConvertOutcome) : okOutcome(p.job));
     return p;
   }
@@ -94,7 +91,6 @@ export function okOutcome(job: ConvertJob): ConvertOutcome {
 export class FakeWorker implements ConvertWorker {
   readonly ready: Promise<WasmInfo> = Promise.resolve({ version: 'fake', encoder: 'fake', simd128: true });
   dead = false;
-  memoryBytes: number | undefined;
   private current: Pending | null = null;
 
   constructor(private readonly farm: FakeWorkerFarm) {}

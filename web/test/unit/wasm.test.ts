@@ -73,21 +73,15 @@ describe.skipIf(!have)('wasm converter', () => {
     ['plain', defaultSettings()],
     ['target', { ...defaultSettings(), targetSsimulacra2: 85 }],
   ] as const)(
-    'stays within the memory estimate for a %s conversion, also when reused',
+    'stays within the memory estimate for a %s conversion on a fresh instance',
     async (mode, settings) => {
       // Small enough for a unit test; scripts/measure-wasm-memory.mjs checks 6–100 MP.
       const c = await load();
       const width = 1200;
       const height = 800;
       const tiff = makeTiff({ width, height, seed: 7 });
-      const sizes: number[] = [];
-      for (let i = 0; i < 3; i++) {
-        expect((await c.convert(tiff, settings)).ok).toBe(true);
-        sizes.push(c.memoryBytes);
-      }
-      expect(Math.max(...sizes)).toBeLessThanOrEqual(estimateJobBytes(width * height, mode));
-      // WASM memory only grows.
-      expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+      expect((await c.convert(tiff, settings)).ok).toBe(true);
+      expect(c.memoryBytes).toBeLessThanOrEqual(estimateJobBytes(width * height, mode, tiff.byteLength));
     },
     60_000,
   );

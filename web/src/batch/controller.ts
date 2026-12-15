@@ -565,7 +565,6 @@ export class BatchController {
     if (this.phase === 'running' && this.queue.length === 0 && !this.pool?.hasWaiting) {
       this.phase = 'finished';
       this.stopClock();
-      this.pool?.releaseIdle();
       this.unlock();
       this.changed();
     }

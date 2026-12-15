@@ -110,7 +110,7 @@ export class Converter {
     return !this.dead;
   }
 
-  /** Current size of the instance's linear memory, which only ever grows: its high-water mark. */
+  /** Current size of the instance's linear memory, which only ever grows: its peak so far. */
   get memoryBytes(): number {
     return this.x.memory.buffer.byteLength;
   }

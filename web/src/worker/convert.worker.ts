@@ -4,12 +4,9 @@
  * Protocol (see protocol.ts): main → {type:'init', module} once, then
  * {type:'convert', id, name, input, settings};
  * worker → {type:'ready', info}, {type:'progress', id, stage, fraction},
- * {type:'done', id, jpeg (transferred), report, memoryBytes},
- * {type:'failed', id, code, message, memoryBytes} (memoryBytes: the WASM
- * memory size after the job, i.e. the instance's high-water mark).
+ * {type:'done', id, jpeg (transferred), report}, {type:'failed', id, code, message}.
  * If the instance traps (panic, out of memory), the job fails with code
- * 'crashed'; the client then retires this worker (a fresh instance would be
- * created here otherwise).
+ * 'crashed' and a fresh instance is created before the next job.
  */
 
 import type { ConvertRequest, FromWorker, ToWorker } from './protocol';
@@ -56,11 +53,9 @@ async function handle(msg: ConvertRequest): Promise<void> {
     const c = await instance();
     const result = await c.convert(msg.input, msg.settings);
     if (result.ok) {
-      scope.postMessage({ type: 'done', id, jpeg: result.jpeg, report: result.report, memoryBytes: c.memoryBytes }, [
-        result.jpeg,
-      ]);
+      scope.postMessage({ type: 'done', id, jpeg: result.jpeg, report: result.report }, [result.jpeg]);
     } else {
-      scope.postMessage({ type: 'failed', id, code: result.code, message: result.message, memoryBytes: c.memoryBytes });
+      scope.postMessage({ type: 'failed', id, code: result.code, message: result.message });
     }
   } catch (e) {
     if (e instanceof WasmCrash) {
@@ -69,7 +64,6 @@ async function handle(msg: ConvertRequest): Promise<void> {
       scope.postMessage({
         type: 'failed',
         id,
-        memoryBytes: 0,
         code: 'crashed',
         message: e.panic
           ? `The converter crashed: ${e.panic}`
@@ -80,7 +74,6 @@ async function handle(msg: ConvertRequest): Promise<void> {
       scope.postMessage({
         type: 'failed',
         id,
-        memoryBytes: converter?.memoryBytes ?? 0,
         code: err.name === 'NotReadableError' || err.name === 'NotFoundError' ? 'read-failed' : 'internal',
         message: err.message ?? String(e),
       });

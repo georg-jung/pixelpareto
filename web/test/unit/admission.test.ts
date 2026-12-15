@@ -91,8 +91,6 @@ describe('memory-budgeted admission', () => {
     const budget = memoryBudget(8);
     const cap = autoWorkerCap(16);
     const { farm, ctrl } = setup(cap, budget);
-    // Workers report their real high-water mark: a bit below the estimate.
-    farm.memoryFor = (job) => Math.round(0.9 * estimateJobBytes(pixels.get(job.name) ?? 0, 'plain'));
     await ctrl.open(adapter, prefs);
     ctrl.start(defaultSettings(), prefs);
     await finishAll(farm, ctrl);
@@ -109,7 +107,7 @@ describe('memory-budgeted admission', () => {
       (budget - estimateJobBytes(100_000_000, 'plain')) / estimateJobBytes(24e6, 'plain'),
     );
     expect(Math.max(...withPano.map((n) => n.length))).toBeLessThanOrEqual(1 + fitAlongside);
-    // ... while the 24 MP photos alone run at the full worker count (a pool sized for the panorama: 2).
+    // ... while the 24 MP photos alone run at the full worker count (a pool sized for the panorama: 3).
     expect(Math.max(...without.map((n) => n.length))).toBe(typicalAutoWorkers(16, 8));
   });
 

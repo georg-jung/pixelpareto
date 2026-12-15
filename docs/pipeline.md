@@ -145,11 +145,11 @@ both tested against `testdata/naming-cases.json`:
 Per file (24 MP, 16-bit RGB, uncompressed TIFF): input buffer 144 MB
 (released right after decoding), decoded samples 144 MB, zenjpeg's
 coefficient buffers and trellis state ~150–250 MB, 4.6 MB staging buffer.
-Measured peak WASM memory per worker: ~470 MB (scripts/bench-wasm.mjs) once
-a worker has converted a few files; a fresh instance peaks at ~340 MB.
-Measurement and target search need ~650–700 MB. A WASM instance never
-returns memory to the OS, so each worker keeps its peak. The web app reads
-every file's dimensions shortly before dispatch and starts it only while the
+Measured peak WASM memory of one conversion: ~340 MB (322 MiB) on a fresh
+instance; measurement and target search need ~650–700 MB. A WASM instance
+never returns memory to the OS (a reused one grows to ~480 MB through
+fragmentation), so the web app converts every file on a fresh worker, reads
+its dimensions shortly before dispatch and starts it only while the
 estimated total fits a memory budget (scripts/measure-wasm-memory.mjs;
 decisions.md #12).
 

@@ -2,10 +2,10 @@
  * Memory model for the worker pool: estimated peak WASM memory per job, the
  * budget all workers share, and the worker cap.
  *
- * Calibrated with scripts/measure-wasm-memory.mjs (V8) against the memory a
- * *reused* worker settles at, which is higher than a fresh instance's peak
- * (allocator fragmentation). Measurements and reasoning: docs/decisions.md
- * #12 ("Worker memory budget"). The estimates stay a little above them.
+ * Calibrated with scripts/measure-wasm-memory.mjs (V8) against the peak of a
+ * fresh instance (every file gets a new worker). Measurements and reasoning:
+ * docs/decisions.md #12 ("Worker memory budget"). The estimates stay a
+ * little above them.
  */
 
 import type { Settings } from '../settings/model';
@@ -21,8 +21,8 @@ const GIB = 1024 ** 3;
 
 /** Fixed part by mode: instance, allocator slack, metric state, the worker's JS heap. */
 const BASE_BYTES: Record<JobMode, number> = { plain: 48 * MIB, measure: 128 * MIB, target: 128 * MIB };
-/** Bytes per pixel of a reused worker's high-water mark, by mode. */
-const BYTES_PER_PIXEL: Record<JobMode, number> = { plain: 19, measure: 25, target: 27 };
+/** Bytes per pixel at the peak, by mode. */
+const BYTES_PER_PIXEL: Record<JobMode, number> = { plain: 13, measure: 25, target: 27 };
 
 export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'>): JobMode {
   if (settings.targetSsimulacra2 !== null) return 'target';
@@ -36,7 +36,7 @@ export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'
 const DECODED_BYTES_PER_PIXEL = 14;
 
 /**
- * Estimated memory a worker holds after converting one image. Usually the
+ * Estimated peak WASM memory of converting one image. Usually the
  * per-pixel model; for files much larger than their pixels (layered or
  * multi-page TIFFs) the decode step dominates: the whole file is in WASM
  * memory together with the decoded samples.

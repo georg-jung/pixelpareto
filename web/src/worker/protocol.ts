@@ -110,8 +110,8 @@ export type FromWorker =
   | { type: 'ready'; info: WasmInfo }
   | { type: 'init-failed'; message: string }
   | { type: 'progress'; id: number; stage: number; fraction: number }
-  | { type: 'done'; id: number; jpeg: ArrayBuffer; report: ConversionReport; memoryBytes: number }
-  | { type: 'failed'; id: number; code: string; message: string; memoryBytes: number };
+  | { type: 'done'; id: number; jpeg: ArrayBuffer; report: ConversionReport }
+  | { type: 'failed'; id: number; code: string; message: string };
 
 // ---------------------------------------------------------------- comparison
 // Messages between the main thread and compare.worker.ts (one image, the

@@ -75,7 +75,7 @@ test/
 2. Start sets a run ID and the `starting` state synchronously, then asks for
    write access, takes the batch lock and removes stale partial files.
    Continuations of an older or superseded operation are ignored.
-3. The pool pulls the next file only when a worker is free. The worker
+3. The pool pulls the next file only when a slot is free. The worker
    receives the `File` (a cheap reference) and streams it straight into WASM
    memory, so each input exists in memory once; at most N inputs and N outputs
    are alive for N workers. Inputs above 2,000,000,000 bytes fail with
@@ -86,10 +86,10 @@ test/
 4. Revoked permission and full disks pause the batch (the file goes back to
    the queue) with an explanation and, for permission, a "Grant access again"
    button that receives focus. A vanished file fails only that file.
-5. A WASM trap (panic, out of memory) fails the file with code `crashed` and
-   retires the worker, which frees its memory. A worker that cannot start or
-   loses its message channel fails its job (`worker-failed`) and is retired
-   too.
+5. Every file runs on a fresh worker, terminated afterwards (the only way to
+   free WASM memory). A WASM trap (panic, out of memory) fails the file with
+   code `crashed`. A worker that cannot start or loses its message channel
+   fails its job (`worker-failed`).
 6. Cancel terminates the workers, discards conversions that were not yet
    being published, waits for publications already under way (they count as
    written), and removes this run's partial files. Continue converts the
