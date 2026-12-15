@@ -688,7 +688,8 @@ mod tests {
             .filter(|n| n.ends_with(".jpg"))
             .collect();
         jpegs.sort();
-        assert_eq!(jpegs, vec!["A.jpg", "a (2).jpg"]);
+        // Rule 3 and 4 of naming.rs (shared vectors): full names, then a number.
+        assert_eq!(jpegs, vec!["A.tif.jpg", "a.tif (2).jpg"]);
 
         // An explicit file selects exactly that entry.
         let e = tmp("case-explicit");
@@ -700,7 +701,7 @@ mod tests {
             .into_iter()
             .filter(|n| n.ends_with(".jpg"))
             .collect();
-        assert_eq!(jpegs, vec!["a (2).jpg"]);
+        assert_eq!(jpegs, vec!["a.tif (2).jpg"]);
         fs::remove_dir_all(&d).unwrap();
         fs::remove_dir_all(&e).unwrap();
     }
