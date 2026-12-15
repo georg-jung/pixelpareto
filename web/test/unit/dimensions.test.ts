@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BatchController } from '../../src/batch/controller';
-import { readPixelCount } from '../../src/batch/dimensions';
-import { autoPoolSize } from '../../src/batch/pool';
-import { FallbackAdapter } from '../../src/fs/fallback';
-import { defaultSettings } from '../../src/settings/model';
-import { FakeWorkerFarm, flush } from '../support/fake-worker';
+import { readImageInfo } from '../../src/batch/dimensions';
 
 function tiff(le: boolean, type: number): ArrayBuffer {
   const view = new DataView(new ArrayBuffer(42));
@@ -34,12 +29,51 @@ function png(): ArrayBuffer {
   return bytes.buffer;
 }
 
-const read = (bytes: ArrayBuffer) => readPixelCount(new File([bytes], 'image'));
+const read = async (bytes: ArrayBuffer) => (await readImageInfo(new File([bytes], 'image')))?.pixels ?? null;
 
-describe('readPixelCount', () => {
+describe('readImageInfo', () => {
   it.each([true, false])('reads classic TIFF SHORT and LONG dimensions (little endian: %s)', async (le) => {
     expect(await read(tiff(le, 3))).toBe(24_000_000);
     expect(await read(tiff(le, 4))).toBe(24_000_000);
+  });
+
+  it('reports an alpha channel from TIFF SamplesPerPixel and PNG color type', async () => {
+    const withSamples = (samples: number) => {
+      const view = new DataView(new ArrayBuffer(54));
+      view.setUint16(0, 0x4949);
+      view.setUint16(2, 42, true);
+      view.setUint32(4, 8, true);
+      view.setUint16(8, 3, true);
+      for (const [i, tag, value] of [
+        [0, 256, 6000],
+        [1, 257, 4000],
+        [2, 277, samples],
+      ] as const) {
+        const p = 10 + 12 * i;
+        view.setUint16(p, tag, true);
+        view.setUint16(p + 2, 3, true);
+        view.setUint32(p + 4, 1, true);
+        view.setUint16(p + 8, value, true);
+      }
+      return new File([view.buffer], 'image');
+    };
+    for (const [samples, alpha] of [
+      [1, false],
+      [2, true],
+      [3, false],
+      [4, true],
+    ] as const) {
+      expect(await readImageInfo(withSamples(samples))).toEqual({ pixels: 24_000_000, alpha });
+    }
+    for (const [colorType, alpha] of [
+      [2, false],
+      [4, true],
+      [6, true],
+    ] as const) {
+      const bytes = png();
+      new DataView(bytes).setUint8(25, colorType);
+      expect(await readImageInfo(new File([bytes], 'image'))).toEqual({ pixels: 6_000_000, alpha });
+    }
   });
 
   it('reads an IFD0 written after the image data, beyond the first slice', async () => {
@@ -69,15 +103,15 @@ describe('readPixelCount', () => {
   it('reads PNG IHDR and slices only the first 256 KiB', async () => {
     const file = new File([png(), new Uint8Array(300_000)], 'photo.png');
     const slice = vi.spyOn(file, 'slice');
-    expect(await readPixelCount(file)).toBe(6_000_000);
+    expect(await readImageInfo(file)).toEqual({ pixels: 6_000_000, alpha: false });
     expect(slice).toHaveBeenCalledExactlyOnceWith(0, 256 * 1024);
     slice.mockImplementation(() => {
       throw new Error('unreadable');
     });
-    expect(await readPixelCount(file)).toBeNull();
+    expect(await readImageInfo(file)).toBeNull();
   });
 
-  it('rejects truncated headers, garbage, BigTIFF and invalid IFD offsets, counts and types', async () => {
+  it('rejects truncated headers, garbage, unknown versions and invalid IFD offsets, counts and types', async () => {
     for (const bytes of [
       tiff(true, 4).slice(0, 37),
       png().slice(0, 23),
@@ -110,61 +144,5 @@ describe('readPixelCount', () => {
     const bytes = png();
     new Uint8Array(bytes).fill(255, 16, 24);
     expect(await read(bytes)).toBeNull();
-  });
-});
-
-describe('worker sizing', () => {
-  const prefs = { existingPolicy: 'skip', recursive: false } as const;
-  const input = (name: string, ...parts: BlobPart[]) => ({ segments: [name], file: new File(parts, name) });
-
-  it('uses the maximum pixel count among the 16 largest planned conversions, including on resize', async () => {
-    const large = tiff(true, 4);
-    const view = new DataView(large);
-    view.setUint32(22, 10_000, true);
-    view.setUint32(34, 10_000, true);
-    const adapter = new FallbackAdapter('Folder', [
-      input('small.tif', large),
-      input('skip.tif', large, new ArrayBuffer(300)),
-      input('skip.jpg', 'exists'),
-      input('compressed.tif', large, new ArrayBuffer(10)),
-      ...Array.from({ length: 15 }, (_, i) => input(`${i}.png`, png(), new ArrayBuffer(100 + i))),
-    ]);
-    const getFile = vi.spyOn(adapter, 'getFile');
-    const farm = new FakeWorkerFarm();
-    const poolSize = vi.fn((pixels: number) => autoPoolSize(16, 8, pixels));
-    const ctrl = new BatchController({ createWorker: farm.create, poolSize, acquireLock: async () => () => {} });
-    await ctrl.open(adapter, prefs);
-    expect(getFile).toHaveBeenCalledTimes(16);
-    expect(getFile).not.toHaveBeenCalledWith([], 'skip.tif');
-    expect(getFile).not.toHaveBeenCalledWith([], 'small.tif');
-    expect(ctrl.summary?.largestInputPixels).toBe(100_000_000);
-    ctrl.start(defaultSettings(), prefs);
-    await flush();
-    expect(farm.active).toBe(2);
-    ctrl.resizePool();
-    expect(poolSize.mock.calls).toEqual([[100_000_000], [100_000_000]]);
-    await ctrl.cancel();
-  });
-
-  it('falls back to largest bytes / 6 if headers are unreadable, invalid or stalled', async () => {
-    vi.useFakeTimers();
-    try {
-      const adapter = new FallbackAdapter('Folder', [
-        input('a.tif', new ArrayBuffer(600)),
-        input('b.tif', 'invalid'),
-        input('c.tif', 'invalid'),
-      ]);
-      vi.spyOn(adapter, 'getFile')
-        .mockRejectedValueOnce(new Error('unreadable'))
-        .mockReturnValueOnce(new Promise(() => {}));
-      const ctrl = new BatchController({ createWorker: new FakeWorkerFarm().create, poolSize: () => 1 });
-      const scan = ctrl.open(adapter, prefs);
-      await vi.advanceTimersByTimeAsync(1000);
-      await scan;
-      expect(ctrl.phase).toBe('ready');
-      expect(ctrl.summary?.largestInputPixels).toBe(100);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

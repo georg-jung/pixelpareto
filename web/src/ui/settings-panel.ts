@@ -39,8 +39,6 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
-  /** Update the worker count "Auto" stands for (depends on the planned images). */
-  setAutoWorkers(n: number): void;
 }
 
 interface Option<T extends string> {
@@ -486,9 +484,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     el,
     sync() {
       for (const f of syncers) f();
-    },
-    setAutoWorkers(n: number) {
-      setText(autoOption, `Auto (${n})`);
     },
     setLocked(locked: boolean) {
       if (resetBtn.disabled === locked) return;

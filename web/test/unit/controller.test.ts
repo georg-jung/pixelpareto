@@ -377,7 +377,7 @@ describe('BatchController: file system and worker failures', () => {
     await run(ctrl);
     expect(ctrl.items[0]).toMatchObject({ status: 'failed', error: { code: 'not-found' } });
     expect(ctrl.items[1]).toMatchObject({ status: 'skipped' });
-    expect(farm.created).toBeLessThanOrEqual(1);
+    expect(farm.settingsSeen).toEqual([]); // nothing was converted
     expect(root.read('b.jpg')).toBe('someone else');
     expect(ctrl.phase).toBe('finished');
   });
