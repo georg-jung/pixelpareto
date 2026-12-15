@@ -52,7 +52,14 @@ pub struct OutputReport {
     pub width: u32,
     pub height: u32,
     pub bytes: usize,
+    /// Requested settings, resolved.
     pub encode: EncodeParams,
+    /// The trellis zenjpeg used; depends on the image size (see
+    /// [`crate::encode::trellis`]).
+    pub trellis: crate::encode::Trellis,
+    /// Adaptive quantization was requested and had an effect (it has none
+    /// on the legacy trellis).
+    pub adaptive_quantization_applied: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -293,11 +300,17 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
             orientation,
             bytes: input_bytes,
         },
-        output: OutputReport {
-            width: image.width,
-            height: image.height,
-            bytes: jpeg.len(),
-            encode: params,
+        output: {
+            let trellis = crate::encode::trellis(image.width, image.height, &params);
+            OutputReport {
+                width: image.width,
+                height: image.height,
+                bytes: jpeg.len(),
+                encode: params,
+                trellis,
+                adaptive_quantization_applied: params.adaptive_quantization
+                    && trellis != crate::encode::Trellis::Legacy,
+            }
         },
         color,
         metadata: prepared.report,

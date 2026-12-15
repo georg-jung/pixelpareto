@@ -18,8 +18,10 @@
 //! 5. Existing files: `skip` (default) skips inputs whose output exists;
 //!    `keepBoth` picks the next free ` (n)` name; `replace` overwrites the
 //!    existing JPEG.
-//! 6. Partial outputs are written as `.<output>.pixelpareto-partial` and
-//!    renamed when complete; such leftovers are ignored as inputs/outputs.
+//! 6. Partial outputs are written as `.<output>.<token>-<n>.pixelpareto-partial`
+//!    (see [`is_partial`]) and renamed when complete; such leftovers are
+//!    ignored as inputs/outputs, and only names of exactly this shape are
+//!    ever cleaned up.
 //!
 //! The plan depends only on the input set and the existing names, so an
 //! interrupted batch re-plans to the same names.
@@ -86,13 +88,42 @@ pub fn is_input(name: &str) -> bool {
 }
 
 /// Is this one of our partial-output files?
+///
+/// Only the exact shape our writers create counts, because stale partials
+/// are deleted: `.<output>.<token>-<n>.pixelpareto-partial`, where
+/// `<output>` is a JPEG name (non-empty stem, not starting with `.`, ending
+/// in `.jpg` in any case), `<token>` 1–32 ASCII letters or digits (process
+/// id or random token) and `<n>` 1–20 digits. Shared vectors:
+/// testdata/partial-cases.json. Anything else is left alone, including the
+/// CLI's `--report` temporary file and partials of pre-release builds.
 pub fn is_partial(name: &str) -> bool {
-    name.starts_with('.') && name.ends_with(PARTIAL_SUFFIX)
+    let Some(rest) = name
+        .strip_prefix('.')
+        .and_then(|r| r.strip_suffix(PARTIAL_SUFFIX))
+    else {
+        return false;
+    };
+    let Some((output, writer)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    let Some((token, n)) = writer.rsplit_once('-') else {
+        return false;
+    };
+    let jpg = output.len() > 4
+        && output
+            .get(output.len() - 4..)
+            .is_some_and(|e| e.eq_ignore_ascii_case(".jpg"));
+    jpg && !output.starts_with('.')
+        && (1..=32).contains(&token.len())
+        && token.bytes().all(|b| b.is_ascii_alphanumeric())
+        && (1..=20).contains(&n.len())
+        && n.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Name of the temporary file for an output.
-pub fn partial_name(output: &str) -> String {
-    format!(".{output}{PARTIAL_SUFFIX}")
+/// Name of the temporary file for an output, written by the writer
+/// identified by `token` (process id or random token) as its `n`-th file.
+pub fn partial_name(output: &str, token: &str, n: u64) -> String {
+    format!(".{output}.{token}-{n}{PARTIAL_SUFFIX}")
 }
 
 fn stem(name: &str) -> &str {
@@ -220,6 +251,23 @@ mod tests {
         }
     }
 
+    #[derive(Deserialize)]
+    struct PartialCase {
+        name: String,
+        partial: bool,
+        why: String,
+    }
+
+    #[test]
+    fn shared_partial_vectors() {
+        let json = include_str!("../../../testdata/partial-cases.json");
+        let cases: Vec<PartialCase> = serde_json::from_str(json).unwrap();
+        assert!(cases.len() >= 10);
+        for c in cases {
+            assert_eq!(is_partial(&c.name), c.partial, "{}: {}", c.name, c.why);
+        }
+    }
+
     #[test]
     fn outputs_never_collide_with_each_other_or_inputs() {
         let names: Vec<String> = [
@@ -275,7 +323,7 @@ mod tests {
     fn input_detection() {
         assert!(is_input("x.tif") && is_input("x.TIFF") && is_input("x.png"));
         assert!(!is_input(".x.tif") && !is_input("x.jpg") && !is_input("tif") && !is_input(".tif"));
-        assert!(!is_input(&partial_name("x.jpg")));
-        assert!(is_partial(&partial_name("x.jpg")));
+        assert!(!is_input(&partial_name("x.jpg", "1", 0)));
+        assert!(is_partial(&partial_name("x.jpg", "1", 0)));
     }
 }
