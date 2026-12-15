@@ -174,6 +174,18 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         ),
     };
 
+    // Reject absurd dimensions from the directory itself, before the TIFF
+    // decoder validates strip sizes or allocates anything.
+    if let Some(order) = metadata.byte_order {
+        let dim = |tag| metadata.ifd0.get(tag).and_then(|e| e.first_uint(order));
+        if let (Some(w), Some(h)) = (dim(256), dim(257)) {
+            check_dimensions(
+                u32::try_from(w).unwrap_or(u32::MAX),
+                u32::try_from(h).unwrap_or(u32::MAX),
+            )?;
+        }
+    }
+
     let mut limits = tiff::decoder::Limits::default();
     // Room for 120 MP × 3 × 16 bit plus alpha.
     limits.decoding_buffer_size = (MAX_PIXELS as usize).saturating_mul(8);

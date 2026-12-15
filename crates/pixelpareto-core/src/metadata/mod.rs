@@ -39,18 +39,24 @@ pub struct SourceMetadata {
     pub interop: Option<Ifd>,
     /// Raw XMP packet (TIFF tag 700, PNG iTXt `XML:com.adobe.xmp`).
     pub xmp: Option<Vec<u8>>,
-    /// Raw IPTC-IIM records (TIFF tag 33723).
+    /// Raw IPTC-IIM records (TIFF tag 33723, or resource 0x0404 of the
+    /// Photoshop image resources in tag 34377 when 33723 is absent).
     pub iptc: Option<Vec<u8>>,
     /// Raw ICC profile (TIFF tag 34675, PNG iCCP).
     pub icc: Option<Vec<u8>>,
+    /// Parts of the source metadata that were damaged and ignored while
+    /// parsing. Copied into [`MetadataReport::warnings`] by [`prepare`].
+    pub warnings: Vec<String>,
 }
 
 impl SourceMetadata {
     /// Parse the metadata of the first image of a TIFF file.
     ///
     /// Reads only directory structures and the referenced metadata blobs,
-    /// never pixel data. Bounded: rejects absurd counts/offsets, loops between
-    /// IFDs and oversized blobs with [`crate::Error::Malformed`].
+    /// never pixel data. Bounded: a damaged header or IFD0 directory is
+    /// [`crate::Error::Malformed`]; damaged entries, sub-IFDs (with loops
+    /// between IFDs) and oversized blobs are dropped and listed in
+    /// [`SourceMetadata::warnings`].
     pub fn from_tiff(file: &[u8]) -> crate::Result<Self> {
         tiff_structure::read_tiff_metadata(file)
     }
@@ -63,7 +69,7 @@ impl SourceMetadata {
 
     /// EXIF orientation (1–8). Missing or invalid values mean 1.
     pub fn orientation(&self) -> u16 {
-        tiff_structure::orientation(&self.ifd0)
+        tiff_structure::orientation(&self.ifd0, self.byte_order)
     }
 }
 
@@ -141,8 +147,162 @@ pub fn prepare(
     settings: &MetadataSettings,
     facts: &OutputFacts,
 ) -> PreparedMetadata {
-    let _ = (source, settings, facts);
-    PreparedMetadata::default()
+    let mut p = PreparedMetadata::default();
+    let mut written = Labels::default();
+    let mut removed = Labels::default();
+    let mut warnings = source.warnings.clone();
+    let mut location_written = false;
+
+    // EXIF.
+    let exif_had_gps = exif_writer::gps_has_coordinates(source.gps.as_ref());
+    if settings.exif {
+        let built = exif_writer::build(source, settings, facts);
+        warnings.extend(built.warnings);
+        if let Some(tiff) = built.tiff {
+            p.exif = Some(tiff);
+            written.add("EXIF");
+            if built.resolution_written {
+                written.add(LABEL_DPI);
+            }
+            p.report.capture_time = built.capture_time;
+            p.report.camera = built.camera;
+            p.report.lens = built.lens;
+            location_written |= built.gps_written;
+        }
+        if built.maker_note_removed {
+            removed.add("Maker notes");
+        }
+        if built.serials_removed {
+            removed.add(LABEL_SERIALS);
+        }
+    } else if source_has_exif(source) {
+        removed.add("EXIF");
+    }
+
+    // Print resolution without an Exif block goes into JFIF.
+    let density = exif_writer::source_density(source);
+    if density.is_some() {
+        if !settings.dpi {
+            removed.add(LABEL_DPI);
+        } else if p.exif.is_none() {
+            p.jfif_density = density;
+            written.add(LABEL_DPI);
+        }
+    }
+
+    // XMP.
+    let mut xmp_had_gps = false;
+    if let Some(raw) = &source.xmp {
+        let policy = xmp::XmpPolicy {
+            exif: settings.exif,
+            location: settings.location,
+            serial_numbers: settings.serial_numbers,
+            edit_history: settings.edit_history,
+            dpi: settings.dpi,
+            converted_to_srgb: facts.converted_to_srgb,
+        };
+        if settings.xmp {
+            let r = xmp::filter(raw, &policy);
+            xmp_had_gps = r.found.gps;
+            warnings.extend(r.warnings);
+            if let Some(packet) = r.packet {
+                p.xmp = Some(packet);
+                written.add("XMP");
+                location_written |= r.gps_written;
+                if r.removed.location_names {
+                    removed.add(LABEL_LOCATION_NAMES);
+                }
+                if r.removed.serials {
+                    removed.add(LABEL_SERIALS);
+                }
+                if r.removed.history {
+                    removed.add("Edit history");
+                }
+            }
+        } else {
+            // Only to tell whether the source had a location.
+            xmp_had_gps = xmp::filter(raw, &policy).found.gps;
+            removed.add("XMP");
+        }
+    }
+
+    // IPTC.
+    if let Some(iim) = &source.iptc {
+        if !settings.iptc {
+            removed.add("IPTC");
+        } else {
+            match iptc::filter(iim, settings.location) {
+                Ok(f) => {
+                    if f.removed_location {
+                        removed.add(LABEL_LOCATION_NAMES);
+                    }
+                    match f.records {
+                        Some(r)
+                            if r.len() + iptc::APP13_OVERHEAD + 1 > jpeg_segments::MAX_PAYLOAD =>
+                        {
+                            warnings.push("IPTC data larger than 64 KB; IPTC not written".into());
+                        }
+                        Some(r) => {
+                            p.iptc = Some(r);
+                            written.add("IPTC");
+                        }
+                        None => {}
+                    }
+                }
+                Err(problem) => {
+                    warnings.push(format!(
+                        "IPTC data is damaged ({problem}); IPTC not written"
+                    ));
+                }
+            }
+        }
+    }
+
+    let source_had_location = exif_had_gps || xmp_had_gps;
+    if location_written {
+        written.add("GPS location");
+    } else if source_had_location {
+        removed.add("GPS location");
+    }
+
+    p.report.written = written.0;
+    p.report.removed = removed.0;
+    p.report.warnings = warnings;
+    p.report.source_had_location = source_had_location;
+    p.report.location_written = location_written;
+    p
+}
+
+const LABEL_DPI: &str = "Print resolution";
+const LABEL_SERIALS: &str = "Serial numbers";
+const LABEL_LOCATION_NAMES: &str = "Location names";
+
+/// Ordered list of unique labels.
+#[derive(Default)]
+struct Labels(Vec<String>);
+
+impl Labels {
+    fn add(&mut self, label: &str) {
+        if !self.0.iter().any(|l| l == label) {
+            self.0.push(label.to_string());
+        }
+    }
+}
+
+/// The source has photographic EXIF (not just storage tags).
+fn source_has_exif(source: &SourceMetadata) -> bool {
+    source.exif.is_some()
+        || source.gps.is_some()
+        || source.ifd0.entries.iter().any(|e| {
+            exif_writer::IFD0_ALLOWLIST.contains(&e.tag)
+                && !matches!(
+                    e.tag,
+                    exif_writer::TAG_ORIENTATION
+                        | exif_writer::TAG_X_RESOLUTION
+                        | exif_writer::TAG_Y_RESOLUTION
+                        | exif_writer::TAG_RESOLUTION_UNIT
+                )
+        })
 }
 
 /// Insert metadata segments (and the ICC profile, split into APP2 chunks)
@@ -154,4 +314,191 @@ pub fn inject(
     icc: Option<&[u8]>,
 ) -> crate::Result<Vec<u8>> {
     jpeg_segments::inject(jpeg, prepared, icc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tiff_structure::test_support::TiffBuilder;
+    use super::*;
+
+    const FACTS: OutputFacts = OutputFacts {
+        width: 640,
+        height: 427,
+        converted_to_srgb: false,
+    };
+
+    const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ exif:GPSLatitude="52,30.0N" exif:GPSLongitude="13,24.0E" crs:Exposure2012="+0.35" photoshop:City="Exampletown">
+<dc:title><rdf:Alt><rdf:li xml:lang="x-default">Lighthouse</rdf:li></rdf:Alt></dc:title>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#;
+
+    fn iim() -> Vec<u8> {
+        [
+            iptc::dataset(2, 25, b"lighthouse"),
+            iptc::dataset(2, 90, b"Exampletown"),
+        ]
+        .concat()
+    }
+
+    fn full_source(order: ByteOrder) -> SourceMetadata {
+        let b = TiffBuilder::new(order);
+        let tiff = b.build(
+            &[
+                b.long(256, &[24]),
+                b.ascii(0x010F, "Fictional"),
+                b.ascii(0x0110, "FX-1"),
+                b.short(0x0112, &[6]),
+                b.rational(0x011A, &[(300, 1)]),
+                b.rational(0x011B, &[(300, 1)]),
+                b.short(0x0128, &[2]),
+                b.bytes(700, 1, XMP.as_bytes()),
+                b.bytes(33723, 7, &iim()),
+                b.bytes(34675, 7, &[9; 16]),
+            ],
+            Some(&[
+                b.ascii(0x9003, "2024:06:01 18:22:05"),
+                b.ascii(0x9291, "31"),
+                b.ascii(0x9011, "+02:00"),
+                b.ascii(0xA431, "SN-1"),
+                b.bytes(0x927C, 7, b"MAKERNOTE"),
+            ]),
+            Some(&[
+                b.rational(2, &[(52, 1), (30, 1), (0, 1)]),
+                b.rational(4, &[(13, 1), (24, 1), (0, 1)]),
+            ]),
+            None,
+        );
+        SourceMetadata::from_tiff(&tiff).unwrap()
+    }
+
+    #[test]
+    fn defaults() {
+        let src = full_source(ByteOrder::BigEndian);
+        assert_eq!(src.orientation(), 6);
+        assert_eq!(src.icc.as_deref(), Some(&[9u8; 16][..]));
+        let p = prepare(&src, &MetadataSettings::default(), &FACTS);
+        let r = &p.report;
+        assert_eq!(r.written, ["EXIF", "Print resolution", "XMP", "IPTC"]);
+        assert_eq!(
+            r.removed,
+            [
+                "Maker notes",
+                "Serial numbers",
+                "Location names",
+                "Edit history",
+                "GPS location"
+            ]
+        );
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+        assert!(r.source_had_location && !r.location_written);
+        assert_eq!(
+            r.capture_time.as_deref(),
+            Some("2024:06:01 18:22:05.31 +02:00")
+        );
+        assert_eq!(r.camera.as_deref(), Some("Fictional FX-1"));
+        assert_eq!(r.lens, None);
+        assert!(p.jfif_density.is_none());
+        let xmp = String::from_utf8(p.xmp.unwrap()).unwrap();
+        assert!(!xmp.contains("GPS") && !xmp.contains("City") && !xmp.contains("crs:Exposure"));
+        assert_eq!(p.iptc.unwrap(), iptc::dataset(2, 25, b"lighthouse"));
+        let back = SourceMetadata::from_exif_block(&p.exif.unwrap()).unwrap();
+        assert!(back.gps.is_none());
+    }
+
+    #[test]
+    fn everything_on() {
+        let src = full_source(ByteOrder::LittleEndian);
+        let s = MetadataSettings {
+            location: true,
+            serial_numbers: true,
+            edit_history: true,
+            ..Default::default()
+        };
+        let p = prepare(&src, &s, &FACTS);
+        assert_eq!(
+            p.report.written,
+            ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
+        );
+        assert_eq!(p.report.removed, ["Maker notes"]);
+        assert!(p.report.location_written);
+        assert_eq!(p.iptc.unwrap(), iim());
+    }
+
+    #[test]
+    fn exif_off_moves_dpi_to_jfif_and_removes_gps_everywhere() {
+        let src = full_source(ByteOrder::LittleEndian);
+        let s = MetadataSettings {
+            exif: false,
+            location: true,
+            ..Default::default()
+        };
+        let p = prepare(&src, &s, &FACTS);
+        assert!(p.exif.is_none());
+        assert_eq!(
+            p.jfif_density,
+            Some(Density {
+                unit: DensityUnit::PerInch,
+                x: 300,
+                y: 300
+            })
+        );
+        assert!(!String::from_utf8(p.xmp.unwrap()).unwrap().contains("GPS"));
+        assert!(p.report.removed.contains(&"EXIF".to_string()));
+        assert!(p.report.removed.contains(&"GPS location".to_string()));
+        assert!(!p.report.location_written && p.report.capture_time.is_none());
+    }
+
+    #[test]
+    fn all_off() {
+        let src = full_source(ByteOrder::LittleEndian);
+        let s = MetadataSettings {
+            icc: false,
+            exif: false,
+            location: false,
+            xmp: false,
+            edit_history: false,
+            iptc: false,
+            dpi: false,
+            serial_numbers: false,
+        };
+        let p = prepare(&src, &s, &FACTS);
+        assert!(
+            p.exif.is_none() && p.xmp.is_none() && p.iptc.is_none() && p.jfif_density.is_none()
+        );
+        assert!(p.report.written.is_empty());
+        assert_eq!(
+            p.report.removed,
+            ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
+        );
+        assert!(p.report.source_had_location);
+    }
+
+    #[test]
+    fn damaged_parts_become_warnings() {
+        let src = SourceMetadata {
+            byte_order: Some(ByteOrder::LittleEndian),
+            xmp: Some(b"<not xml".to_vec()),
+            iptc: Some(b"\x1c\x02\x19\xff\xff".to_vec()),
+            warnings: vec!["GPS directory is damaged".into()],
+            ..Default::default()
+        };
+        let p = prepare(&src, &MetadataSettings::default(), &FACTS);
+        assert!(p.exif.is_none() && p.xmp.is_none() && p.iptc.is_none());
+        assert_eq!(p.report.warnings.len(), 3, "{:?}", p.report.warnings);
+        assert!(p.report.written.is_empty());
+    }
+
+    #[test]
+    fn empty_source() {
+        let p = prepare(
+            &SourceMetadata::default(),
+            &MetadataSettings::default(),
+            &FACTS,
+        );
+        assert_eq!(p.report, MetadataReport::default());
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+        let out = inject(&jpeg, &p, None).unwrap();
+        assert_eq!(&out[2..4], &[0xFF, 0xE0]);
+    }
 }
