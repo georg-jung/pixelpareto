@@ -92,17 +92,18 @@ struct Geometry {
 
 /// Decode all strips into interleaved (or, for planar files, plane after
 /// plane) native-endian samples, exactly as `tiff::Decoder::read_image`
-/// would. `None` if the layout is not one this path handles or a strip
+/// would. `Ok(None)` if the layout is not one this path handles or a strip
 /// does not inflate cleanly: the caller then decodes the whole image with
 /// the `tiff` crate, which keeps its leniency and its error messages for
 /// damaged or unusual streams (and costs time only for those).
-pub(super) fn decode(file: &[u8], layout: &StripLayout) -> Option<Result<Samples>> {
-    let geo = layout.check()?;
-    match layout.bits {
-        8 => decode_typed::<u8>(file, layout, &geo).map(|v| v.map(Samples::U8)),
-        _ => decode_typed::<u16>(file, layout, &geo).map(|v| v.map(Samples::U16)),
-    }
-    .transpose()
+pub(super) fn decode(file: &[u8], layout: &StripLayout) -> Result<Option<Samples>> {
+    let Some(geo) = layout.check() else {
+        return Ok(None);
+    };
+    Ok(match layout.bits {
+        8 => decode_typed::<u8>(file, layout, &geo)?.map(Samples::U8),
+        _ => decode_typed::<u16>(file, layout, &geo)?.map(Samples::U16),
+    })
 }
 
 /// A sample type the strips decode into.
@@ -232,9 +233,9 @@ fn undo_predictor<T: Sample, const N: usize>(
 }
 
 /// Inflate one zlib stream (TIFF compression 8 and 32946) to fill `dst`.
-/// A stream that ends with the strip has its Adler-32 checksum verified;
-/// data past what the strip needs (encoded padding rows) is ignored
-/// unverified, as in libtiff. `false`: damaged, too short, or not accepted
+/// The Adler-32 checksum is verified when the stream ends with the strip
+/// and its trailer lies within the strip's byte count; data past what the
+/// strip needs (encoded padding rows) is ignored unverified, as in libtiff. `false`: damaged, too short, or not accepted
 /// by fdeflate.
 fn inflate(src: &[u8], dst: &mut [u8]) -> bool {
     let mut d = fdeflate::Decompressor::new();

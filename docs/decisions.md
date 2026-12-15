@@ -243,7 +243,8 @@ and messages, at the cost of decoding twice.
 predictor byte-wise in a second pass (~150 ms per 24 MP 16-bit image,
 against ~35 ms for a plain `u16` loop). Inflate itself is the floor: on
 literal-heavy 16-bit photo data, fdeflate, zlib-rs and miniz_oxide all
-need 0.7–0.95 s per 24 MP natively, ~1 s in WASM (benchmarks.md, "TIFF
+need 0.7–0.95 s per 24 MP natively; in WASM fdeflate and zlib-rs ~1 s,
+miniz_oxide 1.25–3 s (benchmarks.md, "TIFF
 decode"). fdeflate was among the fastest in both and is already in the
 build (via `png`), so the change adds no crate. Output is bit-identical,
 checked sample by sample against libtiff-written files and against the

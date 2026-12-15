@@ -338,7 +338,6 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
     let expected = width as usize * height as usize * stored_channels;
     let fast = strip_layout(
         &mut dec,
-        bytes,
         (width, height),
         stored_channels,
         bits,
@@ -346,9 +345,9 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         photometric,
         planar,
     )?
-    .and_then(|layout| strips::decode(bytes, &layout));
+    .map_or(Ok(None), |layout| strips::decode(bytes, &layout))?;
     let mut samples = match fast {
-        Some(samples) => samples?,
+        Some(samples) => samples,
         None => {
             let mut result = tiff::decoder::DecodingResult::U8(Vec::new());
             let layout = dec.read_image_to_buffer(&mut result).map_err(tiff_err)?;
@@ -418,7 +417,6 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
 #[allow(clippy::too_many_arguments)]
 fn strip_layout(
     dec: &mut tiff::decoder::Decoder<Cursor<&[u8]>>,
-    bytes: &[u8],
     (width, height): (u32, u32),
     samples_per_pixel: usize,
     bits: u8,
@@ -477,7 +475,7 @@ fn strip_layout(
         samples_per_pixel,
         bits,
         planar: planar == 2,
-        big_endian: bytes.starts_with(b"MM"),
+        big_endian: dec.byte_order() == tiff::tags::ByteOrder::BigEndian,
         horizontal_predictor: predictor,
         rows_per_strip,
         offsets,
