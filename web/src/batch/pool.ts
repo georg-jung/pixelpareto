@@ -9,12 +9,11 @@
  * Every job runs on a fresh worker that is terminated afterwards: WASM
  * memory never shrinks, and terminating the worker is the only way to give
  * it back. A job starts only while the estimated peaks (`cost`) of all
- * running jobs stay within `budgetBytes`. A job that does not fit waits at
- * the head of the line (no smaller job overtakes it, so it cannot starve);
- * once nothing else runs it starts alone, even if it exceeds the budget on
- * its own (with a finite budget, a cost of Infinity, for unknown
- * dimensions, always runs alone). docs/decisions.md #12 ("Worker memory
- * budget") has the reasoning.
+ * running jobs stay within `budgetBytes`: `next` receives a `fits` check and
+ * hands out a job only when it passes, so a job that does not fit stays
+ * with the caller. Once nothing runs, everything fits (a job larger than
+ * the budget runs alone). docs/decisions.md #13 ("Worker memory budget")
+ * has the reasoning.
  */
 
 import type { ConvertWorker } from '../worker/client';
@@ -27,14 +26,14 @@ export interface PoolOptions<J> {
   /** Estimated peak WASM memory of a job. Default: 0. */
   cost?: (job: J) => number;
   createWorker: () => ConvertWorker;
-  /** The next job to run, or undefined when there is none right now. */
-  next: () => J | undefined;
+  /**
+   * The next job to run, or undefined when there is none right now or the
+   * next one does not pass `fits` (it then waits; nothing should overtake it).
+   */
+  next: (fits: (cost: number) => boolean) => J | undefined;
   /** Run one job on a worker. Must not throw for ordinary failures. */
   run: (job: J, worker: ConvertWorker, signal: AbortSignal) => Promise<void>;
-  /**
-   * Called whenever nothing is in flight any more (after a job or an empty
-   * pump). A job may still be waiting (`hasWaiting`) while paused.
-   */
+  /** Called whenever nothing is in flight any more (after a job or an empty pump). */
   onDrain?: () => void;
   /**
    * A job could not run: the worker could not be created, or `run` threw
@@ -54,8 +53,6 @@ export class WorkerPool<J> {
   private size: number;
   private readonly budget: number;
   private readonly running = new Map<J, Running>();
-  /** A job taken from `next` that waits for memory (its cost is looked up again on every pump). */
-  private head: { job: J } | null = null;
   private paused = false;
   private disposed = false;
 
@@ -68,11 +65,6 @@ export class WorkerPool<J> {
     return this.running.size;
   }
 
-  /** A job was taken from `next` but has not started (waiting for memory, or paused). */
-  get hasWaiting(): boolean {
-    return this.head !== null;
-  }
-
   /** Estimated memory of the running jobs. */
   get committedBytes(): number {
     let total = 0;
@@ -83,17 +75,12 @@ export class WorkerPool<J> {
   /** Start as many jobs as slots and memory allow. */
   pump(): void {
     if (this.disposed) return;
+    // A predicate, not "room left": Infinity - Infinity would be NaN.
+    const fits = (cost: number) => this.running.size === 0 || this.committedBytes + cost <= this.budget;
     while (!this.paused && this.running.size < this.size) {
-      if (!this.head) {
-        const job = this.opts.next();
-        if (job === undefined) break;
-        this.head = { job };
-      }
-      const { job } = this.head;
-      const cost = Math.max(0, this.opts.cost?.(job) ?? 0);
-      if (this.running.size > 0 && this.committedBytes + cost > this.budget) break; // waits for a running job
-      this.head = null;
-      this.start(job, cost);
+      const job = this.opts.next(fits);
+      if (job === undefined) break;
+      this.start(job, this.opts.cost?.(job) ?? 0);
     }
     if (this.running.size === 0) this.opts.onDrain?.();
   }
@@ -139,9 +126,9 @@ export class WorkerPool<J> {
   }
 
   /**
-   * Abort every running job and terminate its worker at once. Resolves when
-   * the job functions have finished their cleanup. The pool can be reused;
-   * a job that was waiting for memory (never started) starts first.
+   * Abort every running job and terminate all workers at once. Resolves when
+   * the job functions have finished their cleanup. The pool can be reused:
+   * new workers are created on demand.
    */
   async cancel(): Promise<void> {
     const entries = [...this.running.values()];
@@ -152,7 +139,6 @@ export class WorkerPool<J> {
 
   dispose(): void {
     this.disposed = true;
-    this.head = null;
     for (const r of this.running.values()) {
       r.ctrl.abort();
       r.worker.terminate();

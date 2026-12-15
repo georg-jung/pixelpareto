@@ -146,7 +146,8 @@ function budgeted(size: number, budgetBytes: number, jobs: string[]) {
     budgetBytes,
     cost,
     createWorker: farm.create,
-    next: () => queue.shift(),
+    // Head of line: the first job waits until it fits; nothing overtakes it.
+    next: (fits) => (queue[0] !== undefined && fits(cost(queue[0])) ? queue.shift() : undefined),
     run: async (job, worker) => {
       started.push(job);
       await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
@@ -170,36 +171,12 @@ describe('WorkerPool memory budget', () => {
     await flush();
     expect(t.started).toEqual(['a:3', 'b:3']);
     expect(t.pool.committedBytes).toBe(6);
-    // c waits at the head of the line; d (which would fit) does not overtake it.
-    expect(t.queue).toEqual(['d:1']);
+    // c waits at the head of the line (still queued); d (which would fit) does not overtake it.
+    expect(t.queue).toEqual(['c:3', 'd:1']);
     await t.finish('a:3');
     // Now c and d fit: 3 + 3 + 1.
     expect(t.started).toEqual(['a:3', 'b:3', 'c:3', 'd:1']);
     expect(t.pool.committedBytes).toBe(7);
-  });
-
-  it('looks up the cost of a waiting job again on every pump', async () => {
-    const farm = new FakeWorkerFarm();
-    const queue = ['a', 'b'];
-    const costs: Record<string, number> = { a: 5, b: Number.POSITIVE_INFINITY };
-    const pool = new WorkerPool<string>({
-      size: 2,
-      budgetBytes: 10,
-      cost: (job) => costs[job] ?? 0,
-      createWorker: farm.create,
-      next: () => queue.shift(),
-      run: async (job, worker) => {
-        await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
-      },
-    });
-    pool.pump();
-    await flush();
-    expect(farm.pending.map((p) => p.job.name)).toEqual(['a']);
-    expect(pool.hasWaiting).toBe(true); // b: unknown, waits
-    costs.b = 3; // its estimate arrives
-    pool.pump();
-    await flush();
-    expect(farm.pending.map((p) => p.job.name)).toEqual(['a', 'b']);
   });
 
   it('runs a job larger than the whole budget alone instead of deadlocking', async () => {

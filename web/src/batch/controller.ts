@@ -25,7 +25,7 @@ import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
 import { readImageInfo } from './dimensions';
-import { estimateJobBytes, type JobMode, jobMode } from './memory';
+import { estimateJobBytes, isMeasured } from './memory';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
@@ -149,8 +149,6 @@ interface Completion {
 
 const THROUGHPUT_WINDOW_MS = 60_000;
 
-/** Header reads slower than this count as unknown dimensions (the file runs alone) until they finish. */
-export const DIMENSIONS_TIMEOUT_MS = 2000;
 /** Queued files whose dimensions are read ahead of dispatch. */
 const DIMENSIONS_LOOKAHEAD = 4;
 
@@ -159,11 +157,11 @@ const DIMENSIONS_LOOKAHEAD = 4;
  * current size (it may have changed since the scan). Unknown dimensions
  * (unreadable header): Infinity, so the file runs alone.
  */
-async function estimateFile(adapter: DirectoryAdapter, item: BatchItem, mode: JobMode): Promise<number> {
+async function estimateFile(adapter: DirectoryAdapter, item: BatchItem, measured: boolean): Promise<number> {
   try {
     const file = await adapter.getFile(item.dir, item.input);
     const info = await readImageInfo(file);
-    return info ? estimateJobBytes(info.pixels, mode, file.size, info.alpha) : Number.POSITIVE_INFINITY;
+    return info ? estimateJobBytes(info.pixels, measured, file.size, info.alpha) : Number.POSITIVE_INFINITY;
   } catch {
     return Number.POSITIVE_INFINITY;
   }
@@ -487,7 +485,7 @@ export class BatchController {
         budgetBytes: this.deps.budgetBytes,
         cost: (item) => this.costs.get(item.id) ?? Number.POSITIVE_INFINITY,
         createWorker: this.deps.createWorker,
-        next: () => this.nextItem(),
+        next: (fits) => this.nextItem(fits),
         run: (item, worker, signal) => this.process(item, worker, signal),
         onDrain: () => this.onDrain(),
         onError: (item, e) => {
@@ -510,11 +508,12 @@ export class BatchController {
   }
 
   /**
-   * The next queued file, once its dimensions are known. Header reads run a
-   * few files ahead; until the head's read settles there is no next job, and
-   * the pool is pumped again when it does.
+   * The next queued file, once its dimensions are known and it fits the
+   * memory budget. Header reads run a few files ahead; the pool is pumped
+   * again when one settles. A file that does not fit stays at the head of
+   * the queue, so nothing overtakes it.
    */
-  private nextItem(): BatchItem | undefined {
+  private nextItem(fits: (cost: number) => boolean): BatchItem | undefined {
     if (this.phase !== 'running') return undefined;
     for (;;) {
       const id = this.queue[0];
@@ -525,7 +524,8 @@ export class BatchController {
     }
     this.probeAhead();
     const id = this.queue[0] as number;
-    if ((this.costs.get(id) ?? null) === null) return undefined;
+    const cost = this.costs.get(id);
+    if (cost === undefined || cost === null || !fits(cost)) return undefined;
     this.queue.shift();
     return this.items[id];
   }
@@ -539,25 +539,18 @@ export class BatchController {
       const item = this.items[id];
       if (item?.status !== 'queued' || this.costs.has(id)) continue;
       this.costs.set(id, null);
-      const settle = (cost: number) => {
-        if (run !== this.runId) return;
+      void estimateFile(adapter, item, isMeasured(settings)).then((cost) => {
+        // Ignore reads of an older run, or ones whose entry was cleared meanwhile (resume, retry).
+        if (run !== this.runId || this.costs.get(id) !== null) return;
         this.costs.set(id, cost);
         if (this.phase === 'running') this.pool?.pump();
-      };
-      // A slow read counts as unknown (Infinity) after the timeout; if the
-      // real cost arrives while the file still waits, it replaces that.
-      const timer = setTimeout(() => settle(Number.POSITIVE_INFINITY), DIMENSIONS_TIMEOUT_MS);
-      void estimateFile(adapter, item, jobMode(settings)).then((cost) => {
-        clearTimeout(timer);
-        if (item.status === 'queued') settle(cost);
       });
     }
   }
 
   private onDrain(): void {
     if (this.phase === 'paused') this.stopClock();
-    // A file the pool took but has not started (waiting for memory) is no longer in the queue.
-    if (this.phase === 'running' && this.queue.length === 0 && !this.pool?.hasWaiting) {
+    if (this.phase === 'running' && this.queue.length === 0) {
       this.phase = 'finished';
       this.stopClock();
       this.unlock();

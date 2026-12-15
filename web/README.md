@@ -82,7 +82,7 @@ test/
    `too-large` before anything is allocated. Each file's header is read
    shortly before dispatch, and the pool starts it only while the estimated
    memory of all workers fits a budget; the worker count is the upper bound
-   (docs/decisions.md #12).
+   (docs/decisions.md #13).
 4. Revoked permission and full disks pause the batch (the file goes back to
    the queue) with an explanation and, for permission, a "Grant access again"
    button that receives focus. A vanished file fails only that file.

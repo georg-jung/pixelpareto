@@ -7,8 +7,6 @@
 // Usage: node scripts/measure-wasm-memory.mjs <wasm> <image>...
 // Options: --modes=plain,measure,target  (default: all three)
 //          --settings=JSON  merged into every mode, e.g. '{"progressive":"search"}'
-//          --sequence  instead, run all images in order in one instance and
-//                      print the memory after each (reuse / fragmentation)
 // Build the inputs with:
 //   scripts/build-wasm.sh
 //   cargo run --release -p pixelpareto-cli -- gen-fixture --width 6000 --height 4000 /tmp/24mp.tif
@@ -24,14 +22,13 @@ const MODES = {
 
 if (isMainThread) {
   const args = process.argv.slice(2);
-  const sequence = args.includes('--sequence');
   const modesArg = args.find((a) => a.startsWith('--modes='));
   const modes = Object.entries(MODES).filter(([m]) => !modesArg || modesArg.slice(8).split(',').includes(m));
   const extraArg = args.find((a) => a.startsWith('--settings='));
   const extra = extraArg ? JSON.parse(extraArg.slice(11)) : {};
   const [wasmPath, ...images] = args.filter((a) => !a.startsWith('--'));
   if (!wasmPath || images.length === 0) {
-    console.error('usage: node scripts/measure-wasm-memory.mjs <wasm> <image>... [--sequence]');
+    console.error('usage: node scripts/measure-wasm-memory.mjs <wasm> <image>... [--modes=...] [--settings=JSON]');
     process.exit(2);
   }
   const wasm = readFileSync(wasmPath);
@@ -41,22 +38,15 @@ if (isMainThread) {
       w.once('message', resolve);
       w.once('error', reject);
     });
-  if (sequence) {
+  console.log('| image | MB | MP | mode | peak wasm memory | bytes/px |');
+  console.log('|---|---:|---:|---|---:|---:|');
+  for (const path of images) {
+    const bytes = statSync(path).size;
     for (const [mode, settings] of modes) {
-      const rs = await run(images, { ...settings, ...extra });
-      console.log(`sequence (${mode}): ${rs.map((r) => `${(r.memory / 2 ** 20).toFixed(0)}`).join(' → ')} MiB`);
-    }
-  } else {
-    console.log('| image | MB | MP | mode | peak wasm memory | bytes/px |');
-    console.log('|---|---:|---:|---|---:|---:|');
-    for (const path of images) {
-      const bytes = statSync(path).size;
-      for (const [mode, settings] of modes) {
-        const [r] = await run([path], { ...settings, ...extra });
-        console.log(
-          `| ${basename(path)} | ${(bytes / 1e6).toFixed(1)} | ${(r.pixels / 1e6).toFixed(1)} | ${mode} | ${(r.memory / 2 ** 20).toFixed(0)} MiB | ${(r.memory / r.pixels).toFixed(1)} |`,
-        );
-      }
+      const [r] = await run([path], { ...settings, ...extra });
+      console.log(
+        `| ${basename(path)} | ${(bytes / 1e6).toFixed(1)} | ${(r.pixels / 1e6).toFixed(1)} | ${mode} | ${(r.memory / 2 ** 20).toFixed(0)} MiB | ${(r.memory / r.pixels).toFixed(1)} |`,
+      );
     }
   }
 } else {

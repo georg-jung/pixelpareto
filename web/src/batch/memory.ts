@@ -4,40 +4,33 @@
  *
  * Calibrated with scripts/measure-wasm-memory.mjs (V8) against the peak of a
  * fresh instance (every file gets a new worker). Measurements and reasoning:
- * docs/decisions.md #12 ("Worker memory budget"). The estimates stay a
+ * docs/decisions.md #13 ("Worker memory budget"). The estimates stay a
  * little above them.
  */
 
 import type { Settings } from '../settings/model';
-
-export type JobMode = 'plain' | 'measure' | 'target';
 
 const MAX_AUTO_WORKERS = 6;
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
-/** Fixed part by mode: instance, allocator slack, metric state, the worker's JS heap. */
-const BASE_BYTES: Record<JobMode, number> = { plain: 48 * MIB, measure: 128 * MIB, target: 128 * MIB };
-/** Bytes per pixel at the peak, by mode. */
-const BYTES_PER_PIXEL: Record<JobMode, number> = { plain: 13, measure: 25, target: 27 };
-
-export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'>): JobMode {
-  if (settings.targetSsimulacra2 !== null) return 'target';
-  return settings.measure === 'full' ? 'measure' : 'plain';
+/** Measurement and target search keep the pixels for SSIMULACRA2. */
+export function isMeasured(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'>): boolean {
+  return settings.measure === 'full' || settings.targetSsimulacra2 !== null;
 }
 
 /**
- * Estimated peak WASM memory of converting one image. Usually the per-pixel
- * model; for files much larger than their pixels (layered or multi-page
- * TIFFs) or with alpha, decoding dominates: the whole file is in WASM memory
- * together with the decoded 16-bit samples, RGB (6 B/px) or RGBA (8 B/px)
- * plus its alpha-flattened RGB copy (6 B/px).
+ * Estimated peak WASM memory of converting one image: 48 MiB + 13 B/px, or
+ * 128 MiB + 27 B/px when measured. For files much larger than their pixels
+ * (layered or multi-page TIFFs) or with alpha, decoding dominates: the whole
+ * file is in WASM memory together with the decoded 16-bit samples, RGB
+ * (6 B/px) or RGBA (8 B/px) plus its alpha-flattened RGB copy (6 B/px).
  */
-export function estimateJobBytes(pixels: number, mode: JobMode, inputBytes = 0, alpha = false): number {
-  const px = Math.max(0, pixels);
-  const encode = BASE_BYTES[mode] + BYTES_PER_PIXEL[mode] * px;
-  const decode = BASE_BYTES[mode] + Math.max(0, inputBytes) + (alpha ? 14 : 6) * px;
+export function estimateJobBytes(pixels: number, measured: boolean, inputBytes = 0, alpha = false): number {
+  const base = measured ? 128 * MIB : 48 * MIB;
+  const encode = base + (measured ? 27 : 13) * pixels;
+  const decode = base + inputBytes + (alpha ? 14 : 6) * pixels;
   return Math.max(encode, decode);
 }
 
