@@ -25,6 +25,11 @@ file bytes ─► decode ─► orientation ─► color ─► encode ─► me
   white in the stored space (JPEG has no transparency) and reported. An
   extra channel without that declaration is ignored, never composited.
 - **WhiteIsZero** grayscale is inverted once (by the `tiff` crate).
+- **ZIP fast path:** striped Deflate TIFFs (the Lightroom layout)
+  are decoded by `decode/strips.rs` straight into the sample buffer, with
+  byte order and predictor fixed in one pass; other layouts, and any strip
+  that does not inflate cleanly, use the `tiff` crate. The samples are the
+  same as libtiff's for every tested layout (decisions.md #12).
 - **Limits:** 120 MP, 65 500 px per side (libjpeg's and zenjpeg's decoder
   limit, below JPEG's field maximum of 65 535), 2 GB per file. Dimensions
   are checked from the TIFF directory before the decoder allocates.

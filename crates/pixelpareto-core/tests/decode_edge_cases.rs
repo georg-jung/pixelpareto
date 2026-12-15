@@ -441,3 +441,127 @@ fn compressed_xmp_bomb_is_bounded() {
         d.info.warnings
     );
 }
+
+fn zip_tiff(img: &SynthImage, predictor: bool) -> Vec<u8> {
+    encode_tiff(
+        img,
+        &TiffOptions {
+            compression: pixelpareto_core::synth::TiffCompression::Deflate,
+            predictor,
+            ..TiffOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The ZIP fast path must agree with the tiff crate's own decoder.
+#[test]
+fn zip_fast_path_matches_the_tiff_crate() {
+    let rgb = photo_like(97, 61, 5);
+    for img in [
+        rgb.clone(),
+        rgb.to_8bit(),
+        rgb.to_gray(),
+        rgb.to_gray().to_8bit(),
+    ] {
+        for predictor in [false, true] {
+            let bytes = zip_tiff(&img, predictor);
+            let ours = decode(&bytes).unwrap().samples;
+            let theirs = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes))
+                .unwrap()
+                .read_image()
+                .unwrap();
+            let theirs = match theirs {
+                tiff::decoder::DecodingResult::U8(v) => Samples::U8(v),
+                tiff::decoder::DecodingResult::U16(v) => Samples::U16(v),
+                _ => unreachable!(),
+            };
+            assert!(ours == theirs, "predictor {predictor}, {:?}", img.channels);
+            assert!(ours == img.samples);
+        }
+    }
+}
+
+/// Damaged ZIP strips (anywhere in the file, not just the header) and
+/// truncations must fail cleanly or decode, never panic.
+#[test]
+fn damaged_zip_tiffs_never_panic() {
+    let good = zip_tiff(&photo_like(64, 48, 3), true);
+    for cut in (0..good.len()).step_by(97) {
+        assert!(decode(&good[..cut]).is_err(), "truncated at {cut}");
+    }
+    let mut failures = 0;
+    for i in (0..good.len()).step_by(3) {
+        let mut bad = good.clone();
+        bad[i] ^= 0x5A;
+        failures += usize::from(decode(&bad).is_err());
+    }
+    // Flipped bits in compressed data are caught by inflate or Adler-32.
+    assert!(failures > good.len() / 3 / 2, "{failures} failures");
+}
+
+/// RGB + alpha + one more extra sample (SamplesPerPixel 5, ExtraSamples
+/// [2, 0], as Photoshop can save): the tiff crate reports RGBA, but the
+/// pixel stride is 5. Must not take the ZIP fast path with stride 4.
+#[test]
+fn zip_with_more_extra_samples_than_reported_decodes_correctly() {
+    use tiff::encoder::{Compression, DeflateLevel, TiffEncoder, colortype::RGB16};
+    use tiff::tags::ExtraSamples;
+    let (w, h) = (4u32, 2u32);
+    let mut px = Vec::new();
+    let mut rgb = Vec::new();
+    for i in 0..(w * h) as u16 {
+        let p = [1000 + i * 7, 20000 + i * 3, 40000 - i * 11, 65535, 1234 + i];
+        px.extend(p);
+        rgb.extend(&p[..3]);
+    }
+    let mut f = std::io::Cursor::new(Vec::new());
+    let mut enc = TiffEncoder::new(&mut f)
+        .unwrap()
+        .with_compression(Compression::Deflate(DeflateLevel::Balanced));
+    let mut image = enc.new_image::<RGB16>(w, h).unwrap();
+    image
+        .extra_samples(&[ExtraSamples::UnassociatedAlpha, ExtraSamples::Unspecified])
+        .unwrap();
+    image.write_data(&px).unwrap();
+
+    let d = decode(f.get_ref()).unwrap();
+    assert_eq!(d.channels, 3);
+    assert!(d.samples == Samples::U16(rgb));
+}
+
+/// Set a single inline LONG/SHORT value in IFD0 of a little-endian TIFF.
+fn patch_tag(f: &mut [u8], tag: u16, value: u32) {
+    let ifd = u32::from_le_bytes(f[4..8].try_into().unwrap()) as usize;
+    let n = u16::from_le_bytes(f[ifd..ifd + 2].try_into().unwrap()) as usize;
+    let e = (0..n)
+        .map(|i| ifd + 2 + 12 * i)
+        .find(|&e| u16::from_le_bytes(f[e..e + 2].try_into().unwrap()) == tag)
+        .unwrap();
+    assert_eq!(u16::from_le_bytes(f[e + 2..e + 4].try_into().unwrap()), 4);
+    f[e + 8..e + 12].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Streams the fast path does not take (fdeflate rejects them, or the strip
+/// byte count is wrong) fall back to the tiff crate, which decodes them.
+#[test]
+fn zip_streams_the_fast_path_rejects_fall_back_to_the_tiff_crate() {
+    let img = photo_like(1, 1, 1).to_gray().to_8bit();
+    let good = zip_tiff(&img, false);
+    // StripByteCounts 0 (Lightroom never writes this; the tiff crate reads on).
+    let mut zero = good.clone();
+    patch_tag(&mut zero, 279, 0);
+    assert!(decode(&zero).unwrap().samples == img.samples);
+    // A valid stream fdeflate 0.3.7 rejects: an empty dynamic block (only
+    // end-of-block), then a stored block with the pixel.
+    let stream = [
+        0x78, 0x01, 0x04, 0xc0, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xff, 0x6b, 0x04, 0x01,
+        0x00, 0xfe, 0xff, 0x2a, 0x00, 0x2b, 0x00, 0x2b,
+    ];
+    let mut odd = good.clone();
+    let end = odd.len() as u32;
+    patch_tag(&mut odd, 273, end);
+    patch_tag(&mut odd, 279, stream.len() as u32);
+    odd.extend(stream);
+    assert_eq!(decode(&odd).unwrap().samples, Samples::U8(vec![42]));
+}
