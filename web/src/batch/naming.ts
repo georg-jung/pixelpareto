@@ -84,7 +84,10 @@ export function isPartial(name: string): boolean {
   );
 }
 
-/** Name of the temporary file for an output (shared form, see naming.rs). */
+/**
+ * `.<name>.pixelpareto-partial`: internal helper of writerPartialName, which
+ * appends the writer part that isPartial requires.
+ */
 export function partialName(output: string): string {
   return `.${output}${PARTIAL_SUFFIX}`;
 }

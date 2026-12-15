@@ -96,7 +96,7 @@ impl EncodeParams {
 pub enum Trellis {
     /// Fast effort: no trellis.
     None,
-    /// zenjpeg's two-pass rate-distortion trellis (uses adaptive quantization).
+    /// zenjpeg's rate-distortion trellis (uses adaptive quantization).
     Rdo,
     /// zenjpeg's older single-pass trellis, used when the retained raw DCT
     /// would exceed 128 MiB (above ≈22 MP at 4:4:4, ≈44 MP at 4:2:0).

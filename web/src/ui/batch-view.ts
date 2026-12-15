@@ -157,7 +157,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const s = ctrl.summary;
     const changeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Choose another folder');
     changeBtn.addEventListener('click', () => deps.chooseFolder());
-    const replacing = s?.replacing ?? 0;
+    // Downloads overwrite nothing on disk, so only in-place writes warn.
+    const replacing = ctrl.adapter?.writesInPlace ? (s?.replacing ?? 0) : 0;
     const startLabel = replacing > 0 ? `Replace ${fmt.plural(replacing, 'JPEG')} and start` : 'Start';
     const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, startLabel);
     if (replacing > 0) startBtn.classList.add('btn-danger');

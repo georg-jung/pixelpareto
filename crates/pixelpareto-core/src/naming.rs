@@ -94,7 +94,8 @@ pub fn is_input(name: &str) -> bool {
 /// `<output>` is a JPEG name (non-empty stem, not starting with `.`, ending
 /// in `.jpg` in any case), `<token>` 1–32 ASCII letters or digits (process
 /// id or random token) and `<n>` 1–20 digits. Shared vectors:
-/// testdata/partial-cases.json.
+/// testdata/partial-cases.json. Anything else is left alone, including the
+/// CLI's `--report` temporary file and partials of pre-release builds.
 pub fn is_partial(name: &str) -> bool {
     let Some(rest) = name
         .strip_prefix('.')

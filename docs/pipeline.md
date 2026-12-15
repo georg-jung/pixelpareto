@@ -131,9 +131,11 @@ both tested against `testdata/naming-cases.json`:
   `photo.tif.jpg`, `photo.png.jpg`; remaining clashes get ` (2)`, ` (3)`, …
 - Existing output: **skip** (default), **keep both** (next free ` (n)`), or
   **replace** (overwrites the existing JPEG under its existing spelling).
-- Outputs are written to `.<name>.jpg.pixelpareto-partial` and renamed when
+- Outputs are written to `.<name>.jpg.<token>-<n>.pixelpareto-partial`
+  (`<token>`: process id or random per-tab token) and renamed when
   complete. Stale partial files from an interrupted run are deleted at the
-  start of the next one. Sources are never opened for writing.
+  start of the next one; only names of exactly this shape are ever deleted
+  (shared vectors in `testdata/partial-cases.json`). Sources are never opened for writing.
 - The input set is enumerated once per batch, so files the batch creates are
   never ingested.
 

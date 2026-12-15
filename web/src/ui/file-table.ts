@@ -323,8 +323,8 @@ export function fileTable(ctrl: BatchController): FileTable {
               : kv(
                   'Trellis',
                   r.output.trellis === 'rdo'
-                    ? `two-pass rate-distortion${r.output.adaptiveQuantizationApplied ? ' · adaptive quantization' : ''}`
-                    : 'single-pass (image above zenjpeg’s size limit for the two-pass trellis; adaptive quantization has no effect)',
+                    ? `rate-distortion${r.output.adaptiveQuantizationApplied ? ' · adaptive quantization' : ''}`
+                    : 'single-pass (image above zenjpeg’s size limit for its rate-distortion trellis; adaptive quantization has no effect)',
                 ),
             kv('Color', r.color.output + (r.color.convertedToSrgb ? ' (converted)' : '')),
             kv('Profile', r.color.embeddedProfile ?? 'none embedded'),
