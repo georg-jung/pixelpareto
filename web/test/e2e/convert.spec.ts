@@ -319,6 +319,26 @@ test('subfolders are converted in place when enabled; measurement shows metrics'
   await expect(page.locator('.files')).toHaveClass(/has-metrics/);
 });
 
+test('without relaxed SIMD (Safari) the plain SIMD build converts and measures', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Reject the relaxed-SIMD probe (it holds the f32x4.relaxed_madd opcode 0xfd 0x85 0x02).
+    const validate = WebAssembly.validate;
+    WebAssembly.validate = (bytes: BufferSource) => {
+      const b = new Uint8Array(ArrayBuffer.isView(bytes) ? bytes.buffer : bytes);
+      return b.length < 64 && b.some((v, i) => v === 0xfd && b[i + 1] === 0x85 && b[i + 2] === 2)
+        ? false
+        : validate(bytes);
+    };
+  });
+  await gotoApp(page);
+  await expect(page.locator('.engine')).toHaveText(/ · SIMD$/);
+  await writeFolder(page, 'plain', [{ path: 'p.tif', tiff: small(5) }]);
+  await setStoredPrefs(page, {}, { measure: 'full' });
+  await openFolder(page, 'plain');
+  await startAndFinish(page);
+  await expect(page.locator('.summary')).toContainText('average SSIMULACRA2');
+});
+
 test('target SSIMULACRA2 mode: quality is only the start, details show the search', async ({ page }) => {
   await gotoApp(page);
   await page.getByText('Encoder details').click();

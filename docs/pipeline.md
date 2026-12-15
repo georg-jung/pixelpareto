@@ -112,8 +112,9 @@ JFIF APP0 only when there is no Exif block.
 
 ## Quality measurement (`metrics.rs`)
 
-Optional (it roughly triples conversion time for 24 MP images; in the
-WASM build SSIMULACRA2 takes about 2 s per megapixel).
+Optional (it roughly triples conversion time for 24 MP images in the
+browser: about 0.3–0.4 s per megapixel with relaxed SIMD, about 2 s per
+megapixel in the plain SIMD128 build that Safari gets; decisions.md #16).
 
 - **Reference:** the exact code values handed to the encoder (upright, after
   the optional sRGB conversion, at source bit depth). The measurement

@@ -416,7 +416,45 @@ in the panel, or confirming once, counts for the rest of the visit (the
 start button keeps saying "Replace N JPEGs and start" on every plan).
 Download mode overwrites nothing on disk and never asks.
 
-## 16. Things deliberately not done
+## 16. Two WASM builds: relaxed SIMD where the browser has it
+
+`scripts/build-wasm.sh` builds the module twice from the same code:
+`pixelpareto.wasm` (SIMD128) and `pixelpareto-relaxed.wasm` (SIMD128 plus
+relaxed SIMD). The page loads the relaxed build when `WebAssembly.validate`
+accepts a relaxed instruction (`web/src/capabilities.ts`: Chrome/Edge 114+
+and current Firefox) and the plain build otherwise (Safari as of 2026). The
+service worker precaches both (+2.8 MB) so either works offline.
+
+**Why.** fast-ssim2 computes SSIMULACRA2 with fused multiply-add (one
+rounding), like the libjxl reference, through magetypes' `mul_add_portable`.
+SIMD128 has no FMA instruction, so magetypes emulates it exactly in software
+(f64 arithmetic with round-to-odd, about 25 instructions per two lanes).
+That emulation was ~90 % of the measurement time: measuring a 24 MP photo
+took ~45 s in V8 against 1.7 s natively. In a relaxed-SIMD build magetypes
+probes once whether the engine's `f32x4.relaxed_madd` rounds once (it does
+on arm64 and on x86-64 with FMA3) and then uses that single instruction;
+an engine that rounds twice keeps the exact software path.
+
+**Rejected.**
+- Plain multiply-then-add (a patched fast-ssim2 or magetypes): about as
+  fast, but SSIMULACRA2 dropped by 0.09–0.93 points on all 8 test images.
+  The recursive Gaussian has poles on the unit circle and accumulates the
+  extra rounding error, which the metric reads as distortion. Browser scores
+  and target-quality choices would no longer match the command line.
+- A relaxed-only build: Safari cannot load it.
+- A faster exact software FMA: needs a fork and would recover only ~2×.
+
+**Verified (2026-12-15).** On 8 images (two Kodak, three CLIC, synthetic
+16-bit sRGB and P3, 8-bit gray), the relaxed build's SSIMULACRA2, PSNR and
+JPEG bytes are identical to the native arm64 command line. The plain build
+matches for 8-bit inputs but is 0.005–0.05 points off for 16-bit ones and
+wrote different JPEG bytes for the gray image, because its non-portable
+`mul_add` stays unfused. A side effect of the relaxed build is intended:
+zenjpeg's `mul_add` is fused there too, and relaxed min/max/truncation follow
+the CPU, as in native code. Timings: docs/benchmarks.md ("Quality
+measurement in WASM").
+
+## 17. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

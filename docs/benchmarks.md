@@ -295,7 +295,28 @@ metadata (2 ms) adds little. Throughput scales with Web Workers (one photo
 each): on 10 cores, 4 workers delivered 3.5× the single-worker rate
 (1.69 photos/s). With 5–6 workers a batch of 300 photos at default
 settings takes roughly 2–3 minutes. Quality measurement adds ~1.7 s native
-per 24 MP photo.
+per 24 MP photo; in WASM see below.
+
+## Quality measurement in WASM
+
+Decode + PSNR + SSIMULACRA2 of one 24 MP 16-bit synthetic image
+(`gen-fixture`, q90), single thread, Node 26 (V8), runs of the two builds
+interleaved (decisions.md #16). The machine was loaded (load average 8–18):
+compare within the table.
+
+| build | measurement | SSIMULACRA2 |
+|---|---:|---:|
+| native arm64 CLI (same load; 1.7 s on a quiet machine) | 5.3 s | 81.72769 |
+| WASM SIMD128 (before; Safari) | 46–54 s | 81.76242 |
+| WASM SIMD128 + relaxed SIMD (Chrome, Edge, Firefox) | 7.4–9.4 s | 81.72769 |
+
+The SIMD128 build spends ~90 % of this in magetypes' software emulation of
+fused multiply-add inside fast-ssim2's recursive Gaussian and XYB
+conversion. The relaxed build uses the hardware instruction: 5–6× faster,
+and its scores, PSNR and JPEG bytes are identical to native (8 images;
+decisions.md #16). Encoding speed is the same in both builds (2.5–3.6 s
+here). Multiplying and adding without fusing would be as fast but lowers
+SSIMULACRA2 by 0.1–0.9 points.
 
 Headroom (analysis with Gemini 4 Neon, verified where noted): ~70 % of
 balanced WASM time is zenjpeg's scalar AC trellis. On 24 MP 4:4:4 its

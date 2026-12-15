@@ -12,12 +12,12 @@ Run in `web/` (Node version in `.nvmrc`):
 | Command | What it does |
 | --- | --- |
 | `npm ci` | Install the pinned dev dependencies |
-| `npm run build:wasm` | Build the WASM module (`../scripts/build-wasm.sh`) into `src/wasm/pixelpareto.wasm` (gitignored). Needed before `dev`, `build` and the browser tests |
+| `npm run build:wasm` | Build the WASM modules (`../scripts/build-wasm.sh`) into `src/wasm/pixelpareto.wasm` and `src/wasm/pixelpareto-relaxed.wasm` (relaxed SIMD; gitignored). Needed before `dev`, `build` and the browser tests |
 | `npm run dev` | Vite dev server (the test hook is enabled in dev) |
 | `npm run build` | Type check, then production build into `dist/` |
 | `npm run typecheck` | `tsc` for app and test code |
 | `npm run lint` / `npm run format` | Biome |
-| `npm test` | Vitest unit tests (the WASM test is skipped if the module is not built) |
+| `npm test` | Vitest unit tests (the WASM tests are skipped if the modules are not built) |
 | `npm run test:e2e` | Playwright (Chromium). Builds `--mode test` into `dist-test/` and serves it |
 | `SCREENSHOTS=1 npx playwright test screenshots` | Regenerate `screenshots/` (`SCREENSHOTS=all` for every state and size) |
 

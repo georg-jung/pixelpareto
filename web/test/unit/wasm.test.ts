@@ -1,6 +1,6 @@
 /**
- * The real WASM module, driven through the same wrapper the worker uses.
- * Skipped when web/src/wasm/pixelpareto.wasm has not been built.
+ * The real WASM modules (both builds of scripts/build-wasm.sh), driven
+ * through the same wrapper the worker uses. Skipped when not built.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +9,14 @@ import { defaultSettings } from '../../src/settings/model';
 import { Converter, WasmCrash } from '../../src/worker/wasm';
 import { makeTiff, notAnImage, truncatedTiff } from '../support/tiff';
 
-const wasmPath = fileURLToPath(new URL('../../src/wasm/pixelpareto.wasm', import.meta.url));
-const have = existsSync(wasmPath);
+const builds = [
+  { name: 'pixelpareto.wasm', relaxed: false },
+  { name: 'pixelpareto-relaxed.wasm', relaxed: true },
+]
+  .map((b) => ({ ...b, wasmPath: fileURLToPath(new URL(`../../src/wasm/${b.name}`, import.meta.url)) }))
+  .filter((b) => existsSync(b.wasmPath));
 
-describe.skipIf(!have)('wasm converter', () => {
+describe.each(builds)('wasm converter ($name)', ({ wasmPath, relaxed }) => {
   const load = async (progress: [number, number][] = []) =>
     Converter.create(new WebAssembly.Module(readFileSync(wasmPath)), {
       now: () => performance.now(),
@@ -23,6 +27,7 @@ describe.skipIf(!have)('wasm converter', () => {
     const c = await load();
     const info = c.info();
     expect(info.simd128).toBe(true);
+    expect(info.relaxedSimd).toBe(relaxed);
     expect(info.encoder).toMatch(/zenjpeg/);
   });
 
@@ -69,7 +74,7 @@ describe.skipIf(!have)('wasm converter', () => {
   });
 });
 
-describe.skipIf(!have)('wasm comparison (preview) calls', () => {
+describe.each(builds)('wasm comparison (preview) calls ($name)', ({ wasmPath }) => {
   const load = async () =>
     Converter.create(new WebAssembly.Module(readFileSync(wasmPath)), {
       now: () => performance.now(),
