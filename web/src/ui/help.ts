@@ -253,4 +253,39 @@ export const HELP: Record<string, HelpTopic> = {
       ),
     ],
   },
+  compare: {
+    title: 'Comparing original and JPEG',
+    body: () => [
+      p(
+        'The comparison encodes one photo exactly as the batch would, with the settings on the right, and shows it next to the original. Size, SSIMULACRA2 and PSNR are those of the JPEG the batch would write with these settings, metadata included.',
+      ),
+      p(
+        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (about 2 seconds per megapixel). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. A measurement or target search still running for old settings is abandoned: the photo is opened again, which is faster than waiting.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Split'),
+          ' — original on the left, JPEG on the right. Drag the divider or focus it and use the arrow keys.',
+        ),
+        li(b('Original'), ' / ', b('JPEG'), ' — one image alone; switch with O and J to flip between them.'),
+        li(
+          b('Difference'),
+          ' — how far each pixel of the JPEG is from the original, per color channel and amplified (×4 to ×32). Black means identical apart from rounding to 8 bits (a 16-bit original never turns fully black at high amplification). It shows where the encoder spent its loss, not how visible it is: SSIMULACRA2 judges visibility.',
+        ),
+        li(
+          b('Fit, 100%, 200%'),
+          ' — 100% shows one photo pixel per screen pixel. Drag, scroll or use the arrow keys to pan; both sides always show the same spot. Double-click toggles between Fit and 100% at that point.',
+        ),
+      ),
+      p(
+        'The original is shown color-managed in the same space as the JPEG. A wide-gamut source kept in its color space (Adobe RGB, ProPhoto, Display P3) is converted to sRGB for the screen with the same conversion as "Convert to sRGB". Both sides are converted, so they stay comparable. Very saturated colors may then look clipped on both sides, even though the JPEG keeps them.',
+      ),
+      p(
+        b('Apply to batch'),
+        ' puts quality, target, chroma, progressive, effort and color into the settings panel. Metadata settings are always taken from the panel. The comparison only reads the photo: it writes nothing to the folder, and closing it frees its memory.',
+      ),
+    ],
+  },
 };

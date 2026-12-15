@@ -15,6 +15,7 @@ pub mod metrics;
 pub mod naming;
 pub mod orientation;
 pub mod pipeline;
+pub mod preview;
 pub mod settings;
 pub mod synth;
 pub mod target;

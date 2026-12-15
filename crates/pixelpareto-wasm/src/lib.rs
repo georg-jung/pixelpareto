@@ -13,6 +13,17 @@
 //! 3. `pp_result_*` expose the JPEG bytes and a JSON document: the report on
 //!    success, `{"code","message"}` on error. `pp_result_clear()` frees them.
 //!
+//! Comparison view (one image per instance, `pixelpareto_core::preview`):
+//! `pp_preview_open(input, input_len, color)` takes ownership of the input
+//! like `pp_convert` and prepares it for the color handling (0 = preserve,
+//! 1 = convert to sRGB); the result JSON is the preview info.
+//! `pp_preview_encode(settings, settings_len)` encodes with those settings;
+//! the result JSON is the report (measured only in target mode), the JPEG
+//! itself is not returned. `pp_preview_measure()` measures the last encode
+//! (result JSON `{psnr, ssimulacra2}`). `pp_preview_render(layer, x, y, w, h, out_w, out_h, gain)`
+//! puts RGBA display pixels into the bytes slot (`pp_result_jpeg_*`).
+//! `pp_preview_close()` frees the image. All return 0 / 1 like `pp_convert`.
+//!
 //! Imports (module "env"): `pp_now() -> f64` (ms), `pp_progress(stage, fraction)`,
 //! `pp_panic(ptr, len)` (called with the panic message before the trap).
 //!
@@ -124,34 +135,148 @@ pub unsafe extern "C" fn pp_convert(
     let input: Vec<u8> =
         unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(input, input_len)) }.into_vec();
     // SAFETY: per contract.
-    let settings_json = unsafe { std::slice::from_raw_parts(settings, settings_len) };
+    let settings = unsafe { parse_settings(settings, settings_len) };
+    let result = settings.and_then(|s| convert_owned(input, &s, &mut JsHooks));
+    set_result(result.map(|c| (c.jpeg, to_json(&c.report))))
+}
 
-    let result = std::str::from_utf8(settings_json)
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+unsafe fn parse_settings(ptr: *const u8, len: usize) -> pixelpareto_core::Result<Settings> {
+    // SAFETY: per contract.
+    let json = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(json)
         .map_err(|_| pixelpareto_core::Error::InvalidSettings("settings are not UTF-8".into()))
         .and_then(Settings::from_json)
-        .and_then(|s| convert_owned(input, &s, &mut JsHooks));
+}
 
+static PREVIEW: Mutex<Option<pixelpareto_core::preview::Preview>> = Mutex::new(None);
+
+fn set_result(result: pixelpareto_core::Result<(Vec<u8>, Vec<u8>)>) -> u32 {
     let (status, output) = match result {
-        Ok(c) => {
-            let json = serde_json::to_vec(&c.report).unwrap_or_else(|_| b"{}".to_vec());
-            (0, Output { jpeg: c.jpeg, json })
-        }
-        Err(e) => {
-            let json = serde_json::to_vec(
-                &serde_json::json!({ "code": e.code(), "message": e.to_string() }),
-            )
-            .unwrap_or_default();
-            (
-                1,
-                Output {
-                    jpeg: Vec::new(),
-                    json,
-                },
-            )
-        }
+        Ok((bytes, json)) => (0, Output { jpeg: bytes, json }),
+        Err(e) => (
+            1,
+            Output {
+                jpeg: Vec::new(),
+                json: serde_json::to_vec(
+                    &serde_json::json!({ "code": e.code(), "message": e.to_string() }),
+                )
+                .unwrap_or_default(),
+            },
+        ),
     };
     *OUTPUT.lock().unwrap_or_else(|p| p.into_inner()) = Some(output);
     status
+}
+
+fn to_json(v: &impl serde::Serialize) -> Vec<u8> {
+    serde_json::to_vec(v).unwrap_or_else(|_| b"{}".to_vec())
+}
+
+/// Open an image for the comparison view. See the module docs.
+///
+/// # Safety
+/// `input` must come from `pp_alloc(input_len)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pp_preview_open(input: *mut u8, input_len: usize, color: u32) -> u32 {
+    use pixelpareto_core::settings::ColorHandling;
+    install_panic_hook();
+    pp_result_clear();
+    // Release the previous image before decoding the next one.
+    *PREVIEW.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    // SAFETY: per contract.
+    let input: Vec<u8> =
+        unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(input, input_len)) }.into_vec();
+    let handling = if color == 1 {
+        ColorHandling::ConvertToSrgb
+    } else {
+        ColorHandling::Preserve
+    };
+    let result = pixelpareto_core::preview::Preview::open(input, handling, &mut JsHooks).map(|p| {
+        let json = to_json(&p.info());
+        *PREVIEW.lock().unwrap_or_else(|p| p.into_inner()) = Some(p);
+        (Vec::new(), json)
+    });
+    set_result(result)
+}
+
+fn no_preview() -> pixelpareto_core::Error {
+    pixelpareto_core::Error::InvalidSettings("no image is open for comparison".into())
+}
+
+/// Encode the open image. See the module docs.
+///
+/// # Safety
+/// `settings` must point to `settings_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pp_preview_encode(settings: *const u8, settings_len: usize) -> u32 {
+    install_panic_hook();
+    pp_result_clear();
+    // SAFETY: per contract.
+    let settings = unsafe { parse_settings(settings, settings_len) };
+    let mut guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+    let result = settings
+        .and_then(|s| {
+            let p = guard.as_mut().ok_or_else(no_preview)?;
+            p.encode(&s, &mut JsHooks)
+        })
+        .map(|report| (Vec::new(), to_json(&report)));
+    drop(guard);
+    set_result(result)
+}
+
+/// Measure the last encode of the open image. See the module docs.
+#[unsafe(no_mangle)]
+pub extern "C" fn pp_preview_measure() -> u32 {
+    install_panic_hook();
+    pp_result_clear();
+    let guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+    let result = guard
+        .as_ref()
+        .ok_or_else(no_preview)
+        .and_then(|p| p.measure())
+        .map(|m| (Vec::new(), to_json(&m)));
+    drop(guard);
+    set_result(result)
+}
+
+/// Render display pixels of the open image. See the module docs.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)] // A flat C ABI.
+pub extern "C" fn pp_preview_render(
+    layer: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    out_w: u32,
+    out_h: u32,
+    gain: f32,
+) -> u32 {
+    use pixelpareto_core::preview::{Layer, Rect};
+    install_panic_hook();
+    pp_result_clear();
+    let guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+    let result = guard
+        .as_ref()
+        .ok_or_else(no_preview)
+        .and_then(|p| {
+            let layer = Layer::from_index(layer).ok_or_else(|| {
+                pixelpareto_core::Error::InvalidSettings("unknown render layer".into())
+            })?;
+            p.render(layer, Rect { x, y, w, h }, out_w, out_h, gain)
+        })
+        .map(|pixels| (pixels, b"{}".to_vec()));
+    drop(guard);
+    set_result(result)
+}
+
+/// Free the comparison image and any result.
+#[unsafe(no_mangle)]
+pub extern "C" fn pp_preview_close() {
+    pp_result_clear();
+    *PREVIEW.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 fn with_output<T>(f: impl FnOnce(&Output) -> T, default: T) -> T {
@@ -207,6 +332,13 @@ pub extern "C" fn pp_info() {
 mod tests {
     use super::*;
 
+    /// The result slot is global: tests that use it must not interleave.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     fn run(input: &[u8], settings: &str) -> (u32, Vec<u8>, serde_json::Value) {
         let p = pp_alloc(input.len());
         // SAFETY: p has input.len() bytes.
@@ -224,6 +356,7 @@ mod tests {
 
     #[test]
     fn abi_round_trip_success_and_error() {
+        let _serial = serial();
         let img = pixelpareto_core::synth::photo_like(40, 30, 1);
         let tiff = pixelpareto_core::synth::encode_tiff(&img, &Default::default()).unwrap();
         let (status, jpeg, json) = run(&tiff, r#"{"quality": 85}"#);
@@ -240,6 +373,48 @@ mod tests {
         let (status, _, json) = run(&tiff, r#"{"quality": "high"}"#);
         assert_eq!(status, 1);
         assert_eq!(json["code"], "invalid-settings");
+    }
+
+    fn result() -> (Vec<u8>, serde_json::Value) {
+        let bytes = with_output(|o| o.jpeg.clone(), Vec::new());
+        let json = with_output(
+            |o| serde_json::from_slice(&o.json).unwrap(),
+            serde_json::Value::Null,
+        );
+        (bytes, json)
+    }
+
+    #[test]
+    fn preview_abi_open_encode_measure_render_close() {
+        // Smoke test of the C ABI; behaviour is tested in core's preview.rs.
+        let _serial = serial();
+        let img = pixelpareto_core::synth::photo_like(40, 30, 1);
+        let tiff = pixelpareto_core::synth::encode_tiff(&img, &Default::default()).unwrap();
+        let p = pp_alloc(tiff.len());
+        // SAFETY: p has tiff.len() bytes.
+        unsafe { std::ptr::copy_nonoverlapping(tiff.as_ptr(), p, tiff.len()) };
+        // SAFETY: per contract.
+        assert_eq!(unsafe { pp_preview_open(p, tiff.len(), 0) }, 0);
+        assert_eq!(result().1["width"], 40);
+
+        let s = r#"{"quality": 70, "color": "preserve"}"#;
+        // SAFETY: per contract.
+        assert_eq!(unsafe { pp_preview_encode(s.as_ptr(), s.len()) }, 0);
+        let (bytes, report) = result();
+        assert!(bytes.is_empty(), "the JPEG is not returned");
+        assert!(report["output"]["bytes"].as_u64().unwrap() > 100);
+        assert_eq!(pp_preview_measure(), 0);
+        assert!(result().1["ssimulacra2"].as_f64().is_some());
+        for layer in 0..3 {
+            assert_eq!(pp_preview_render(layer, 0, 0, 40, 30, 20, 15, 4.0), 0);
+            assert_eq!(result().0.len(), 20 * 15 * 4);
+        }
+        assert_eq!(pp_preview_render(3, 0, 0, 40, 30, 20, 15, 1.0), 1);
+        assert_eq!(result().1["code"], "invalid-settings");
+
+        pp_preview_close();
+        assert_eq!(pp_preview_measure(), 1);
+        pp_result_clear();
     }
 
     #[test]

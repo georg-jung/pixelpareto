@@ -31,6 +31,12 @@ export interface SourceInfo {
   warnings: string[];
 }
 
+/** Mirrors `metrics::Metrics`. */
+export interface Metrics {
+  psnr: number | null;
+  ssimulacra2: number;
+}
+
 export interface ConversionReport {
   input: SourceInfo & { width: number; height: number; orientation: number; bytes: number };
   output: {
@@ -74,7 +80,7 @@ export interface ConversionReport {
     attempts: { quality: number; bytes: number; ssimulacra2: number }[];
   } | null;
   /** PSNR is capped at 100 dB (identical pixels). Always present in target mode. */
-  metrics: { psnr: number | null; ssimulacra2: number } | null;
+  metrics: Metrics | null;
   timingsMs: { decode: number; color: number; encode: number; metadata: number; measure: number };
   warnings: string[];
 }
@@ -106,3 +112,58 @@ export type FromWorker =
   | { type: 'progress'; id: number; stage: number; fraction: number }
   | { type: 'done'; id: number; jpeg: ArrayBuffer; report: ConversionReport }
   | { type: 'failed'; id: number; code: string; message: string };
+
+// ---------------------------------------------------------------- comparison
+// Messages between the main thread and compare.worker.ts (one image, the
+// `pp_preview_*` ABI of crates/pixelpareto-wasm, `preview.rs` in the core).
+
+/** Mirrors `PreviewInfo` in crates/pixelpareto-core/src/preview.rs. */
+export interface PreviewInfo {
+  /** Upright dimensions. */
+  width: number;
+  height: number;
+  bitsPerSample: number;
+  /** Source and JPEG are converted to sRGB for display (wide-gamut source kept in its space). */
+  displayConverted: boolean;
+  warnings: string[];
+}
+
+/** Layer indices of `preview::Layer::from_index`. */
+export const RENDER_LAYERS = ['source', 'jpeg', 'difference'] as const;
+export type RenderLayer = (typeof RENDER_LAYERS)[number];
+
+/** A region of the upright image resampled to outW × outH display pixels. */
+export interface RenderRequest {
+  layer: RenderLayer;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  outW: number;
+  outH: number;
+  /** Amplification of the difference layer (1 = none). */
+  gain: number;
+}
+
+export type ToCompareWorker =
+  | InitRequest
+  /** Decode and prepare the image. The Blob is kept to re-prepare it when the color handling changes. */
+  | { type: 'open'; id: number; input: Blob; color: Settings['color'] }
+  /** Encode with these settings. A newer encode drops older queued encodes and measurements. */
+  | { type: 'encode'; id: number; settings: Settings }
+  /** Measure the last encode. */
+  | { type: 'measure'; id: number }
+  /** Render pixels. A newer render with the same `slot` drops older queued ones. */
+  | { type: 'render'; id: number; slot: string; request: RenderRequest };
+
+export type FromCompareWorker =
+  | { type: 'ready'; info: WasmInfo }
+  | { type: 'init-failed'; message: string }
+  | { type: 'progress'; id: number; stage: number; fraction: number }
+  | { type: 'opened'; id: number; info: PreviewInfo }
+  /** `info` is set when the image was prepared again for another color handling. */
+  | { type: 'encoded'; id: number; report: ConversionReport; info?: PreviewInfo }
+  | { type: 'measured'; id: number; metrics: Metrics }
+  | { type: 'rendered'; id: number; pixels: ArrayBuffer; width: number; height: number }
+  | { type: 'failed'; id: number; code: string; message: string }
+  | { type: 'cancelled'; id: number };

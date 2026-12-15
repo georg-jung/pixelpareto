@@ -9,7 +9,7 @@ use crate::encode::{self, EncodeInput, EncodeParams};
 use crate::metadata::{self, MetadataReport, OutputFacts};
 use crate::metrics::{self, Metrics};
 use crate::orientation;
-use crate::settings::{Measure, Settings};
+use crate::settings::{ColorHandling, Measure, Settings};
 
 /// The converted JPEG and what happened.
 #[derive(Debug)]
@@ -153,8 +153,76 @@ enum Input<'a> {
 
 fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<Conversion> {
     settings.validate()?;
-    let mut timings = Timings::default();
+    let mut prepared = prepare_input(input, settings.color, hooks)?;
+    finish_inner(&mut prepared, settings, hooks, true)
+}
 
+/// A decoded, upright, color-processed image: the exact encoder input of a
+/// conversion with this color handling. [`finish`] can encode it any number
+/// of times with different encoder settings (the comparison view does).
+pub struct Prepared {
+    image: crate::decode::DecodedImage,
+    handling: ColorHandling,
+    stored_w: u32,
+    stored_h: u32,
+    orientation: u16,
+    input_bytes: usize,
+    decode_ms: f64,
+    color_ms: f64,
+}
+
+impl Prepared {
+    /// The encoder input: upright, after the optional sRGB conversion, at
+    /// source precision.
+    pub fn image(&self) -> &crate::decode::DecodedImage {
+        &self.image
+    }
+
+    /// The color handling the pixels were prepared for.
+    pub fn handling(&self) -> ColorHandling {
+        self.handling
+    }
+
+    /// What the color stage decides for these settings (no pixel work).
+    pub fn color_outcome(&self, settings: &Settings) -> ColorOutcome {
+        color::decide(
+            self.image.metadata.icc.as_deref(),
+            self.image.channels,
+            self.handling,
+            &settings.metadata,
+        )
+    }
+}
+
+/// Decode, make upright and run the color stage for `handling`, consuming
+/// the input.
+pub fn prepare(input: Vec<u8>, handling: ColorHandling, hooks: &mut dyn Hooks) -> Result<Prepared> {
+    prepare_input(Input::Owned(input), handling, hooks)
+}
+
+/// Encode a prepared image, add metadata and measure as `settings` say,
+/// keeping the pixels for the next call. The result is identical to
+/// [`convert`] with the same settings. `settings.color` must be the handling
+/// the image was prepared for.
+pub fn finish(
+    prepared: &mut Prepared,
+    settings: &Settings,
+    hooks: &mut dyn Hooks,
+) -> Result<Conversion> {
+    settings.validate()?;
+    if settings.color != prepared.handling {
+        return Err(crate::Error::InvalidSettings(
+            "the image was prepared for a different color handling".into(),
+        ));
+    }
+    finish_inner(prepared, settings, hooks, false)
+}
+
+fn prepare_input(
+    input: Input<'_>,
+    handling: ColorHandling,
+    hooks: &mut dyn Hooks,
+) -> Result<Prepared> {
     hooks.progress(Stage::Decode, 0.0);
     let t = hooks.now_ms();
     let (mut image, input_bytes) = match input {
@@ -169,12 +237,51 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     let (stored_w, stored_h) = (image.width, image.height);
     let orientation = image.orientation;
     orientation::make_upright(&mut image, orientation);
-    timings.decode = hooks.now_ms() - t;
+    let decode_ms = hooks.now_ms() - t;
 
     hooks.progress(Stage::Color, 0.0);
     let t = hooks.now_ms();
-    let color = color::apply(&mut image, settings.color, &settings.metadata)?;
-    timings.color = hooks.now_ms() - t;
+    // Only the pixel conversion matters here; the outcome for the report is
+    // decided again in `finish` with the metadata settings of that call.
+    color::apply(
+        &mut image,
+        handling,
+        &crate::settings::MetadataSettings::default(),
+    )?;
+    let color_ms = hooks.now_ms() - t;
+    Ok(Prepared {
+        image,
+        handling,
+        stored_w,
+        stored_h,
+        orientation,
+        input_bytes,
+        decode_ms,
+        color_ms,
+    })
+}
+
+/// `consume`: the pixels may be released before encoding when nothing
+/// needs them afterwards (one-shot conversions).
+fn finish_inner(
+    prepared: &mut Prepared,
+    settings: &Settings,
+    hooks: &mut dyn Hooks,
+    consume: bool,
+) -> Result<Conversion> {
+    let color = prepared.color_outcome(settings);
+    let mut timings = Timings {
+        decode: prepared.decode_ms,
+        color: prepared.color_ms,
+        ..Timings::default()
+    };
+    let (stored_w, stored_h, orientation, input_bytes) = (
+        prepared.stored_w,
+        prepared.stored_h,
+        prepared.orientation,
+        prepared.input_bytes,
+    );
+    let image = &mut prepared.image;
 
     hooks.progress(Stage::Encode, 0.0);
     let t = hooks.now_ms();
@@ -197,7 +304,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     let bare = match target {
         // Nothing needs the pixels after encoding: release them before the
         // encoder's memory peak.
-        None if settings.measure == Measure::Off => {
+        None if consume && settings.measure == Measure::Off => {
             let samples =
                 std::mem::replace(&mut image.samples, crate::decode::Samples::U8(Vec::new()));
             encode::encode_owned(
@@ -209,7 +316,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
                 &mut |f| hooks.progress(Stage::Encode, f),
             )?
         }
-        None => encode::encode(&view(&image), &params, &mut |f| {
+        None => encode::encode(&view(image), &params, &mut |f| {
             hooks.progress(Stage::Encode, f)
         })?,
         Some(t) => {
@@ -217,7 +324,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
             if params.chroma.is_some() {
                 params.chroma = Some(crate::target::resolve_chroma(settings.chroma, t));
             }
-            let r = crate::target::search(&view(&image), &params, t, &mut |f| {
+            let r = crate::target::search(&view(image), &params, t, &mut |f| {
                 hooks.progress(Stage::Encode, f)
             })?;
             params = r.params;
@@ -259,7 +366,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
         hooks.progress(Stage::Measure, 0.0);
         let t = hooks.now_ms();
         // Measuring is optional: a failure must not cost the user the JPEG.
-        let m = metrics::measure(&view(&image), &jpeg);
+        let m = metrics::measure(&view(image), &jpeg);
         timings.measure = hooks.now_ms() - t;
         match m {
             Ok(m) => Some(m),
