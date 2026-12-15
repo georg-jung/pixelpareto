@@ -203,7 +203,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Quality measurement',
     body: () => [
       p(
-        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Browsers without the instructions it needs (relaxed SIMD; Safari as of 2026) measure about six times slower, which then takes most of the batch time, and their scores for 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Browsers without the instructions it needs (relaxed SIMD; Safari as of 2026) measure about five times slower, which then takes most of the batch time, and their scores for 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
       ),
       h(
         'ul',

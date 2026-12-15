@@ -115,7 +115,7 @@ JFIF APP0 only when there is no Exif block.
 
 Optional. With relaxed SIMD it roughly triples conversion time for 24 MP
 images in the browser; the plain SIMD128 build that Safari gets measures
-about six times slower than the relaxed build (docs/benchmarks.md, decisions.md #16).
+about five times slower than the relaxed build (docs/benchmarks.md, decisions.md #16).
 
 - **Reference:** the exact code values handed to the encoder (upright, after
   the optional sRGB conversion, at source bit depth). The measurement
