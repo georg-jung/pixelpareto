@@ -227,18 +227,20 @@ plain encodes, measurement and target search. The pool
     Σ idle workers' high-water marks + Σ running files' max(high-water, estimate)
 
 stays within max(1 GiB, half of `navigator.deviceMemory`) (8 GB assumed
-when the browser does not say). The worker count is only the upper bound:
+when the browser does not say; Chrome reports at most 8, so the budget is
+at most 4 GiB). The worker count is only the upper bound:
 cores − 1, at most 6, in auto mode, or the user's choice.
 
 - **High-water marks.** WASM memory never shrinks, so a worker keeps what
   its largest job needed. Workers report `memory.buffer.byteLength` after
-  every job (0 after a crash: the instance was discarded); the pool counts
-  that for idle workers and for running files still writing their JPEG,
+  every job; the pool counts that for idle workers and for running files
+  still writing their JPEG,
   reuses the smallest idle worker that already has room, and terminates
   other idle workers when that makes the next file fit. A grown idle worker
   is swapped for a fresh one when only that makes the file fit. A worker
   that never converted (its file was skipped or unreadable) keeps its
-  previous mark.
+  previous mark. A worker whose instance crashed is terminated: the
+  discarded instance's memory is freed only by garbage collection.
 - **Recycling.** A worker whose high-water mark exceeds 2× the median
   estimate of the last 16 files *and* its share of the budget (budget /
   worker count) is terminated after its job: a panorama must not pin 1.2 GB

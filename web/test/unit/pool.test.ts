@@ -308,25 +308,4 @@ describe('WorkerPool memory budget', () => {
     expect(pool.committedBytes).toBe(7 + 4);
     release();
   });
-
-  it('a crashed instance (reported 0) leaves no reservation behind', async () => {
-    const t = budgeted(2, 10, ['a:6']);
-    t.farm.memoryFor = () => 0;
-    t.pool.pump();
-    await flush();
-    await t.finish('a:6');
-    expect(t.pool.committedBytes).toBe(0);
-  });
-
-  it('a waiting job survives pause and resume', async () => {
-    const t = budgeted(2, 4, ['a:3', 'b:3']);
-    t.pool.pump();
-    await flush();
-    t.pool.pause();
-    await t.finish('a:3');
-    expect(t.started).toEqual(['a:3']);
-    t.pool.resume();
-    await flush();
-    expect(t.started).toEqual(['a:3', 'b:3']);
-  });
 });

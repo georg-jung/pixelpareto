@@ -25,7 +25,7 @@ import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
 import { readPixelCount } from './dimensions';
-import { estimateJobBytes, jobMode } from './memory';
+import { estimateJobBytes, type JobMode, jobMode } from './memory';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
@@ -154,30 +154,28 @@ interface Completion {
 
 const THROUGHPUT_WINDOW_MS = 60_000;
 
-/** Header reads that take longer than this fall back to the size-based estimate. */
+/** Header reads that take longer than this count as unknown dimensions (the file runs alone). */
 export const DIMENSIONS_TIMEOUT_MS = 2000;
 /** Queued files whose dimensions are read ahead of dispatch. */
 const DIMENSIONS_LOOKAHEAD = 4;
 
-interface Probe {
-  /** Pixel count from the header; null when unreadable, unknown or slow. */
-  pixels: number | null;
-  /** The file's size now (it may have changed since the scan). */
-  bytes: number;
-}
-
-async function probe(adapter: DirectoryAdapter, item: BatchItem): Promise<Probe> {
-  const unknown: Probe = { pixels: null, bytes: item.inputBytes };
+/**
+ * Estimated peak WASM memory of converting this file, from its header and
+ * current size (it may have changed since the scan). Unknown dimensions
+ * (unreadable or slow header): Infinity, so the file runs alone.
+ */
+async function estimateFile(adapter: DirectoryAdapter, item: BatchItem, mode: JobMode): Promise<number> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Probe>((resolve) => {
-    timer = setTimeout(() => resolve(unknown), DIMENSIONS_TIMEOUT_MS);
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), DIMENSIONS_TIMEOUT_MS);
   });
-  const read = (async (): Promise<Probe> => {
+  const read = (async () => {
     const file = await adapter.getFile(item.dir, item.input);
-    return { pixels: await readPixelCount(file), bytes: file.size };
-  })().catch(() => unknown);
+    const pixels = await readPixelCount(file);
+    return pixels === null ? null : estimateJobBytes(pixels, mode, file.size);
+  })().catch(() => null);
   try {
-    return await Promise.race([read, timeout]);
+    return (await Promise.race([read, timeout])) ?? Number.POSITIVE_INFINITY;
   } finally {
     clearTimeout(timer);
   }
@@ -205,9 +203,8 @@ export class BatchController {
   /** Settings of the current run (Continue and Retry reuse them). */
   private runSettings: Settings | null = null;
   private queue: number[] = [];
-  /** Headers read shortly before dispatch, per run. */
-  private probes = new Map<number, Probe>();
-  private probing = new Set<number>();
+  /** Estimated memory per file, from headers read shortly before dispatch (null: reading), per run. */
+  private costs = new Map<number, number | null>();
   private pool: WorkerPool<BatchItem> | null = null;
   private releaseLock: (() => void) | null = null;
   private completions: Completion[] = [];
@@ -433,8 +430,7 @@ export class BatchController {
     const adapter = this.adapter as DirectoryAdapter;
     const run = ++this.runId;
     // Files can change between runs: read their headers again.
-    this.probes.clear();
-    this.probing.clear();
+    this.costs.clear();
     this.phase = 'starting';
     this.pauseReason = null;
     this.notice = null;
@@ -500,7 +496,7 @@ export class BatchController {
       this.pool = new WorkerPool<BatchItem>({
         size: limits.workers,
         budgetBytes: limits.budgetBytes,
-        cost: (item) => this.estimateBytes(item),
+        cost: (item) => this.costs.get(item.id) ?? Number.POSITIVE_INFINITY,
         createWorker: this.deps.createWorker,
         next: () => this.nextItem(),
         run: (item, worker, signal) => this.process(item, worker, signal),
@@ -526,17 +522,6 @@ export class BatchController {
   }
 
   /**
-   * Estimated peak WASM memory of converting this file with the run's
-   * settings. Unknown dimensions: Infinity, so the file runs alone.
-   */
-  private estimateBytes(item: BatchItem): number {
-    const settings = this.runSettings;
-    const p = this.probes.get(item.id);
-    if (!p || p.pixels === null) return Number.POSITIVE_INFINITY;
-    return estimateJobBytes(p.pixels, settings ? jobMode(settings) : 'plain', p.bytes);
-  }
-
-  /**
    * The next queued file, once its dimensions are known. Header reads run a
    * few files ahead; until the head's read settles there is no next job, and
    * the pool is pumped again when it does.
@@ -552,23 +537,23 @@ export class BatchController {
     }
     this.probeAhead();
     const id = this.queue[0] as number;
-    if (!this.probes.has(id)) return undefined;
+    if ((this.costs.get(id) ?? null) === null) return undefined;
     this.queue.shift();
     return this.items[id];
   }
 
   private probeAhead(): void {
     const adapter = this.adapter;
-    if (!adapter) return;
+    const settings = this.runSettings;
+    if (!adapter || !settings) return;
     const run = this.runId;
     for (const id of this.queue.slice(0, DIMENSIONS_LOOKAHEAD)) {
       const item = this.items[id];
-      if (item?.status !== 'queued' || this.probes.has(id) || this.probing.has(id)) continue;
-      this.probing.add(id);
-      void probe(adapter, item).then((result) => {
+      if (item?.status !== 'queued' || this.costs.has(id)) continue;
+      this.costs.set(id, null);
+      void estimateFile(adapter, item, jobMode(settings)).then((cost) => {
         if (run !== this.runId) return;
-        this.probing.delete(id);
-        this.probes.set(id, result);
+        this.costs.set(id, cost);
         if (this.phase === 'running') this.pool?.pump();
       });
     }

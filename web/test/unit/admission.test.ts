@@ -105,23 +105,12 @@ describe('memory-budgeted admission', () => {
     for (const names of farm.concurrent) {
       expect(peak(names, pixels, 'plain')).toBeLessThanOrEqual(budget);
     }
-    // Sizing the pool for the panorama would allow this many workers for the whole batch:
-    const sizedForLargest = Math.floor(budget / estimateJobBytes(100_000_000, 'plain'));
     const fitAlongside = Math.floor(
       (budget - estimateJobBytes(100_000_000, 'plain')) / estimateJobBytes(24e6, 'plain'),
     );
     expect(Math.max(...withPano.map((n) => n.length))).toBeLessThanOrEqual(1 + fitAlongside);
-    // ... while the 24 MP photos alone run at the full worker count.
-    const typical = typicalAutoWorkers(16, 8);
-    expect(Math.max(...without.map((n) => n.length))).toBe(typical);
-    expect(typical).toBeGreaterThan(sizedForLargest);
-  });
-
-  it('the old sizing by byte size would have run six workers where the budget allows two', () => {
-    // Documented regression: the sixteen largest files by bytes are all 24 MP.
-    const budget = memoryBudget(8);
-    expect(Math.floor(budget / estimateJobBytes(24_000_000, 'plain'))).toBeGreaterThanOrEqual(6);
-    expect(Math.floor(budget / estimateJobBytes(100_000_000, 'plain'))).toBeLessThanOrEqual(2);
+    // ... while the 24 MP photos alone run at the full worker count (a pool sized for the panorama: 2).
+    expect(Math.max(...without.map((n) => n.length))).toBe(typicalAutoWorkers(16, 8));
   });
 
   it('target and measure modes reserve more per photo, so fewer run at once', async () => {

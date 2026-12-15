@@ -172,9 +172,9 @@ export class WorkerClient implements ConvertWorker {
   }
 
   private onMessage(m: FromWorker): void {
-    if ((m.type === 'done' || m.type === 'failed') && typeof m.memoryBytes === 'number') {
-      this.memoryBytes = m.memoryBytes;
-    }
+    if (m.type === 'done' || m.type === 'failed') this.memoryBytes = m.memoryBytes;
+    // The crashed instance's memory is freed only by GC: retire the worker so the pool terminates it.
+    if (m.type === 'failed' && m.code === 'crashed') this.broken = true;
     const p = this.pending;
     if (!p) return;
     if (m.type === 'progress' && m.id === p.id) {

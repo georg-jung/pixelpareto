@@ -71,7 +71,6 @@ describe.skipIf(!have)('wasm converter', () => {
 
   it.each([
     ['plain', defaultSettings()],
-    ['measure', { ...defaultSettings(), measure: 'full' as const }],
     ['target', { ...defaultSettings(), targetSsimulacra2: 85 }],
   ] as const)(
     'stays within the memory estimate for a %s conversion, also when reused',

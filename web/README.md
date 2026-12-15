@@ -73,24 +73,17 @@ test/
    receives the `File` (a cheap reference) and streams it straight into WASM
    memory, so each input exists in memory once; at most N inputs and N outputs
    are alive for N workers. Inputs above 2,000,000,000 bytes fail with
-   `too-large` before anything is allocated. Shortly before a file is
-   dispatched, its header is read for the pixel count (`dimensions.ts`, a
-   few files ahead), and `memory.ts` estimates its peak WASM memory (more
-   for measurement and target mode, and at least file size + 14 bytes per
-   pixel; unreadable headers run alone). The pool starts it only while all
-   workers' high-water marks plus the reservations of running files stay
-   within max(1 GiB, half of `navigator.deviceMemory`); a file that does not
-   fit waits at the head of the queue, and one larger than the budget runs
-   alone. The worker count (auto: cores − 1, at most 6; or the user's
-   choice) is the upper bound. Workers that grew far beyond typical files
-   are recycled. See docs/decisions.md, "Worker memory budget".
+   `too-large` before anything is allocated. Each file's header is read
+   shortly before dispatch, and the pool starts it only while the estimated
+   memory of all workers fits a budget; the worker count is the upper bound
+   (docs/decisions.md #11).
 4. Revoked permission and full disks pause the batch (the file goes back to
    the queue) with an explanation and, for permission, a "Grant access again"
    button that receives focus. A vanished file fails only that file.
-5. A WASM trap (panic, out of memory) fails the file with code `crashed`; the
-   worker re-instantiates the module before its next job. A worker that cannot
-   start or loses its message channel fails its job (`worker-failed`) and is
-   retired.
+5. A WASM trap (panic, out of memory) fails the file with code `crashed` and
+   retires the worker, which frees its memory. A worker that cannot start or
+   loses its message channel fails its job (`worker-failed`) and is retired
+   too.
 6. Cancel terminates the workers, discards conversions that were not yet
    being published, waits for publications already under way (they count as
    written), and removes this run's partial files. Continue converts the

@@ -36,19 +36,16 @@ export interface App {
   openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void>;
   getSettings(): Settings;
   getPrefs(): Prefs;
-  /** Replace the device-derived memory budget (null restores it); for browser tests. */
-  setMemoryBudget(bytes: number | null): void;
 }
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
   const autoWorkers = typicalAutoWorkers(caps.hardwareConcurrency, caps.deviceMemory);
-  let budgetOverride: number | null = null;
   // The worker count caps concurrency; the memory budget decides per file
   // how many of those slots can run at once (see batch/pool.ts).
   const poolLimits = () => ({
     workers: prefs.workers === 'auto' ? autoWorkerCap(caps.hardwareConcurrency) : prefs.workers,
-    budgetBytes: budgetOverride ?? memoryBudget(caps.deviceMemory),
+    budgetBytes: memoryBudget(caps.deviceMemory),
   });
   let engineFailed = false;
 
@@ -356,8 +353,5 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openDirectoryHandle,
     getSettings: () => settings,
     getPrefs: () => prefs,
-    setMemoryBudget: (bytes) => {
-      budgetOverride = bytes;
-    },
   };
 }

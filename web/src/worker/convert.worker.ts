@@ -4,9 +4,12 @@
  * Protocol (see protocol.ts): main → {type:'init', module} once, then
  * {type:'convert', id, name, input, settings};
  * worker → {type:'ready', info}, {type:'progress', id, stage, fraction},
- * {type:'done', id, jpeg (transferred), report}, {type:'failed', id, code, message}.
+ * {type:'done', id, jpeg (transferred), report, memoryBytes},
+ * {type:'failed', id, code, message, memoryBytes} (memoryBytes: the WASM
+ * memory size after the job, i.e. the instance's high-water mark).
  * If the instance traps (panic, out of memory), the job fails with code
- * 'crashed' and a fresh instance is created before the next job.
+ * 'crashed'; the client then retires this worker (a fresh instance would be
+ * created here otherwise).
  */
 
 import type { ConvertRequest, FromWorker, ToWorker } from './protocol';

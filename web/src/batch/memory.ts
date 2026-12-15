@@ -12,17 +12,17 @@ import type { Settings } from '../settings/model';
 
 export type JobMode = 'plain' | 'measure' | 'target';
 
-export const MAX_AUTO_WORKERS = 6;
+const MAX_AUTO_WORKERS = 6;
 /** A 24 MP photo: what "typical" means for the worker count shown as Auto (N). */
-export const TYPICAL_INPUT_PIXELS = 24_000_000;
+const TYPICAL_INPUT_PIXELS = 24_000_000;
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
 /** Fixed part by mode: instance, allocator slack, metric state, the worker's JS heap. */
-export const BASE_BYTES: Record<JobMode, number> = { plain: 48 * MIB, measure: 128 * MIB, target: 128 * MIB };
+const BASE_BYTES: Record<JobMode, number> = { plain: 48 * MIB, measure: 128 * MIB, target: 128 * MIB };
 /** Bytes per pixel of a reused worker's high-water mark, by mode. */
-export const BYTES_PER_PIXEL: Record<JobMode, number> = { plain: 19, measure: 25, target: 27 };
+const BYTES_PER_PIXEL: Record<JobMode, number> = { plain: 19, measure: 25, target: 27 };
 
 export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'>): JobMode {
   if (settings.targetSsimulacra2 !== null) return 'target';
