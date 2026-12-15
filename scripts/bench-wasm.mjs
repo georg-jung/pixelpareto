@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // WASM throughput and memory benchmark in Node (V8, the engine of Chrome and
-// Edge), using worker_threads the way the web app uses Web Workers: one wasm
-// instance per worker, one file per worker at a time.
+// Edge), using worker_threads: one wasm instance per worker, one file per
+// worker at a time. The web app uses a fresh worker per file; with
+// filesPerWorker > 1 the memory column shows a reused instance's growth.
 //
 // Usage: node scripts/bench-wasm.mjs <wasm> <tiff> [workers=1,2,4] [filesPerWorker=3]
 // Build the inputs with:

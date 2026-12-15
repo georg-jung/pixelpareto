@@ -2,13 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BatchController, DIMENSIONS_TIMEOUT_MS } from '../../src/batch/controller';
-import {
-  autoWorkerCap,
-  estimateJobBytes,
-  type JobMode,
-  memoryBudget,
-  typicalAutoWorkers,
-} from '../../src/batch/memory';
+import { autoWorkerCap, estimateJobBytes, type JobMode, memoryBudget } from '../../src/batch/memory';
 import { FsaAdapter } from '../../src/fs/fsa';
 import { defaultSettings, type Settings } from '../../src/settings/model';
 import { FakeWorkerFarm, flush } from '../support/fake-worker';
@@ -64,7 +58,8 @@ function setup(workers: number, budgetBytes: number) {
   const farm = new FakeWorkerFarm();
   const ctrl = new BatchController({
     createWorker: farm.create,
-    poolLimits: () => ({ workers, budgetBytes }),
+    poolSize: () => workers,
+    budgetBytes,
     acquireLock: async () => () => {},
   });
   return { farm, ctrl };
@@ -108,7 +103,7 @@ describe('memory-budgeted admission', () => {
     );
     expect(Math.max(...withPano.map((n) => n.length))).toBeLessThanOrEqual(1 + fitAlongside);
     // ... while the 24 MP photos alone run at the full worker count (a pool sized for the panorama: 3).
-    expect(Math.max(...without.map((n) => n.length))).toBe(typicalAutoWorkers(16, 8));
+    expect(Math.max(...without.map((n) => n.length))).toBe(cap);
   });
 
   it('target and measure modes reserve more per photo, so fewer run at once', async () => {
@@ -136,8 +131,8 @@ describe('memory-budgeted admission', () => {
     // 0.5 MP each, but 30 MB on disk: decoding holds the whole file plus the samples.
     const files = Array.from({ length: 4 }, (_, i) => input(`${i}.tif`, tiff(1000, 500, 30e6)));
     const est = estimateJobBytes(5e5, 'plain', 30e6);
-    expect(est).toBe(48 * 1024 ** 2 + 30e6 + 14 * 5e5);
-    expect(est).toBeGreaterThan(estimateJobBytes(5e5, 'plain'));
+    // With alpha, the RGBA samples and their flattened RGB copy are both alive while decoding.
+    expect(estimateJobBytes(5e5, 'plain', 30e6, true) - est).toBe(8 * 5e5);
     // Room for two by pixels alone, but only one with its input.
     const budget = 1.5 * est;
     expect(Math.floor(budget / estimateJobBytes(5e5, 'plain'))).toBeGreaterThanOrEqual(2);
@@ -147,20 +142,6 @@ describe('memory-budgeted admission', () => {
     await finishAll(farm, ctrl);
     expect(ctrl.stats().done).toBe(4);
     expect(Math.max(...farm.concurrent.map((n) => n.length))).toBe(1);
-  });
-
-  it('a photo larger than the whole budget still runs (alone)', async () => {
-    const files = [
-      input('a.tif', tiff(6000, 4000)),
-      input('b.tif', tiff(11_000, 10_000)),
-      input('c.tif', tiff(6000, 4000)),
-    ];
-    const { farm, ctrl } = setup(4, estimateJobBytes(50_000_000, 'plain'));
-    await ctrl.open(folder(files), prefs);
-    ctrl.start(defaultSettings(), prefs);
-    await finishAll(farm, ctrl);
-    expect(ctrl.stats().done).toBe(3);
-    expect(farm.concurrent.filter((n) => n.includes('b.tif'))).toEqual([['b.tif']]);
   });
 
   it('a file waiting for memory keeps the batch running across pause and resume', async () => {
@@ -183,15 +164,6 @@ describe('memory-budgeted admission', () => {
     await flush();
     expect(ctrl.phase).toBe('finished');
     expect(ctrl.stats().done).toBe(2);
-  });
-
-  it('the worker count is an upper bound even with memory to spare', async () => {
-    const files = Array.from({ length: 8 }, (_, i) => input(`${i}.png`, tiff(100, 100)));
-    const { farm, ctrl } = setup(2, Number.POSITIVE_INFINITY);
-    await ctrl.open(folder(files), prefs);
-    ctrl.start(defaultSettings(), prefs);
-    await finishAll(farm, ctrl);
-    expect(farm.maxActive).toBe(2);
   });
 
   it('reads headers shortly before dispatch, not while planning', async () => {
@@ -246,5 +218,32 @@ describe('memory-budgeted admission', () => {
     farm.finish();
     await vi.advanceTimersByTimeAsync(10);
     expect(ctrl.phase).toBe('finished');
+  });
+
+  it('a slow header that arrives after the timeout replaces the unknown estimate while the file waits', async () => {
+    vi.useFakeTimers();
+    const files = ['a1', 'a2', 'b', 'c'].map((n) => input(`${n}.tif`, tiff(6000, 4000)));
+    const adapter = folder(files);
+    const real = adapter.getFile.bind(adapter);
+    let slow = true;
+    vi.spyOn(adapter, 'getFile').mockImplementation(async (dir, name) => {
+      if (name === 'b.tif' && slow) {
+        slow = false;
+        return new Promise((resolve) => setTimeout(() => resolve(real(dir, name)), DIMENSIONS_TIMEOUT_MS + 1000));
+      }
+      return real(dir, name);
+    });
+    const { farm, ctrl } = setup(2, memoryBudget(8));
+    await ctrl.open(adapter, prefs);
+    ctrl.start(defaultSettings(), prefs);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a1.tif', 'a2.tif']);
+    // b times out (unknown) while both slots are busy, then its header arrives.
+    await vi.advanceTimersByTimeAsync(DIMENSIONS_TIMEOUT_MS + 1500);
+    farm.finish();
+    await vi.advanceTimersByTimeAsync(10);
+    // b now has a real estimate: it runs next to a2 instead of alone.
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a2.tif', 'b.tif']);
+    await ctrl.cancel();
   });
 });

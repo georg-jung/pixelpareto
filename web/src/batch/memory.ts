@@ -13,8 +13,6 @@ import type { Settings } from '../settings/model';
 export type JobMode = 'plain' | 'measure' | 'target';
 
 const MAX_AUTO_WORKERS = 6;
-/** A 24 MP photo: what "typical" means for the worker count shown as Auto (N). */
-const TYPICAL_INPUT_PIXELS = 24_000_000;
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -30,21 +28,16 @@ export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'
 }
 
 /**
- * Decoded samples alive together with the input file while decoding: up to
- * 16-bit RGBA (8 B/px) plus the alpha-flattened 16-bit RGB copy (6 B/px).
+ * Estimated peak WASM memory of converting one image. Usually the per-pixel
+ * model; for files much larger than their pixels (layered or multi-page
+ * TIFFs) or with alpha, decoding dominates: the whole file is in WASM memory
+ * together with the decoded 16-bit samples, RGB (6 B/px) or RGBA (8 B/px)
+ * plus its alpha-flattened RGB copy (6 B/px).
  */
-const DECODED_BYTES_PER_PIXEL = 14;
-
-/**
- * Estimated peak WASM memory of converting one image. Usually the
- * per-pixel model; for files much larger than their pixels (layered or
- * multi-page TIFFs) the decode step dominates: the whole file is in WASM
- * memory together with the decoded samples.
- */
-export function estimateJobBytes(pixels: number, mode: JobMode, inputBytes = 0): number {
+export function estimateJobBytes(pixels: number, mode: JobMode, inputBytes = 0, alpha = false): number {
   const px = Math.max(0, pixels);
   const encode = BASE_BYTES[mode] + BYTES_PER_PIXEL[mode] * px;
-  const decode = BASE_BYTES[mode] + Math.max(0, inputBytes) + DECODED_BYTES_PER_PIXEL * px;
+  const decode = BASE_BYTES[mode] + Math.max(0, inputBytes) + (alpha ? 14 : 6) * px;
   return Math.max(encode, decode);
 }
 
@@ -61,13 +54,4 @@ export function memoryBudget(deviceMemoryGb: number | undefined): number {
 /** Worker cap in auto mode: one core left for the page, at most MAX_AUTO_WORKERS. */
 export function autoWorkerCap(hardwareConcurrency: number | undefined): number {
   return Math.max(1, Math.min((hardwareConcurrency ?? 4) - 1, MAX_AUTO_WORKERS));
-}
-
-/** Workers that run at once in auto mode on a batch of typical (24 MP) photos, for display. */
-export function typicalAutoWorkers(
-  hardwareConcurrency: number | undefined,
-  deviceMemoryGb: number | undefined,
-): number {
-  const fit = Math.floor(memoryBudget(deviceMemoryGb) / estimateJobBytes(TYPICAL_INPUT_PIXELS, 'plain'));
-  return Math.max(1, Math.min(autoWorkerCap(hardwareConcurrency), fit));
 }

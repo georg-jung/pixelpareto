@@ -178,8 +178,10 @@ Conclusions:
 
 ## Memory
 
-Peak WebAssembly memory per worker: ~470 MB for an uncompressed 24 MP
-16-bit Lightroom export (144 MB file), after releasing the decoded pixels
-before the encoder's final pass (was 556 MB). WASM
-memory is never returned while a worker lives, so the web app sizes its pool
-from `navigator.deviceMemory` and core count.
+Peak WebAssembly memory of one conversion: 322 MiB (~340 MB) for an
+uncompressed 24 MP 16-bit export (144 MB file) on a fresh instance, after
+releasing the decoded pixels before the encoder's final pass. A reused
+instance grows to ~470 MB through fragmentation (was 556 MB before that
+release). WASM memory is never returned while a worker lives, so the web app
+converts every file on a fresh worker and admits files by estimated memory
+(decisions.md #12).

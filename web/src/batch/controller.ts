@@ -24,7 +24,7 @@ import type { Settings } from '../settings/model';
 import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
-import { readPixelCount } from './dimensions';
+import { readImageInfo } from './dimensions';
 import { estimateJobBytes, type JobMode, jobMode } from './memory';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
@@ -112,17 +112,12 @@ export interface Stats {
 /** Resolves with a release function, or null when another tab holds the lock. */
 export type LockFn = () => Promise<(() => void) | null>;
 
-export interface PoolLimits {
-  /** Most files converted at once. */
-  workers: number;
-  /** Peak WASM memory all workers together may hold (bytes). */
-  budgetBytes: number;
-}
-
 export interface ControllerDeps {
   createWorker: () => ConvertWorker;
-  /** Worker cap and memory budget; read when a run starts and on resizePool(). */
-  poolLimits: () => PoolLimits;
+  /** Most files converted at once (read when a run starts and on resizePool()). */
+  poolSize: () => number;
+  /** Peak WASM memory all running conversions together may need. Default: unlimited. */
+  budgetBytes?: number;
   now?: () => number;
   acquireLock?: LockFn;
 }
@@ -154,7 +149,7 @@ interface Completion {
 
 const THROUGHPUT_WINDOW_MS = 60_000;
 
-/** Header reads that take longer than this count as unknown dimensions (the file runs alone). */
+/** Header reads slower than this count as unknown dimensions (the file runs alone) until they finish. */
 export const DIMENSIONS_TIMEOUT_MS = 2000;
 /** Queued files whose dimensions are read ahead of dispatch. */
 const DIMENSIONS_LOOKAHEAD = 4;
@@ -162,22 +157,15 @@ const DIMENSIONS_LOOKAHEAD = 4;
 /**
  * Estimated peak WASM memory of converting this file, from its header and
  * current size (it may have changed since the scan). Unknown dimensions
- * (unreadable or slow header): Infinity, so the file runs alone.
+ * (unreadable header): Infinity, so the file runs alone.
  */
 async function estimateFile(adapter: DirectoryAdapter, item: BatchItem, mode: JobMode): Promise<number> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DIMENSIONS_TIMEOUT_MS);
-  });
-  const read = (async () => {
-    const file = await adapter.getFile(item.dir, item.input);
-    const pixels = await readPixelCount(file);
-    return pixels === null ? null : estimateJobBytes(pixels, mode, file.size);
-  })().catch(() => null);
   try {
-    return (await Promise.race([read, timeout])) ?? Number.POSITIVE_INFINITY;
-  } finally {
-    clearTimeout(timer);
+    const file = await adapter.getFile(item.dir, item.input);
+    const info = await readImageInfo(file);
+    return info ? estimateJobBytes(info.pixels, mode, file.size, info.alpha) : Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
   }
 }
 
@@ -491,11 +479,11 @@ export class BatchController {
   }
 
   private ensurePool(): WorkerPool<BatchItem> {
-    const limits = this.deps.poolLimits();
+    const size = this.deps.poolSize();
     if (!this.pool) {
       this.pool = new WorkerPool<BatchItem>({
-        size: limits.workers,
-        budgetBytes: limits.budgetBytes,
+        size,
+        budgetBytes: this.deps.budgetBytes,
         cost: (item) => this.costs.get(item.id) ?? Number.POSITIVE_INFINITY,
         createWorker: this.deps.createWorker,
         next: () => this.nextItem(),
@@ -510,15 +498,14 @@ export class BatchController {
         },
       });
     } else {
-      this.pool.resize(limits.workers, limits.budgetBytes);
+      this.pool.resize(size);
     }
     return this.pool;
   }
 
   /** Apply a changed worker count to a running batch. */
   resizePool(): void {
-    const limits = this.deps.poolLimits();
-    this.pool?.resize(limits.workers, limits.budgetBytes);
+    this.pool?.resize(this.deps.poolSize());
   }
 
   /**
@@ -551,10 +538,17 @@ export class BatchController {
       const item = this.items[id];
       if (item?.status !== 'queued' || this.costs.has(id)) continue;
       this.costs.set(id, null);
-      void estimateFile(adapter, item, jobMode(settings)).then((cost) => {
+      const settle = (cost: number) => {
         if (run !== this.runId) return;
         this.costs.set(id, cost);
         if (this.phase === 'running') this.pool?.pump();
+      };
+      // A slow read counts as unknown (Infinity) after the timeout; if the
+      // real cost arrives while the file still waits, it replaces that.
+      const timer = setTimeout(() => settle(Number.POSITIVE_INFINITY), DIMENSIONS_TIMEOUT_MS);
+      void estimateFile(adapter, item, jobMode(settings)).then((cost) => {
+        clearTimeout(timer);
+        if (this.costs.get(id) === null || item.status === 'queued') settle(cost);
       });
     }
   }

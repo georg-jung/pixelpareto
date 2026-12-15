@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readPixelCount } from '../../src/batch/dimensions';
+import { readImageInfo } from '../../src/batch/dimensions';
 
 function tiff(le: boolean, type: number): ArrayBuffer {
   const view = new DataView(new ArrayBuffer(42));
@@ -51,9 +51,9 @@ function bigTiff(le: boolean, type: number, width = 12_000, height = 9_000): Arr
   return view.buffer;
 }
 
-const read = (bytes: ArrayBuffer) => readPixelCount(new File([bytes], 'image'));
+const read = async (bytes: ArrayBuffer) => (await readImageInfo(new File([bytes], 'image')))?.pixels ?? null;
 
-describe('readPixelCount', () => {
+describe('readImageInfo', () => {
   it.each([true, false])('reads classic TIFF SHORT and LONG dimensions (little endian: %s)', async (le) => {
     expect(await read(tiff(le, 3))).toBe(24_000_000);
     expect(await read(tiff(le, 4))).toBe(24_000_000);
@@ -85,6 +85,45 @@ describe('readPixelCount', () => {
     expect(await read(bigTiff(le, 16).slice(0, 15))).toBeNull();
   });
 
+  it('reports an alpha channel from TIFF SamplesPerPixel and PNG color type', async () => {
+    const withSamples = (samples: number) => {
+      const view = new DataView(new ArrayBuffer(54));
+      view.setUint16(0, 0x4949);
+      view.setUint16(2, 42, true);
+      view.setUint32(4, 8, true);
+      view.setUint16(8, 3, true);
+      for (const [i, tag, value] of [
+        [0, 256, 6000],
+        [1, 257, 4000],
+        [2, 277, samples],
+      ] as const) {
+        const p = 10 + 12 * i;
+        view.setUint16(p, tag, true);
+        view.setUint16(p + 2, 3, true);
+        view.setUint32(p + 4, 1, true);
+        view.setUint16(p + 8, value, true);
+      }
+      return new File([view.buffer], 'image');
+    };
+    for (const [samples, alpha] of [
+      [1, false],
+      [2, true],
+      [3, false],
+      [4, true],
+    ] as const) {
+      expect(await readImageInfo(withSamples(samples))).toEqual({ pixels: 24_000_000, alpha });
+    }
+    for (const [colorType, alpha] of [
+      [2, false],
+      [4, true],
+      [6, true],
+    ] as const) {
+      const bytes = png();
+      new DataView(bytes).setUint8(25, colorType);
+      expect(await readImageInfo(new File([bytes], 'image'))).toEqual({ pixels: 6_000_000, alpha });
+    }
+  });
+
   it('reads an IFD0 written after the image data, beyond the first slice', async () => {
     const le = true;
     const at = 300_000;
@@ -112,12 +151,12 @@ describe('readPixelCount', () => {
   it('reads PNG IHDR and slices only the first 256 KiB', async () => {
     const file = new File([png(), new Uint8Array(300_000)], 'photo.png');
     const slice = vi.spyOn(file, 'slice');
-    expect(await readPixelCount(file)).toBe(6_000_000);
+    expect(await readImageInfo(file)).toEqual({ pixels: 6_000_000, alpha: false });
     expect(slice).toHaveBeenCalledExactlyOnceWith(0, 256 * 1024);
     slice.mockImplementation(() => {
       throw new Error('unreadable');
     });
-    expect(await readPixelCount(file)).toBeNull();
+    expect(await readImageInfo(file)).toBeNull();
   });
 
   it('rejects truncated headers, garbage, unknown versions and invalid IFD offsets, counts and types', async () => {

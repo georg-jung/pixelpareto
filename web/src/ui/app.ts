@@ -4,7 +4,7 @@
  */
 
 import { BatchController } from '../batch/controller';
-import { autoWorkerCap, memoryBudget, typicalAutoWorkers } from '../batch/memory';
+import { autoWorkerCap, memoryBudget } from '../batch/memory';
 import type { Capabilities } from '../capabilities';
 import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
@@ -43,18 +43,16 @@ export interface App {
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
-  const autoWorkers = typicalAutoWorkers(caps.hardwareConcurrency, caps.deviceMemory);
+  const autoWorkers = autoWorkerCap(caps.hardwareConcurrency);
   // The worker count caps concurrency; the memory budget decides per file
   // how many of those slots can run at once (see batch/pool.ts).
-  const poolLimits = () => ({
-    workers: prefs.workers === 'auto' ? autoWorkerCap(caps.hardwareConcurrency) : prefs.workers,
-    budgetBytes: memoryBudget(caps.deviceMemory),
-  });
+  const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
   let engineFailed = false;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
-    poolLimits,
+    poolSize,
+    budgetBytes: memoryBudget(caps.deviceMemory),
   });
 
   const persist = () => store.save({ settings, prefs });

@@ -6,7 +6,8 @@
  * worker → {type:'ready', info}, {type:'progress', id, stage, fraction},
  * {type:'done', id, jpeg (transferred), report}, {type:'failed', id, code, message}.
  * If the instance traps (panic, out of memory), the job fails with code
- * 'crashed' and a fresh instance is created before the next job.
+ * 'crashed' and a fresh instance is created before the next job (the batch
+ * pool gives each worker one file only).
  */
 
 import type { ConvertRequest, FromWorker, ToWorker } from './protocol';

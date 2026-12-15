@@ -1,20 +1,28 @@
 /**
- * Pixel count from a TIFF (classic or BigTIFF) or PNG header, reading at
- * most two small slices. Best-effort memory estimation only (the pool's
- * admission control); the decoder validates the image.
+ * Pixel count and whether there is an alpha channel, from a TIFF (classic or
+ * BigTIFF) or PNG header, reading at most two small slices. Best-effort
+ * memory estimation only (the pool's admission control); the decoder
+ * validates the image.
  */
 
 /** IFD entries read at most (the IFD slice stays below 100 KB). */
 const MAX_ENTRIES = 4096;
 
-export async function readPixelCount(file: File): Promise<number | null> {
+export interface ImageInfo {
+  pixels: number;
+  /** Gray+alpha or RGBA (decoded with alpha, then flattened). */
+  alpha: boolean;
+}
+
+export async function readImageInfo(file: File): Promise<ImageInfo | null> {
   try {
     const view = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
     if (view.byteLength < 8) return null;
     if (view.getUint32(0) === 0x89504e47 && view.getUint32(4) === 0x0d0a1a0a) {
       // PNG starts with a 13-byte IHDR, width and height first.
-      if (view.byteLength < 24 || view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) return null;
-      return pixels(view.getUint32(16), view.getUint32(20));
+      if (view.byteLength < 26 || view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) return null;
+      // Color type 4: gray + alpha, 6: RGBA.
+      return info(view.getUint32(16), view.getUint32(20), [4, 6].includes(view.getUint8(25)));
     }
 
     // TIFF: follow IFD0 once and read scalar values inline.
@@ -55,9 +63,10 @@ export async function readPixelCount(file: File): Promise<number | null> {
     if (end > ifdView.byteLength) return null;
     let width = 0;
     let height = 0;
+    let samples = 1;
     for (let p = ifd + countBytes; p < end; p += entryBytes) {
       const tag = ifdView.getUint16(p, le);
-      if (tag !== 256 && tag !== 257) continue;
+      if (tag !== 256 && tag !== 257 && tag !== 277) continue;
       const type = ifdView.getUint16(p + 2, le);
       const n = big ? ifdView.getBigUint64(p + 4, le) : BigInt(ifdView.getUint32(p + 4, le));
       if (n !== 1n) return null;
@@ -71,16 +80,18 @@ export async function readPixelCount(file: File): Promise<number | null> {
         value = Number(v);
       } else return null;
       if (tag === 256) width = value;
-      else height = value;
+      else if (tag === 257) height = value;
+      else samples = value;
     }
-    return pixels(width, height);
+    // SamplesPerPixel 2 (gray + alpha) or 4+ (RGB + alpha or extra samples).
+    return info(width, height, samples === 2 || samples >= 4);
   } catch {
     // A file can disappear or become unreadable between enumeration and slicing.
     return null;
   }
 }
 
-function pixels(width: number, height: number): number | null {
-  const count = width * height;
-  return count > 0 && Number.isSafeInteger(count) ? count : null;
+function info(width: number, height: number, alpha: boolean): ImageInfo | null {
+  const pixels = width * height;
+  return pixels > 0 && Number.isSafeInteger(pixels) ? { pixels, alpha } : null;
 }

@@ -278,9 +278,10 @@ budget is at most 4 GiB). The worker count is only the upper bound: cores
 - **No deadlock, no starvation.** A file that does not fit waits at the
   head of the queue; smaller files do not overtake it. Once nothing else
   runs, it starts alone, even if it exceeds the budget on its own.
-- **Unknown dimensions.** A file whose header is unreadable, or takes
-  longer than 2 s to read, runs alone (its estimate is infinite). The size
-  used is the file's size at that read, not at the scan.
+- **Unknown dimensions.** A file whose header is unreadable runs alone
+  (its estimate is infinite); so does one whose header takes longer than
+  2 s to read, unless the real estimate arrives while it still waits in the
+  queue. The size used is the file's size at that read, not at the scan.
 
 **Why.** Before, the pool was sized once for the largest of the 16 largest
 files *by byte size*. A highly compressible 100 MP panorama of 6 MB among
@@ -324,11 +325,12 @@ forced 4:2:0 lowers it to 289 MiB.
 For ordinary exports the input size barely matters: the input buffer is
 released after decoding and its space reused (0.4 MB vs 144 MB file: 296
 vs 322 MiB). A file much larger than its pixels (layered or multi-page
-TIFF; the decoder reads only IFD0) is different: while decoding, the whole
-file and the decoded samples are in memory, up to 16-bit RGBA (8 B/px)
-plus its alpha-flattened RGB copy (6 B/px). The estimate is therefore at
-least BASE + file size + 14 B/px. `web/test/unit/wasm.test.ts` checks with
-the real module that a conversion stays within the estimate.
+TIFF; the decoder reads only IFD0) or with an alpha channel is different:
+while decoding, the whole file and the decoded 16-bit samples are in
+memory, RGB (6 B/px) or RGBA (8 B/px) plus its alpha-flattened RGB copy
+(6 B/px). The estimate is therefore at least BASE + file size + 6 B/px, or
+14 B/px with alpha (the header reader reports TIFF SamplesPerPixel 2 or ≥ 4
+and PNG color types 4 and 6 as alpha).
 
 ## 13. Things deliberately not done
 
