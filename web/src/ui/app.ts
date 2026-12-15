@@ -26,7 +26,7 @@ import { batchView } from './batch-view';
 import { applyCompare } from './compare-session';
 import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
-import { h } from './dom';
+import { h, nextId } from './dom';
 import { fileTable } from './file-table';
 import { footer } from './footer';
 import * as fmt from './format';
@@ -157,6 +157,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     return (
       !replaceConfirmed &&
       prefs.existingPolicy === 'replace' &&
+      controller.phase === 'ready' &&
+      controller.planMatches(prefs) &&
       !!controller.adapter?.writesInPlace &&
       (controller.summary?.replacing ?? 0) > 0
     );
@@ -164,6 +166,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
 
   function confirmReplace(): void {
     const n = controller.summary?.replacing ?? 0;
+    const describedBy = nextId('replace-what');
+    // The confirmation is for this plan only: another folder or a rescan
+    // (a drop that was still loading, changed options) needs its own.
+    const planId = controller.planId;
     const cancel = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Cancel');
     const confirm = h(
       'button',
@@ -173,7 +179,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     const dlg = openDialog({
       title: 'Replace existing JPEGs?',
       body: [
-        h('p', { id: 'replace-what' }, `${fmt.plural(n, 'existing JPEG')} will be overwritten.`),
+        h('p', { id: describedBy }, `${fmt.plural(n, 'existing JPEG')} will be overwritten.`),
         h(
           'p',
           null,
@@ -181,7 +187,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         ),
       ],
       actions: [cancel, confirm],
-      describedBy: 'replace-what',
+      describedBy,
     });
     // A short delay so a habitual double click or Enter cannot confirm.
     const timer = setTimeout(() => {
@@ -190,8 +196,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     dlg.addEventListener('close', () => clearTimeout(timer));
     cancel.addEventListener('click', () => dlg.close());
     confirm.addEventListener('click', () => {
-      replaceConfirmed = true;
       dlg.close();
+      if (controller.planId !== planId) return;
+      replaceConfirmed = true;
       start();
     });
   }

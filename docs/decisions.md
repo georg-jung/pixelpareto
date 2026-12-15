@@ -278,7 +278,7 @@ don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
 low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
 benchmark.
 
-## 12. ZIP TIFFs: own strip decoder in front of the `tiff` crate
+## 13. ZIP TIFFs: own strip decoder in front of the `tiff` crate
 
 **Decision.** Striped Deflate ("ZIP") TIFFs with 8/16-bit unsigned samples,
 predictor none or horizontal, BlackIsZero or RGB, at most one extra
@@ -310,7 +310,7 @@ so it would not raise batch throughput, and WASM has no threads
 there and the path measured no gain in WASM; Lightroom does not offer LZW
 at 16 bit.
 
-## 13. Replace is remembered, and confirmed when it comes from an earlier visit
+## 14. Replace is remembered, and confirmed when it comes from an earlier visit
 
 The existing-JPEG policy is saved like every other preference, Replace
 included: a photographer who re-exports regularly wants it to stick. To

@@ -208,7 +208,7 @@ photo; peak memory is unchanged (453 MB).
 Where the time went before (native): inflate through flate2's streaming
 reader 0.86–0.98 s, the `tiff` crate's byte-wise predictor 0.08–0.17 s,
 and per-strip reader setup and copies the rest. The fast path
-(decisions.md #12) removes the copies and replaces the predictor with a
+(decisions.md #13) removes the copies and replaces the predictor with a
 plain `u16` loop (19–39 ms native, 37–40 ms WASM). Inflate remains, and
 it is the floor: on literal-heavy 16-bit data every pure-Rust inflater
 needs roughly one table lookup per output byte. Inflate alone into the

@@ -220,6 +220,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
         settingsLine,
       ),
     );
+    // Disabled before the first render moves focus to the first enabled button.
+    if (nothing) startBtn.disabled = true;
     return {
       el,
       update() {

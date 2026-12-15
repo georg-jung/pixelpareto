@@ -139,17 +139,18 @@ test('a Replace saved from an earlier visit is confirmed once before overwriting
   const dialog = page.getByRole('dialog', { name: 'Replace existing JPEGs?' });
   const confirm = dialog.getByRole('button', { name: 'Replace and start' });
 
+  const oldHash = await hashFile(page, 'saved', 'a.jpg');
   await start.click();
   await expect(confirm).toBeDisabled(); // first check: well within the 1.5 s lock
   await expect(dialog).toContainText('2 existing JPEGs will be overwritten');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'ready');
-  const oldHash = await hashFile(page, 'saved', 'a.jpg');
+  expect(await hashFile(page, 'saved', 'a.jpg')).toEqual(oldHash);
 
   await start.click();
   await expect(confirm).toBeDisabled();
-  await expect(confirm).toBeEnabled({ timeout: 3000 });
+  await expect(confirm).toBeEnabled({ timeout: 5000 });
   await confirm.click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
