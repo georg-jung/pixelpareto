@@ -265,8 +265,14 @@ fn structural_settings_are_visible_in_the_bitstream() {
         vec![(2, 2), (1, 1), (1, 1)]
     );
     // Auto: 4:4:4 at high quality, 4:2:0 below the threshold.
-    assert_eq!(sof(settings(|s| s.quality = 95.0)).sampling[0], (1, 1));
-    assert_eq!(sof(settings(|s| s.quality = 75.0)).sampling[0], (2, 2));
+    let auto = |q: f32| {
+        settings(|s| {
+            s.chroma = Chroma::Auto;
+            s.quality = q;
+        })
+    };
+    assert_eq!(sof(auto(95.0)).sampling[0], (1, 1));
+    assert_eq!(sof(auto(75.0)).sampling[0], (2, 2));
 }
 
 #[test]

@@ -57,13 +57,12 @@ export const HELP: Record<string, HelpTopic> = {
         null,
         li(
           b('Fast'),
-          ' — fast effort (no trellis optimization): about 3× faster. Quality is not re-calibrated: at the same detail stop the JPEG has slightly lower quality.',
+          ' — fast effort (no trellis optimization): about 2.5× faster in the browser. Quality is not re-calibrated: at the same detail stop the JPEG has slightly lower quality (on 24 MP photos, Fast at quality 87 scores like Optimized at 85, with about 2.6 % more bytes).',
         ),
         li(b('Optimized'), ' — balanced effort with trellis optimization. The default.'),
-        li(
-          b('Maximum compression'),
-          ' — balanced effort plus a search over 64 progressive scan scripts: about 1 % smaller, several times slower.',
-        ),
+      ),
+      p(
+        'Progressive scan search (Expert, "Progressive: Search") saved less than 0.6 % for about 2.5× the encode time in the benchmark, so it is not offered here. When it, or baseline JPEG, is chosen under Expert, Speed shows "Custom".',
       ),
     ],
   },
@@ -81,8 +80,8 @@ export const HELP: Record<string, HelpTopic> = {
         'ul',
         null,
         li(
-          b('~86–90'),
-          ' — high quality: real 24 MP exports at 90 score SSIMULACRA2 ≈ 83–87; differences show only on close inspection.',
+          b('~87–90'),
+          ' — high quality: on real 24 MP exports, quality 87 with 4:4:4 scores a median SSIMULACRA2 of 82; differences show only on close inspection.',
         ),
         li(b('95 and above'), ' — for close scrutiny and printing.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
@@ -118,7 +117,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
         li(
           b('Search'),
-          ' — tries 64 scan scripts and keeps the smallest result: about 1 % smaller, several times slower to encode.',
+          ' — tries 64 scan scripts and keeps the smallest result: less than 0.6 % smaller on 24 MP exports, about 2.5× slower to encode.',
         ),
         li(
           b('Sequential'),
@@ -136,7 +135,7 @@ export const HELP: Record<string, HelpTopic> = {
         null,
         li(
           b('Fast'),
-          ' — skips trellis optimization: about 3× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need ~2–3 % more bytes.',
+          ' — skips trellis optimization: about 2.5× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need ~2–3 % more bytes.',
         ),
         li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
       ),
@@ -201,7 +200,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Quality measurement',
     body: () => [
       p(
-        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Roughly triples conversion time for 24 MP photos; off by default. In target mode the scores are always measured.',
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. It is slow in the browser: about 45 seconds per 24 MP photo, most of the batch time when it is on (the native command line takes about 2 seconds). Off by default. In target mode the scores are always measured.',
       ),
       h(
         'ul',

@@ -92,28 +92,28 @@ levels never changes them ([docs/ux.md](docs/ux.md)).
 | Level | Shows |
 |---|---|
 | Simple | Quality preset, GPS location on/off, a comparison on one of your photos |
-| Photographer | Detail (six stops), speed, color, photo information, existing JPEGs, subfolders |
+| Photographer | Detail (six stops), speed (Fast/Optimized), color, photo information, existing JPEGs, subfolders |
 | Expert | Every control below, all metadata switches, quality check, workers |
 
-| Preset | Settings | Typical 24 MP JPEG |
-|---|---|---|
-| Smaller files | Q78 · 4:2:0 | ≈1.8 MB |
-| Balanced (default) | Q86 · 4:4:4 | ≈3 MB |
-| Higher quality | Q92 · 4:4:4 | ≈4.5 MB |
+| Preset | Settings | Median SSIMULACRA2 | Typical 24 MP JPEG |
+|---|---|---:|---:|
+| Smaller files | Q78 · 4:2:0 | 76.6 | ≈2.4 MB |
+| Balanced (default) | Q87 · 4:4:4 | 82.3 | ≈3.8 MB |
+| Higher quality | Q95 · 4:4:4 | 87.4 | ≈6.8 MB |
 
-Preset values and sizes are provisional until the preset benchmark
-(docs/benchmarks.md) settles them.
+Measured on 12 real 24 MP exports (docs/benchmarks.md).
 
 | Setting | Default | What it does |
 |---|---|---|
-| Quality | 86 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
+| Quality | 87 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 87 (4:4:4) scores a median SSIMULACRA2 of 82.3 on real 24 MP exports. |
 | Chroma | 4:4:4 | Auto: 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
-| Progressive | Standard | Search tries 64 scan scripts (~1 % smaller, slower); Sequential for very old decoders. |
-| Effort | Balanced | Fast skips trellis optimization: ~3× faster in the browser, ~2–3 % larger at equal quality. |
+| Progressive | Standard | Search tries 64 scan scripts (< 0.6 % smaller on 24 MP exports, ~2.5× slower; Expert only); Sequential for very old decoders. |
+| Effort | Balanced | Fast skips trellis optimization: ~2.5× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
 
-The CLI keeps its own defaults (quality 90, automatic chroma).
+The CLI uses the same defaults (`Settings::default()`); `--chroma auto`
+picks 4:4:4 from quality 85 and 4:2:0 below.
 
 ## How it works
 

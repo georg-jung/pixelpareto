@@ -18,7 +18,7 @@ import {
   sanitizeSettings,
   toWireSettings,
 } from './model';
-import { detectPreset } from './presets';
+import { detectPreset, isLegacyDefault } from './presets';
 
 /** The key keeps its name across document versions; `version` inside says which. */
 export const STORAGE_KEY = 'pixelpareto:settings:v1';
@@ -52,14 +52,15 @@ export function parseStored(text: string | null): Stored {
 
 /**
  * The level a version-1 document opens in (it had none): Simple when its
- * settings are a new preset (by effective values) with default metadata,
- * measurement off and no target; otherwise Expert, where every choice is
- * visible. The settings themselves are kept exactly.
+ * encoder settings are a new preset (by effective values) or the old
+ * defaults, with default metadata, measurement off and no target;
+ * otherwise Expert, where every choice is visible. The settings themselves
+ * are kept exactly (old defaults show as Custom in Simple).
  */
 export function levelForV1(s: Settings): Level {
   const d = defaultMetadata();
   const plain =
-    detectPreset(s) !== 'custom' &&
+    (detectPreset(s) !== 'custom' || isLegacyDefault(s)) &&
     METADATA_KEYS.every((k) => s.metadata[k] === d[k]) &&
     s.measure === 'off' &&
     s.targetSsimulacra2 === null;

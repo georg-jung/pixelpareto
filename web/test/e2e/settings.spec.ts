@@ -9,7 +9,7 @@ test('settings persist across reloads, never include file names, and reset', asy
   await gotoApp(page);
   await setLevel(page, 'Expert');
   const quality = page.getByRole('spinbutton', { name: 'Quality value' });
-  await expect(quality).toHaveValue('86');
+  await expect(quality).toHaveValue('87');
   await quality.fill('80');
   await quality.press('Enter');
   await page.getByText('Encoder details').click();
@@ -47,7 +47,7 @@ test('settings persist across reloads, never include file names, and reset', asy
 
   // Reset restores settings and preferences, but stays in the chosen level.
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
-  await expect(quality).toHaveValue('86');
+  await expect(quality).toHaveValue('87');
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeChecked();
@@ -76,7 +76,7 @@ test('corrupt or unknown stored settings fall back to defaults per field', async
   await page.reload();
   // Not a preset with default metadata → Expert; invalid fields take the defaults.
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('86');
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('87');
   await expect(page.getByRole('switch', { name: 'Camera & capture EXIF' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Include subfolders' })).toBeChecked();
@@ -87,7 +87,7 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await gotoApp(page);
   await setLevel(page, 'Expert');
   const custom = page.locator('.custom-tag');
-  await expect(page.getByRole('radio', { name: /^Balanced Q86/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Balanced Q87/ })).toBeChecked();
   await expect(custom).toBeHidden();
 
   await page.getByRole('switch', { name: 'GPS location' }).check();
@@ -139,29 +139,31 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await openFolder(page, 'lv');
   await expect(compare).toBeEnabled();
   const line = page.locator('.settings-line');
-  await expect(line).toContainText('Balanced · Q86 · 4:4:4');
+  await expect(line).toContainText('Balanced · Q87 · 4:4:4');
   await page.locator('.choice').filter({ hasText: 'Higher quality' }).click();
-  await expect(line).toContainText('Higher quality · Q92 · 4:4:4');
+  await expect(line).toContainText('Higher quality · Q95 · 4:4:4');
 
   // Customize → Photographer, on the stop that equals the preset.
   await page.getByRole('button', { name: 'Customize settings' }).click();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
   const detail = page.getByRole('slider', { name: 'How much detail?' });
-  await expect(detail).toHaveAttribute('aria-valuetext', /^Custom \(Q92 · 4:4:4\)/);
-  await detail.press('ArrowRight'); // nearest stop is High (Q90); one step right is Very high
   await expect(detail).toHaveAttribute('aria-valuetext', 'Very high, Quality 95 · 4:4:4');
-  await expect(line).toContainText('Custom · Q95 · 4:4:4');
-  await page.getByRole('group', { name: 'Speed' }).getByText('Fast', { exact: true }).click();
+  await detail.press('ArrowLeft');
+  await expect(detail).toHaveAttribute('aria-valuetext', 'High, Quality 90 · 4:4:4');
+  await expect(line).toContainText('Custom · Q90 · 4:4:4');
+  const speed = page.getByRole('group', { name: 'Speed' });
+  await expect(speed.getByRole('radio')).toHaveCount(2);
+  await speed.getByText('Fast', { exact: true }).click();
   await page.getByRole('group', { name: 'Photo information' }).getByText('Personal library', { exact: true }).click();
 
   // Switching levels changes nothing in the settings.
   const before = (await storedDoc(page)).settings;
-  expect(before).toMatchObject({ quality: 95, effort: 'fast', metadata: { location: true } });
+  expect(before).toMatchObject({ quality: 90, effort: 'fast', metadata: { location: true } });
   await setLevel(page, 'Simple');
-  await expect(page.locator('.custom-line').filter({ hasText: 'Q95 · 4:4:4 · Fast' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Custom Q90 · 4:4:4 · Fast/ })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Include GPS location' })).toBeChecked();
   await setLevel(page, 'Expert');
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('95');
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
   await expect(page.getByRole('switch', { name: 'Edit history (Lightroom develop settings)' })).toBeVisible();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeVisible();
   expect((await storedDoc(page)).settings).toEqual(before);
@@ -217,6 +219,24 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
     settings: old,
     prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: false, level: 'expert' },
   });
+});
+
+test('a version-1 document with the old defaults opens in Simple, shown as Custom, unchanged', async ({ page }) => {
+  await gotoApp(page);
+  const old = { quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced', adaptiveQuantization: true };
+  await page.evaluate(
+    ({ k, old }) => localStorage.setItem(k, JSON.stringify({ version: 1, settings: old, prefs: {} })),
+    { k: KEY, old },
+  );
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Simple' })).toBeChecked();
+  const custom = page.getByRole('radio', { name: /^Custom quality 90 \(your earlier setting\)/ });
+  await expect(custom).toBeChecked();
+  // Presets stay selectable; then the Custom entry goes away.
+  await page.locator('.choice').filter({ hasText: 'Balanced' }).click();
+  await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
+  await expect(custom).toHaveCount(0);
+  expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: '444' });
 });
 
 test('Simple: hidden slow settings are named and can be turned off; brief summary', async ({ page }) => {

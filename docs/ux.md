@@ -30,6 +30,10 @@ Shows only:
 - **JPEG quality**: three presets as a radio list with a one-line purpose
   and a typical size per 24 MP photo (from docs/benchmarks.md, static text):
   *Smaller files*, *Balanced* (default, "Recommended"), *Higher quality*.
+  Settings that match no preset add a fourth, selected entry *Custom* with
+  a short description ("Q88 · 4:4:4 · Fast", or "quality 90 (your earlier
+  setting)" for the defaults before presets); choosing a preset replaces
+  it.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings; a non-default combination shows
   "Custom photo information".
@@ -51,25 +55,28 @@ Four questions, plus files:
 
 1. **How much detail?** A slider with six labelled stops: Smallest,
    Compact, Balanced, High, Very high, Maximum. Each stop is a quality and
-   chroma pair (tooltip shows "Quality 86 · 4:4:4"). Stops at and above
-   Balanced use 4:4:4. Compact and Balanced are the Smaller files and
-   Balanced presets; the others are Q70 4:2:0, Q90, Q95 and Q98 (4:4:4).
+   chroma pair (tooltip shows "Quality 87 · 4:4:4"). Stops at and above
+   Balanced use 4:4:4. Compact, Balanced and Very high are the three
+   presets (Q78 4:2:0, Q87, Q95); the others are Smallest Q70 4:2:0, High
+   Q90 and Maximum Q98 (4:4:4).
    Settings on no stop show "Custom (Q88 · 4:4:4)" with the slider resting
    on the nearest stop; moving it chooses a stop (and turns target mode
    off, like a preset).
-2. **Speed**: *Fast* (effort fast), *Optimized* (effort balanced, the
-   default), *Maximum compression* (balanced + progressive scan search;
-   about 1 % smaller, several times slower). Speed does not re-calibrate
-   quality; the help text says that Fast gives slightly lower quality at
-   the same stop.
+2. **Speed**: *Fast* (effort fast) or *Optimized* (effort balanced, the
+   default). Progressive scan search is Expert-only: it saved < 0.6 % for
+   ~2.5× the encode time. Settings with scan search (or baseline) show the
+   speed as Custom and are left alone; choosing Fast or Optimized sets
+   standard progressive. Speed does not re-calibrate quality; the help text
+   says that Fast gives slightly lower quality at the same stop (Fast Q87
+   scores like Optimized Q85, at +2.6 % bytes, ~2.5× faster in WASM).
 3. **Color**: *Keep original colors* (preserve, embed profile) or *Convert
    to sRGB*.
 4. **Photo information**: *Photography* (current defaults: capture data,
    camera, lens, copyright, keywords; no GPS, serials, edit history),
    *Personal library* (Photography + GPS location), *Minimal* (color profile
    and capture data only: ICC and EXIF switches on, all others off), or
-   *Custom* (shown when the switches match none; edit them in Expert). A strict allowlist mode for public sharing is a
-   later step.
+   *Custom* (shown when the switches match none; edit them in Expert). A
+   strict allowlist mode for public sharing is a later step.
 5. **Files**: existing JPEGs (Skip / Keep both / Replace), include
    subfolders.
 
@@ -97,25 +104,36 @@ become the same three presets as in Simple.
 
 ## Presets
 
-Hypotheses to be validated with the benchmark (docs/benchmarks.md,
-"Presets"): Smaller ≈ Q78 4:2:0, Balanced ≈ Q85–87 4:4:4, Higher quality ≈
-Q90–93 4:4:4. Effort and progressive mode per preset follow the data;
-balanced effort is the product's differentiator against jpegli, so the
-default does not switch to Fast without evidence. Measurement stays off in
-every preset.
+From the preset benchmark on 12 real 24 MP exports (docs/benchmarks.md,
+"Presets"), all with balanced effort and standard progressive mode; median
+SSIMULACRA2 and typical JPEG size:
 
-Until the benchmark is in, the app uses provisional values, all with
-balanced effort and standard progressive mode: Smaller files Q78 4:2:0
-(≈1.8 MB), Balanced Q86 4:4:4 (≈3 MB), Higher quality Q92 4:4:4 (≈4.5 MB).
-They live in one table in `web/src/settings/presets.ts`.
+| Preset | Settings | SSIMULACRA2 | Size |
+|---|---|---:|---:|
+| Smaller files | Q78 4:2:0 | 76.6 | ≈2.4 MB |
+| Balanced (default) | Q87 4:4:4 | 82.3 | ≈3.8 MB |
+| Higher quality | Q95 4:4:4 | 87.4 | ≈6.8 MB |
+
+Balanced effort stays the default: at 24 MP 4:4:4 it needs only 1–3 % fewer
+bytes than Fast for the same score (zenjpeg's legacy trellis above its size
+cap; 4–6 % on small images), but it is the product's differentiator and
+Fast is one click away. 4:2:0 is the more efficient choice below
+SSIMULACRA2 ≈ 81.5, hence Smaller files uses it; going from Q84 4:2:0 to
+Q85 4:4:4 buys +2.7 SSIMULACRA2 for +24 % bytes. Measurement stays off in
+every preset. The values live in one table in
+`web/src/settings/presets.ts`; `Settings::default()` in the core equals
+Balanced.
 
 ## Migration
 
 Stored preferences move from version 1 to 2 (same localStorage key):
 
 - `settings` are kept exactly (no re-encoding difference after an update).
-- `level`: absent before. A user with stored settings that match a new
-  preset and default metadata/measurement starts in Simple; anyone else
+- `level`: absent before. A user whose stored encoder settings match a
+  new preset, or are exactly the old defaults (quality 90, chroma auto,
+  standard progressive, balanced effort, AQ on), with default metadata,
+  measurement off and no target starts in Simple; the old defaults show
+  there as "Custom · quality 90 (your earlier setting)". Anyone else
   starts in Expert, where their choices are visible. New users start in
   Simple.
 - The old preset ids (Balanced Q90 Auto, High Fidelity, Fine Detail,

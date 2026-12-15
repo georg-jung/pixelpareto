@@ -41,30 +41,31 @@ export interface Preset {
 }
 
 /**
- * PROVISIONAL values and sizes, to be tuned from the benchmark
- * (docs/benchmarks.md, "Presets"). This table is the only place they live.
+ * Values and typical sizes from the preset benchmark on 12 real 24 MP
+ * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #16). This
+ * table is the only place they live.
  */
 export const PRESETS: readonly Preset[] = [
   {
     id: 'smaller',
     name: 'Smaller files',
     summary: 'For sharing and the web.',
-    typicalSize: '≈1.8 MB',
+    typicalSize: '≈2.4 MB',
     values: { quality: 78, chroma: '420', progressive: 'standard', effort: 'balanced' },
   },
   {
     id: 'balanced',
     name: 'Balanced',
     summary: 'Hard to tell from the original. For everyday use.',
-    typicalSize: '≈3 MB',
-    values: { quality: 86, chroma: '444', progressive: 'standard', effort: 'balanced' },
+    typicalSize: '≈3.8 MB',
+    values: { quality: 87, chroma: '444', progressive: 'standard', effort: 'balanced' },
   },
   {
     id: 'higher',
     name: 'Higher quality',
     summary: 'For printing and close inspection.',
-    typicalSize: '≈4.5 MB',
-    values: { quality: 92, chroma: '444', progressive: 'standard', effort: 'balanced' },
+    typicalSize: '≈6.8 MB',
+    values: { quality: 95, chroma: '444', progressive: 'standard', effort: 'balanced' },
   },
 ];
 
@@ -98,6 +99,22 @@ export function applyPreset(s: Settings, id: PresetId): Settings {
   return { ...s, ...presetById(id).values, targetSsimulacra2: null, metadata: { ...s.metadata } };
 }
 
+/**
+ * The encoder defaults before the presets (quality 90, automatic chroma,
+ * standard progressive, balanced effort). Users who kept them start in
+ * Simple after the update, with these settings shown as Custom.
+ */
+export function isLegacyDefault(s: Settings): boolean {
+  return (
+    s.quality === 90 &&
+    s.chroma === 'auto' &&
+    s.progressive === 'standard' &&
+    s.effort === 'balanced' &&
+    s.adaptiveQuantization &&
+    s.targetSsimulacra2 === null
+  );
+}
+
 // ------------------------------------------------------------ detail stops (Photographer)
 
 export interface DetailStop {
@@ -111,13 +128,13 @@ const stopOf = (label: string, id: PresetId): DetailStop => {
   return { label, quality: v.quality, chroma: v.chroma };
 };
 
-/** The detail slider, smallest first. Compact and Balanced are the presets of those names. */
+/** The detail slider, smallest first. Compact, Balanced and Very high are the three presets. */
 export const DETAIL_STOPS: readonly DetailStop[] = [
   { label: 'Smallest', quality: 70, chroma: '420' },
   stopOf('Compact', 'smaller'),
   stopOf('Balanced', 'balanced'),
   { label: 'High', quality: 90, chroma: '444' },
-  { label: 'Very high', quality: 95, chroma: '444' },
+  stopOf('Very high', 'higher'),
   { label: 'Maximum', quality: 98, chroma: '444' },
 ];
 
@@ -145,21 +162,26 @@ export function applyStop(s: Settings, index: number): Settings {
 
 // ------------------------------------------------------------ speed (Photographer)
 
-export type SpeedId = 'fast' | 'optimized' | 'maximum';
+export type SpeedId = 'fast' | 'optimized';
 
-export const SPEEDS: readonly { id: SpeedId; label: string; effort: Effort; progressive: Progressive }[] = [
-  { id: 'fast', label: 'Fast', effort: 'fast', progressive: 'standard' },
-  { id: 'optimized', label: 'Optimized', effort: 'balanced', progressive: 'standard' },
-  { id: 'maximum', label: 'Maximum compression', effort: 'balanced', progressive: 'search' },
+/**
+ * Effort only. Progressive scan search saved < 0.6 % for ~2.5× the encode
+ * time, so it is an Expert setting; with it (or baseline) the speed is Custom.
+ */
+export const SPEEDS: readonly { id: SpeedId; label: string; effort: Effort }[] = [
+  { id: 'fast', label: 'Fast', effort: 'fast' },
+  { id: 'optimized', label: 'Optimized', effort: 'balanced' },
 ];
 
 export function detectSpeed(s: Settings): SpeedId | 'custom' {
-  return SPEEDS.find((x) => x.effort === s.effort && x.progressive === s.progressive)?.id ?? 'custom';
+  if (s.progressive !== 'standard') return 'custom';
+  return SPEEDS.find((x) => x.effort === s.effort)?.id ?? 'custom';
 }
 
+/** Sets the effort; a Custom progressive mode (Expert) becomes standard again. */
 export function applySpeed(s: Settings, id: SpeedId): Settings {
   const x = SPEEDS.find((v) => v.id === id);
-  return x ? { ...s, effort: x.effort, progressive: x.progressive } : s;
+  return x ? { ...s, effort: x.effort, progressive: 'standard' } : s;
 }
 
 // ------------------------------------------------------------ photo information

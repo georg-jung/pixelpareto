@@ -396,7 +396,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       'Measure SSIMULACRA2 & PSNR',
       () => st().measure === 'full',
       (v) => updS({ measure: v ? 'full' : 'off' }),
-      'Roughly triples conversion time for 24 MP photos. Always on in target mode.',
+      'About 45 s per 24 MP photo in the browser. Always on in target mode.',
     ),
   );
 

@@ -100,8 +100,9 @@ Settings mapping and verified effects: module docs of `encode.rs` and
 **Quality scale.** zenjpeg's quality is jpegli-derived: it maps to a
 perceptual (butteraugli-like) distance, so the same number gives roughly the
 same visible loss on different images. It is not libjpeg's or Photoshop's
-scale. On real 24 MP Lightroom exports, the default 90 gives SSIMULACRA2 of
-roughly 83–87 (high quality; differences visible only on close inspection).
+scale. On 12 real 24 MP Lightroom exports, the default (quality 87, 4:4:4)
+gives a median SSIMULACRA2 of 82.3 at about 3.8 MB (high quality;
+differences visible only on close inspection).
 
 ## Metadata (`metadata/`)
 
@@ -112,8 +113,8 @@ JFIF APP0 only when there is no Exif block.
 
 ## Quality measurement (`metrics.rs`)
 
-Optional (it roughly triples conversion time for 24 MP images; in the
-WASM build SSIMULACRA2 takes about 2 s per megapixel).
+Optional and slow in the browser: about 45 s per 24 MP photo in the WASM
+build (≈95 % of a measured batch's time), about 1.7 s natively.
 
 - **Reference:** the exact code values handed to the encoder (upright, after
   the optional sRGB conversion, at source bit depth). The measurement

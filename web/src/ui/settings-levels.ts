@@ -18,6 +18,7 @@ import {
   detectPreset,
   detectSpeed,
   detectStop,
+  isLegacyDefault,
   METADATA_PRESETS,
   type MetadataPresetId,
   nearestStop,
@@ -75,7 +76,7 @@ function hiddenNote(k: Kit): HTMLElement {
       text,
       t !== null
         ? `Target quality is on (SSIMULACRA2 ${t}): 5–10× slower.`
-        : 'Quality check (SSIMULACRA2 & PSNR) is on: about 3× slower.',
+        : 'Quality check (SSIMULACRA2 & PSNR) is on: about 45 s per 24 MP photo.',
     );
   });
   return el;
@@ -103,9 +104,22 @@ export function simpleView(k: Kit): HTMLElement {
     });
     return { p, input };
   });
+  // Settings that match no preset are a fourth, checked entry; choosing it changes nothing.
+  const customInput = h('input', { type: 'radio', name, value: 'custom', class: 'sr-only' });
+  const customSum = h('span', { class: 'choice-sum' });
+  const customRow = h(
+    'label',
+    { class: 'choice' },
+    customInput,
+    h('span', { class: 'choice-face' }, h('span', { class: 'choice-name' }, 'Custom'), customSum),
+  );
   k.onSync(() => {
-    const id = detectPreset(k.st());
+    const s = k.st();
+    const id = detectPreset(s);
     for (const { p, input } of inputs) input.checked = p.id === id;
+    customRow.hidden = id !== 'custom';
+    customInput.checked = id === 'custom';
+    setText(customSum, isLegacyDefault(s) ? `quality ${s.quality} (your earlier setting)` : describeEncoder(s));
   });
   const quality = h(
     'section',
@@ -133,8 +147,8 @@ export function simpleView(k: Kit): HTMLElement {
           ),
         ),
       ),
+      customRow,
     ),
-    customLine(k, () => (detectPreset(k.st()) === 'custom' ? `Custom (${describeEncoder(k.st())})` : null)),
     h('p', { class: 'hint' }, 'Sizes: typical JPEG of a 24-megapixel photo.'),
   );
 
@@ -258,7 +272,9 @@ export function photographerView(k: Kit): HTMLElement {
     ),
     customLine(k, () => {
       const s = k.st();
-      return detectSpeed(s) === 'custom' ? `Custom (${s.effort} effort · ${s.progressive} progressive)` : null;
+      return detectSpeed(s) === 'custom'
+        ? `Custom (${s.effort} effort · ${s.progressive} progressive, set under Expert)`
+        : null;
     }),
   );
 

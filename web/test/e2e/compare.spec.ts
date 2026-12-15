@@ -99,7 +99,7 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   await page.getByRole('button', { name: 'Compare a photo…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await expect(dlg).toBeVisible();
-  await ready(dlg, /^Q86 /);
+  await ready(dlg, /^Q87 /);
   await drawn(page, 'source');
   await drawn(page, 'jpeg');
   const q90 = Number(await dlg.getAttribute('data-bytes'));
@@ -172,14 +172,14 @@ test('Simple: the sidebar button opens the comparison; preset buttons flip betwe
   await openFolder(page, 'presets');
   await page.getByRole('button', { name: 'Compare quality on one of your photos…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
-  await ready(dlg, /^Q86 · 4:4:4/);
+  await ready(dlg, /^Q87 · 4:4:4/);
   const presets = dlg.getByRole('group', { name: 'Presets' });
   await expect(presets.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true');
   await presets.getByRole('button', { name: 'Smaller files' }).click();
   await ready(dlg, /^Q78 · 4:2:0/);
   await expect(presets.getByRole('button', { name: 'Smaller files' })).toHaveAttribute('aria-pressed', 'true');
   await presets.getByRole('button', { name: 'Higher quality' }).click();
-  await ready(dlg, /^Q92 · 4:4:4/);
+  await ready(dlg, /^Q95 · 4:4:4/);
   await dlg.getByRole('button', { name: 'Apply to batch' }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole('radio', { name: /^Higher quality/ })).toBeChecked();
@@ -210,7 +210,7 @@ test('opens the photo of a file row, switches photos, and closes without writing
   await expect(dlg).toBeHidden();
   expect(await listFolder(page, 'rows')).toEqual(before);
   // The batch settings are unchanged by merely comparing.
-  await expect(page.locator('.settings-line')).toContainText('Balanced · Q86');
+  await expect(page.locator('.settings-line')).toContainText('Balanced · Q87');
 });
 
 test('a wide-gamut source is shown color-managed, the same as its sRGB conversion', async ({ page }) => {

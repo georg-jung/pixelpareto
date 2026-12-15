@@ -210,6 +210,48 @@ before the encoder's final pass); jpegli holds a float image. For the SIMD
 fork's speed, use the quiet-machine measurements in "Trellis paths
 compared", not this table.
 
+## Presets: operating points on real 24 MP exports
+
+Measured 2026-12-15 to choose the web app's presets (docs/ux.md,
+decisions.md #16). Twelve of the maintainer's own Lightroom Classic exports
+(24 MP, 16-bit sRGB TIFF; private, aggregates only) and the 65-image public
+corpus. Progressive "standard", AQ on; SSIMULACRA2 against the 16-bit
+source. The machine was loaded (load average 7–50): read times as ratios.
+At 24 MP, balanced 4:4:4 runs zenjpeg's single-pass trellis and balanced
+4:2:0 its rate-distortion trellis; fast has no trellis.
+
+| settings | SSIMULACRA2 median (P10) | bpp | MB per 24 MP | encode, native s |
+|---|---:|---:|---:|---:|
+| Q78 4:2:0 fast / balanced | 74.9 (72.4) / **76.6 (75.4)** | 0.755 / 0.790 | 2.26 / **2.37** | 0.41 / 1.00 |
+| Q84 4:2:0 balanced | 78.8 (77.4) | 0.942 | 2.83 | 1.36 |
+| Q85 4:4:4 fast / balanced | 80.4 (79.1) / 81.6 (79.9) | 1.097 / 1.165 | 3.29 / 3.50 | 0.64 / 2.08 |
+| Q87 4:4:4 fast / balanced | 81.4 (80.1) / **82.3 (80.5)** | 1.200 / 1.271 | 3.60 / **3.81** | 0.56 / 2.37 |
+| Q90 4:4:4 fast / balanced | 83.6 (82.0) / 84.1 (83.0) | 1.414 / 1.493 | 4.24 / 4.48 | 0.55 / 2.74 |
+| Q92 4:4:4 balanced | 85.6 (84.6) | 1.728 | 5.19 | 2.77 |
+| Q95 4:4:4 fast / balanced | 87.0 (86.0) / **87.4 (86.2)** | 2.151 / 2.262 | 6.45 / **6.79** | 0.68 / 4.28 |
+| Q95 4:4:4 balanced + scan search | 87.4 (86.2) | 2.247 | 6.74 | 10.22 |
+
+Bold: the chosen presets (Smaller files, Balanced, Higher quality).
+
+- **Fast vs balanced at equal score** (per image, log size interpolated
+  against the score): at 24 MP 4:4:4 fast needs only +1–3 % more bytes
+  (median; balanced runs the single-pass trellis there), on the small corpus
+  images +4–6 %; at 4:2:0 about +6 % on both. Fast Q87 matches balanced Q85
+  in score at +2.6 % bytes and is about 2.5× faster in the browser.
+- **Chroma**: 4:2:0 is more efficient below SSIMULACRA2 ≈ 81.5 (4:4:4
+  needs +5–16 % around Q78), they break even at ≈ 81.5–82.5, 4:4:4 wins
+  above. Q84 4:2:0 → Q85 4:4:4 (the auto switch) is +2.7 points for +24 %
+  bytes.
+- **Progressive scan search** saves 0.4–0.6 % at the same score for about
+  2.5× the encode time.
+- **Browser time per photo** (WASM, Node 26, fresh instance, loaded
+  machine): Q78 4:2:0 balanced ≈ 2 s, Q87 4:4:4 fast ≈ 1.3 s, Q85–87 4:4:4
+  balanced ≈ 3–4 s, Q95 4:4:4 balanced ≈ 4–5 s. **Quality measurement adds
+  about 45 s per 24 MP photo** in WASM (≈ 95 % of a measured batch; natively
+  ≈ 1.7 s on a quiet machine). Most of it is in fast-ssim2's blur and XYB
+  conversion; why WASM is ~25× slower than native there is not yet
+  investigated.
+
 ## Real Lightroom exports (earlier method)
 
 These numbers predate the per-image suite: scores and sizes were averaged
@@ -276,7 +318,7 @@ Native, single thread, 24 MP 16-bit synthetic image, encode only:
 
 | configuration | time |
 |---|---:|
-| q90 4:4:4, balanced (default) | 0.5–0.7 s |
+| q90 4:4:4, balanced (earlier default) | 0.5–0.7 s |
 | q90 4:4:4, fast | 0.21 s |
 | q90 4:4:4, progressive search | 1.9–2.4 s |
 | q90 4:4:4, sequential | 0.5–0.7 s |

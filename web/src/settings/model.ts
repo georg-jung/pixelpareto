@@ -100,8 +100,8 @@ export function defaultMetadata(): MetadataSettings {
 }
 
 /**
- * The Balanced preset with default metadata. (The CLI's defaults in
- * settings.rs are older; see docs/decisions.md #16.)
+ * The Balanced preset with default metadata; the same values as
+ * `Settings::default()` in settings.rs (docs/decisions.md #16).
  */
 export function defaultSettings(): Settings {
   return {

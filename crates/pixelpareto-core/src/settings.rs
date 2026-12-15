@@ -30,11 +30,13 @@ pub struct Settings {
     pub target_ssimulacra2: Option<f32>,
 }
 
+/// The defaults are the web app's Balanced preset (web/src/settings/presets.ts;
+/// docs/decisions.md #16): quality 87 with full-resolution chroma.
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            quality: 90.0,
-            chroma: Chroma::Auto,
+            quality: 87.0,
+            chroma: Chroma::S444,
             progressive: Progressive::Standard,
             effort: Effort::Balanced,
             adaptive_quantization: true,

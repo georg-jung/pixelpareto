@@ -20,11 +20,13 @@ import {
   detectPreset,
   detectSpeed,
   detectStop,
+  isLegacyDefault,
   METADATA_PRESETS,
   metadataPreset,
   nearestStop,
   PRESETS,
   presetById,
+  SPEEDS,
 } from '../../src/settings/presets';
 import {
   load,
@@ -51,9 +53,9 @@ class MemStorage implements StorageLike {
 }
 
 describe('settings model', () => {
-  it('defaults are the Balanced preset with default metadata', () => {
+  it('defaults are the Balanced preset and match settings.rs Settings::default()', () => {
     expect(defaultSettings()).toEqual({
-      quality: 86,
+      quality: 87,
       chroma: '444',
       progressive: 'standard',
       effort: 'balanced',
@@ -104,7 +106,7 @@ describe('settings model', () => {
       unknown: true,
       targetSsimulacra2: 120,
     });
-    expect(s.quality).toBe(86);
+    expect(s.quality).toBe(87);
     expect(s.chroma).toBe('444');
     expect(s.progressive).toBe('search');
     expect(s.effort).toBe('balanced');
@@ -221,17 +223,27 @@ describe('migration from version 1', () => {
   });
 
   it('settings equal to a new preset (effective chroma) with default metadata: Simple', () => {
-    // 'auto' at Q86 resolves to 4:4:4 = Balanced.
-    for (const settings of [{ quality: 86, chroma: 'auto' as const }, applyPreset(defaultSettings(), 'smaller')]) {
+    // 'auto' at Q87 resolves to 4:4:4 = Balanced.
+    for (const settings of [{ quality: 87, chroma: 'auto' as const }, applyPreset(defaultSettings(), 'smaller')]) {
       const m = migrate(v1(settings));
       expect(m.prefs.level).toBe('simple');
       expect(m.settings).toEqual(v1(settings).settings);
     }
   });
 
+  it('the old defaults (Q90 auto) open in Simple, kept exactly (shown as Custom)', () => {
+    const m = migrate(v1(oldDefaults));
+    expect(m.prefs.level).toBe('simple');
+    expect(m.settings).toMatchObject({ ...oldDefaults, adaptiveQuantization: true });
+    expect(detectPreset(m.settings)).toBe('custom');
+    expect(isLegacyDefault(m.settings)).toBe(true);
+    // Old defaults with anything else non-default are Expert.
+    expect(migrate(v1({ ...oldDefaults, measure: 'full' })).prefs.level).toBe('expert');
+    expect(migrate(v1({ ...oldDefaults, effort: 'fast' })).prefs.level).toBe('expert');
+  });
+
   it('anything else opens in Expert with the settings kept exactly', () => {
     const cases: Partial<Settings>[] = [
-      oldDefaults, // the old default (Q90 auto) is no new preset
       { quality: 81, chroma: '422', progressive: 'search', effort: 'fast' },
       { metadata: { ...defaultSettings().metadata, location: true } },
       { measure: 'full' },
@@ -277,7 +289,7 @@ describe('presets', () => {
   });
 
   it('detection compares effective chroma', () => {
-    expect(detectPreset({ ...defaultSettings(), chroma: 'auto' })).toBe('balanced'); // Q86 auto → 4:4:4
+    expect(detectPreset({ ...defaultSettings(), chroma: 'auto' })).toBe('balanced'); // Q87 auto → 4:4:4
     expect(detectPreset({ ...applyPreset(defaultSettings(), 'smaller'), chroma: 'auto' })).toBe('smaller'); // Q78 → 4:2:0
     expect(detectPreset({ ...applyPreset(defaultSettings(), 'smaller'), chroma: '444' })).toBe('custom');
   });
@@ -292,12 +304,12 @@ describe('presets', () => {
     expect(detectPreset({ ...b, targetSsimulacra2: 85 })).toBe('custom');
   });
 
-  it('preset values (provisional) are as documented', () => {
+  it('preset values are as documented', () => {
     const v = Object.fromEntries(PRESETS.map((p) => [p.id, p.values]));
     expect(v.smaller).toEqual({ quality: 78, chroma: '420', progressive: 'standard', effort: 'balanced' });
-    expect(v.balanced).toEqual({ quality: 86, chroma: '444', progressive: 'standard', effort: 'balanced' });
-    expect(v.higher).toEqual({ quality: 92, chroma: '444', progressive: 'standard', effort: 'balanced' });
-    for (const p of PRESETS) expect(p.typicalSize).toMatch(/^≈[\d.]+ MB$/);
+    expect(v.balanced).toEqual({ quality: 87, chroma: '444', progressive: 'standard', effort: 'balanced' });
+    expect(v.higher).toEqual({ quality: 95, chroma: '444', progressive: 'standard', effort: 'balanced' });
+    expect(PRESETS.map((p) => p.typicalSize)).toEqual(['≈2.4 MB', '≈3.8 MB', '≈6.8 MB']);
   });
 
   it('describes custom encoder settings briefly', () => {
@@ -309,13 +321,13 @@ describe('presets', () => {
 });
 
 describe('Photographer choices', () => {
-  it('detail stops: Compact and Balanced are the presets; 4:4:4 from Balanced up', () => {
+  it('detail stops: Compact, Balanced and Very high are the presets; 4:4:4 from Balanced up', () => {
     expect(DETAIL_STOPS.map((d) => [d.label, d.quality, d.chroma])).toEqual([
       ['Smallest', 70, '420'],
       ['Compact', presetById('smaller').values.quality, '420'],
       ['Balanced', presetById('balanced').values.quality, '444'],
       ['High', 90, '444'],
-      ['Very high', 95, '444'],
+      ['Very high', presetById('higher').values.quality, '444'],
       ['Maximum', 98, '444'],
     ]);
   });
@@ -337,17 +349,19 @@ describe('Photographer choices', () => {
     expect(detectStop({ ...defaultSettings(), targetSsimulacra2: 85 })).toBe(-1);
     // Off the scale: the slider rests on the nearest stop, the settings stay.
     expect(nearestStop({ ...defaultSettings(), quality: 88 })).toBe(2);
+    expect(nearestStop({ ...defaultSettings(), quality: 89 })).toBe(3);
     expect(nearestStop({ ...defaultSettings(), quality: 40 })).toBe(0);
   });
 
-  it('speed maps to effort and progressive mode', () => {
+  it('speed is Fast or Optimized; scan search or baseline (Expert) are Custom', () => {
+    expect(SPEEDS.map((x) => x.id)).toEqual(['fast', 'optimized']);
     expect(detectSpeed(defaultSettings())).toBe('optimized');
     expect(applySpeed(defaultSettings(), 'fast')).toMatchObject({ effort: 'fast', progressive: 'standard' });
-    expect(applySpeed(defaultSettings(), 'maximum')).toMatchObject({ effort: 'balanced', progressive: 'search' });
-    expect(detectSpeed(applySpeed(defaultSettings(), 'maximum'))).toBe('maximum');
-    expect(detectSpeed({ ...defaultSettings(), progressive: 'sequential' })).toBe('custom');
+    expect(detectSpeed(applySpeed(defaultSettings(), 'fast'))).toBe('fast');
+    expect(detectSpeed({ ...defaultSettings(), progressive: 'search' })).toBe('custom');
+    expect(detectSpeed({ ...defaultSettings(), effort: 'fast', progressive: 'sequential' })).toBe('custom');
     const q = applySpeed(defaultSettings(), 'fast');
-    expect([q.quality, q.chroma]).toEqual([86, '444']);
+    expect([q.quality, q.chroma]).toEqual([87, '444']);
   });
 
   it('photo information presets map onto the metadata switches', () => {
