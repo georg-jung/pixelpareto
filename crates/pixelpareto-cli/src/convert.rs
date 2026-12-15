@@ -83,6 +83,26 @@ pub fn parse_settings(a: &mut Args) -> Result<Settings, String> {
     Ok(s)
 }
 
+/// File names and subdirectory names of a directory.
+fn list_dir_split(dir: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    for e in fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))? {
+        let e = e.map_err(|e| e.to_string())?;
+        let Some(n) = e.file_name().to_str().map(str::to_string) else {
+            eprintln!("warning: skipping non-UTF-8 file name in {}", dir.display());
+            continue;
+        };
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            dirs.push(n);
+        } else {
+            files.push(n);
+        }
+    }
+    Ok((files, dirs))
+}
+
+#[cfg(test)]
 fn list_dir(dir: &Path) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for e in fs::read_dir(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))? {
@@ -230,12 +250,12 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
             return Err(format!("{t}: no such file or directory"));
         };
         for dir in dirs {
-            let names = list_dir(&dir)?;
+            let (names, subdirs) = list_dir_split(&dir)?;
             if !dry_run && only.is_none() {
                 remove_stale_partials(&dir, &names);
             }
             let mut matched = false;
-            for mut p in naming::plan(&names, policy) {
+            for mut p in naming::plan_with_dirs(&names, &subdirs, policy) {
                 // A 0-byte JPEG is an interrupted write (e.g. a reservation on
                 // a file system without hard links), not a converted photo.
                 if let Planned::Skip { input, output } = &p

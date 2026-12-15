@@ -108,6 +108,14 @@ fn numbered(base_stem: &str, n: u32) -> String {
 /// `names` are *all* entry names in the directory (inputs, existing JPEGs,
 /// anything else). Returns one entry per input, sorted by input name.
 pub fn plan(names: &[String], policy: ExistingPolicy) -> Vec<Planned> {
+    plan_with_dirs(names, &[], policy)
+}
+
+/// [`plan`] where `dirs` are subdirectory names: they occupy an output name
+/// but can never be skipped or replaced, so a clash always takes the next
+/// free number.
+pub fn plan_with_dirs(names: &[String], dirs: &[String], policy: ExistingPolicy) -> Vec<Planned> {
+    let dir_keys: HashSet<String> = dirs.iter().map(|d| key(d)).collect();
     let mut inputs: Vec<&String> = names.iter().filter(|n| is_input(n)).collect();
     inputs.sort();
     inputs.dedup();
@@ -140,7 +148,7 @@ pub fn plan(names: &[String], policy: ExistingPolicy) -> Vec<Planned> {
         // Rule 4: deterministic numbering among this batch's own outputs.
         let mut candidate = format!("{desired_stem}.jpg");
         let mut n = 2;
-        while claimed.contains(&key(&candidate)) {
+        while claimed.contains(&key(&candidate)) || dir_keys.contains(&key(&candidate)) {
             candidate = numbered(&desired_stem, n);
             n += 1;
         }
@@ -164,6 +172,7 @@ pub fn plan(names: &[String], policy: ExistingPolicy) -> Vec<Planned> {
                 ExistingPolicy::KeepBoth => {
                     while existing.contains_key(&key(&candidate))
                         || claimed.contains(&key(&candidate))
+                        || dir_keys.contains(&key(&candidate))
                     {
                         candidate = numbered(&desired_stem, n);
                         n += 1;
@@ -190,6 +199,8 @@ mod tests {
     struct Case {
         name: String,
         files: Vec<String>,
+        #[serde(default)]
+        dirs: Vec<String>,
         policy: ExistingPolicy,
         expected: Vec<Planned>,
     }
@@ -200,7 +211,12 @@ mod tests {
         let cases: Vec<Case> = serde_json::from_str(json).unwrap();
         assert!(cases.len() >= 10);
         for c in cases {
-            assert_eq!(plan(&c.files, c.policy), c.expected, "case: {}", c.name);
+            assert_eq!(
+                plan_with_dirs(&c.files, &c.dirs, c.policy),
+                c.expected,
+                "case: {}",
+                c.name
+            );
         }
     }
 

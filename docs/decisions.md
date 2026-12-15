@@ -195,6 +195,17 @@ via `FileSystemHandle.move()`. Partials are cleaned up only by the writer
 that created them, or at the next run when older than 15 minutes. The CLI's
 `--report` file is published the same way and refuses existing paths (a
 review found it could truncate a hard-linked source).
+
+In the browser, only one batch runs per browser profile (Web Locks), a 0-byte
+JPEG left by an interrupted direct write is replanned as "empty leftover,
+will be replaced" (the CLI applies the same rule), and directory names
+occupy output names. **Residual race:** the File System Access API has no
+exclusive create or "rename only if absent", so between the final absence
+check and `move()` (or the direct write) there is a window of a few
+milliseconds in which a file of the same name created by *another program*
+(the CLI, a sync client) could be replaced. Tabs of this app cannot cause it.
+The native CLI has no such window (hard-link publish). Details:
+web/README.md, "File safety".
 Names are planned deterministically from the directory listing
 (docs/pipeline.md, "Naming"), so an interrupted batch re-plans to the same
 names and, with the default "skip existing" policy, resumes.

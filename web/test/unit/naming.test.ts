@@ -26,7 +26,7 @@ describe('naming: shared vectors with naming.rs', () => {
   });
   for (const c of all) {
     it(c.name, () => {
-      expect(plan(c.files, c.policy)).toEqual(c.expected);
+      expect(plan(c.files, c.policy, (c as { dirs?: string[] }).dirs ?? [])).toEqual(c.expected);
     });
   }
 });
