@@ -83,6 +83,8 @@ pub struct OutputFacts {
     /// True when the output was converted to sRGB (then a wide-gamut
     /// `InteroperabilityIndex` "R03" / ColorSpace tag must not claim otherwise).
     pub converted_to_srgb: bool,
+    /// Single-component (grayscale) JPEG.
+    pub grayscale: bool,
 }
 
 /// Metadata ready to be placed into the JPEG.
@@ -325,6 +327,7 @@ mod tests {
         width: 640,
         height: 427,
         converted_to_srgb: false,
+        grayscale: false,
     };
 
     const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">

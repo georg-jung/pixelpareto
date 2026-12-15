@@ -58,11 +58,18 @@ fn value_noise(x: f64, y: f64, seed: u64) -> f64 {
 
 /// Fractal noise in roughly [0, 1].
 fn fbm(x: f64, y: f64, octaves: u32, seed: u64) -> f64 {
+    fbm_with(x, y, octaves, seed, 0.5)
+}
+
+/// Fractal noise with a given amplitude ratio per octave. Natural images
+/// have roughly a 1/f amplitude spectrum, i.e. much more fine detail than
+/// the classic 0.5 persistence produces; ~0.7 is closer for textured scenes.
+fn fbm_with(x: f64, y: f64, octaves: u32, seed: u64, persistence: f64) -> f64 {
     let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
     for o in 0..octaves {
         sum += amp * value_noise(x * freq, y * freq, seed.wrapping_add(u64::from(o)));
         norm += amp;
-        amp *= 0.5;
+        amp *= persistence;
         freq *= 2.0;
     }
     sum / norm
@@ -95,11 +102,18 @@ pub fn photo_like(width: u32, height: u32, seed: u64) -> SynthImage {
                     0.82 + 0.08 * t + cloud,
                 ]
             } else {
-                // Terrain: foliage texture with fine detail.
-                let n = fbm(px / 300.0, py / 300.0, 7, seed ^ 13);
-                let fine = fbm(px / 6.0, py / 6.0, 2, seed ^ 17);
-                let g = 0.18 + 0.35 * n + 0.10 * (fine - 0.5);
-                [g * 0.75, g * 1.05, g * 0.45]
+                // Terrain: 1/f-like detail from large forms down to single
+                // pixels (as in natural images), with slowly varying hue.
+                let n = fbm_with(px / 400.0, py / 400.0, 9, seed ^ 13, 0.72);
+                let leaf = fbm(px / 40.0, py / 40.0, 5, seed ^ 17);
+                let hue = fbm(px / 150.0, py / 150.0, 3, seed ^ 19);
+                // Busy regions (foliage, gravel) next to calm ones, with
+                // strong pixel-scale contrast like real textures.
+                let busy =
+                    ((fbm(px / 700.0, py / 700.0, 3, seed ^ 29) - 0.35) * 4.0).clamp(0.0, 1.0);
+                let fine = fbm_with(px / 3.0, py / 3.0, 3, seed ^ 23, 0.8);
+                let g = 0.12 + 0.30 * n + 0.22 * (leaf - 0.5) + 0.30 * busy * (fine - 0.5);
+                [g * (0.65 + 0.35 * hue), g, g * (0.35 + 0.25 * (1.0 - hue))]
             };
             // Saturated patches with hard edges (lower right).
             if fx > 0.70 && fx < 0.95 && fy > 0.62 && fy < 0.90 {
@@ -130,8 +144,10 @@ pub fn photo_like(width: u32, height: u32, seed: u64) -> SynthImage {
             let dx = fx - 0.5;
             let dy = fy - 0.5;
             let vignette = 1.0 - 0.35 * (dx * dx + dy * dy);
+            // Low-ISO sensor noise: mostly luminance, a little chroma.
+            let luma_noise = (rng.unit() - 0.5) * 0.008;
             for c in rgb.iter_mut() {
-                let noise = (rng.unit() - 0.5) * 0.012;
+                let noise = luma_noise + (rng.unit() - 0.5) * 0.003;
                 let v = (*c * vignette + noise).clamp(0.0, 1.0);
                 out.push((v * 65535.0).round() as u16);
             }

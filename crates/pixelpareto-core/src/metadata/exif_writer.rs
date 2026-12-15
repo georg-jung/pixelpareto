@@ -43,6 +43,8 @@ pub const TAG_SUB_SEC_TIME: u16 = 0x9290;
 pub const TAG_SUB_SEC_TIME_ORIGINAL: u16 = 0x9291;
 pub const TAG_SUB_SEC_TIME_DIGITIZED: u16 = 0x9292;
 pub const TAG_COLOR_SPACE: u16 = 0xA001;
+pub const TAG_COMPONENTS_CONFIGURATION: u16 = 0x9101;
+pub const TAG_FLASHPIX_VERSION: u16 = 0xA000;
 pub const TAG_PIXEL_X_DIMENSION: u16 = 0xA002;
 pub const TAG_PIXEL_Y_DIMENSION: u16 = 0xA003;
 pub const TAG_BODY_SERIAL_NUMBER: u16 = 0xA431;
@@ -350,6 +352,29 @@ pub fn build(
                 value: b"0232".to_vec(),
             });
         }
+        // Required for JPEG by Exif 2.3x but absent from TIFF exports; always
+        // rewritten because it describes the *output* sample layout (YCbCr).
+        entries.retain(|e| e.tag != TAG_COMPONENTS_CONFIGURATION);
+        {
+            entries.push(OutEntry {
+                tag: TAG_COMPONENTS_CONFIGURATION,
+                field_type: TYPE_UNDEFINED,
+                count: 4,
+                value: if facts.grayscale {
+                    vec![1, 0, 0, 0]
+                } else {
+                    vec![1, 2, 3, 0]
+                },
+            });
+        }
+        if !entries.iter().any(|e| e.tag == TAG_FLASHPIX_VERSION) {
+            entries.push(OutEntry {
+                tag: TAG_FLASHPIX_VERSION,
+                field_type: TYPE_UNDEFINED,
+                count: 4,
+                value: b"0100".to_vec(),
+            });
+        }
         if facts.converted_to_srgb && !entries.iter().any(|e| e.tag == TAG_COLOR_SPACE) {
             entries.push(OutEntry::short(TAG_COLOR_SPACE, 1));
         }
@@ -614,6 +639,7 @@ mod tests {
         width: 1600,
         height: 1067,
         converted_to_srgb: false,
+        grayscale: false,
     };
 
     fn source(order: ByteOrder) -> SourceMetadata {
@@ -804,6 +830,7 @@ mod tests {
         };
         let facts = OutputFacts {
             converted_to_srgb: true,
+            grayscale: false,
             ..FACTS
         };
         let out = build(&source(ByteOrder::BigEndian), &settings, &facts);

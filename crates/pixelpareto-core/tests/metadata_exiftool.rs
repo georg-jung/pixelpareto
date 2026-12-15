@@ -77,6 +77,7 @@ fn convert(
         width: w,
         height: h,
         converted_to_srgb,
+        grayscale: false,
     };
     let prepared = metadata::prepare(&source, settings, &facts);
     let icc = if settings.icc {
@@ -550,4 +551,48 @@ fn all_off_writes_only_jfif() {
         "any metadata",
     );
     assert_no_exiftool_problems(&et, &c, &m);
+}
+
+/// Real Lightroom TIFF exports lack the Exif tags that are mandatory only for
+/// compressed (JPEG) data (ComponentsConfiguration, FlashpixVersion);
+/// ExifTool-written fixtures have them. Strip them to mimic Lightroom and
+/// check the JPEG still validates cleanly.
+#[test]
+fn lightroom_style_source_without_jpeg_only_tags_validates() {
+    let Some(et) = exiftool() else { return };
+    let dir = scratch_dir();
+    let src = dir.join("lr-like-stripped.tif");
+    std::fs::copy(Path::new(FIXTURES).join("lr-le.tif"), &src).unwrap();
+    let st = std::process::Command::new(&et)
+        .args([
+            "-q",
+            "-overwrite_original",
+            "-ComponentsConfiguration=",
+            "-FlashpixVersion=",
+        ])
+        .arg(&src)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let tiff = std::fs::read(&src).unwrap();
+    let source = SourceMetadata::from_tiff(&tiff).unwrap();
+    let exif = source.exif.as_ref().expect("Exif IFD");
+    assert!(
+        exif.get(0x9101).is_none() && exif.get(0xA000).is_none(),
+        "tags not stripped"
+    );
+    let facts = OutputFacts {
+        width: 24,
+        height: 16,
+        converted_to_srgb: false,
+        grayscale: false,
+    };
+    let prepared = metadata::prepare(&source, &MetadataSettings::default(), &facts);
+    let jpeg = metadata::inject(&tiny_jpeg(24, 16), &prepared, None).unwrap();
+    let path = dir.join("lr-like-stripped.jpg");
+    std::fs::write(&path, &jpeg).unwrap();
+    let v = read_json(&et, &path, &["-validate", "-warning"]);
+    assert_eq!(s(&v, "ExifTool:Validate"), "0 0 0", "{v:?}");
+    let m = read_json(&et, &path, &[]);
+    assert_eq!(s(&m, "ExifIFD:ComponentsConfiguration"), "1 2 3 0");
 }

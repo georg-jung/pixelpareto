@@ -42,6 +42,7 @@ fn exif_blocks_are_valid_for_an_independent_parser() {
             width: 1200,
             height: 800,
             converted_to_srgb: false,
+            grayscale: false,
         };
         let p = metadata::prepare(&m, &settings, &facts);
         let tiff = p.exif.clone().unwrap();
@@ -90,6 +91,7 @@ fn xmp_and_iptc_follow_the_switches() {
         width: 800,
         height: 1200,
         converted_to_srgb: false,
+        grayscale: false,
     };
     let p = metadata::prepare(&m, &MetadataSettings::default(), &facts);
     let xmp = String::from_utf8(p.xmp.unwrap()).unwrap();

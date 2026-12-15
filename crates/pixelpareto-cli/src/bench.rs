@@ -66,6 +66,7 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
         a.value(&["--out"])?
             .unwrap_or_else(|| "bench-results".into()),
     );
+    let images_dir = a.value(&["--images"])?.map(PathBuf::from);
     a.positionals()?;
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let all = suite == "all";
@@ -75,9 +76,20 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
         report.push_str(&speed(width, height, runs)?);
     }
     if all || suite == "pareto" || suite == "chroma" {
-        // Quality sweeps are many encodes; use a 6 MP image per seed.
+        // Quality sweeps are many encodes; use ~4–6 MP images.
         let (pw, ph) = (width.min(3000), height.min(2000));
-        let points = pareto(pw, ph, suite == "chroma")?;
+        let images = match &images_dir {
+            Some(dir) => load_images(dir)?,
+            None => [1u64, 2, 3]
+                .iter()
+                .map(|&s| photo_like(pw, ph, s))
+                .collect(),
+        };
+        let corpus_label = match &images_dir {
+            Some(dir) => format!("{} image(s) from {}", images.len(), dir.display()),
+            None => format!("3 synthetic photo-like images, {pw}×{ph}"),
+        };
+        let points = pareto(&images, suite == "chroma")?;
         let csv: String = std::iter::once("encoder,quality,bpp,ssimulacra2,psnr\n".to_string())
             .chain(points.iter().map(|p| {
                 format!(
@@ -87,7 +99,7 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
             }))
             .collect();
         std::fs::write(out_dir.join("pareto.csv"), csv).map_err(|e| e.to_string())?;
-        report.push_str(&summarize(&points));
+        report.push_str(&summarize(&points, &corpus_label));
     }
     println!("{report}");
     std::fs::write(out_dir.join("summary.md"), &report).map_err(|e| e.to_string())?;
@@ -166,12 +178,48 @@ fn speed(width: u32, height: u32, runs: usize) -> Result<String, String> {
     Ok(out)
 }
 
-fn pareto(width: u32, height: u32, chroma_only: bool) -> Result<Vec<Point>, String> {
-    let seeds = [1u64, 2, 3];
-    let images: Vec<SynthImage> = seeds
-        .iter()
-        .map(|&s| photo_like(width, height, s))
+/// Load TIFF/PNG files as encoder input (upright, after the color stage),
+/// so benchmarks can run on real photographs locally.
+fn load_images(dir: &std::path::Path) -> Result<Vec<SynthImage>, String> {
+    let mut names: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(pixelpareto_core::naming::is_input)
+        })
         .collect();
+    names.sort();
+    let mut out = Vec::new();
+    for p in names {
+        let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+        let mut img = pixelpareto_core::decode::decode(&bytes)
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+        let o = img.metadata.orientation();
+        pixelpareto_core::orientation::make_upright(&mut img, o);
+        if img.channels != 3 {
+            continue;
+        }
+        let samples = match img.samples {
+            Samples::U16(v) => Samples::U16(v),
+            Samples::U8(v) => Samples::U16(v.iter().map(|&s| u16::from(s) * 257).collect()),
+        };
+        out.push(SynthImage {
+            width: img.width,
+            height: img.height,
+            channels: 3,
+            samples,
+        });
+    }
+    if out.is_empty() {
+        return Err(format!("no RGB TIFF/PNG images in {}", dir.display()));
+    }
+    Ok(out)
+}
+
+fn pareto(images: &[SynthImage], chroma_only: bool) -> Result<Vec<Point>, String> {
     let qualities = [
         70.0f32, 75.0, 80.0, 85.0, 88.0, 90.0, 92.0, 94.0, 96.0, 98.0,
     ];
@@ -192,12 +240,15 @@ fn pareto(width: u32, height: u32, chroma_only: bool) -> Result<Vec<Point>, Stri
         variants.push(("zenjpeg max 4:4:4".into(), Chroma::S444, Effort::Max));
         variants.push(("zenjpeg max 4:2:0".into(), Chroma::S420, Effort::Max));
     }
-    let pixels = f64::from(width) * f64::from(height) * images.len() as f64;
+    let pixels: f64 = images
+        .iter()
+        .map(|i| f64::from(i.width) * f64::from(i.height))
+        .sum();
     let mut points = Vec::new();
     for (name, chroma, effort) in &variants {
         for &q in &qualities {
             let (mut bytes, mut ss, mut ps) = (0usize, 0.0, 0.0);
-            for img in &images {
+            for img in images {
                 let j = encode(
                     &input(img),
                     &params(q, *chroma, Progressive::Standard, *effort),
@@ -227,7 +278,7 @@ fn pareto(width: u32, height: u32, chroma_only: bool) -> Result<Vec<Point>, Stri
         ] {
             for q in [70u8, 75, 80, 85, 88, 90, 92, 94, 96, 98] {
                 let (mut bytes, mut ss, mut ps) = (0usize, 0.0, 0.0);
-                for img in &images {
+                for img in images {
                     let j = cjpeg(img, q, sample)?;
                     let m = measure(&input(img), &j).map_err(|e| e.to_string())?;
                     bytes += j.len();
@@ -302,48 +353,54 @@ fn bpp_at(points: &[&Point], target: f64) -> Option<f64> {
     })
 }
 
-fn summarize(points: &[Point]) -> String {
+fn summarize(points: &[Point], corpus: &str) -> String {
     let mut encoders: Vec<&str> = points.iter().map(|p| p.encoder.as_str()).collect();
     encoders.dedup();
-    let targets = [70.0, 80.0, 85.0, 90.0];
-    let mut out = String::from(
-        "## Bits per pixel needed for a given SSIMULACRA2 (lower is better)\n\n\
-         Synthetic photo-like images (3 seeds), 16-bit sRGB source, metric against the 16-bit source.\n\n| encoder |",
+    let mut out = format!(
+        "## Size at equal SSIMULACRA2 vs libjpeg-turbo with the same chroma subsampling\n\n\
+         Corpus: {corpus}. Metric against the 16-bit source; libjpeg-turbo gets the 8-bit rounding \
+         (`cjpeg -optimize -progressive`). Negative = smaller files than libjpeg-turbo at the same score.\n\n\
+         | encoder | SSIMULACRA2 | bpp | libjpeg-turbo bpp | difference |\n|---|---:|---:|---:|---:|\n"
     );
-    for t in targets {
-        let _ = write!(out, " SSIMULACRA2 {t} |");
-    }
-    out.push_str("\n|---|");
-    out.push_str(&"---:|".repeat(targets.len()));
-    out.push('\n');
-    let base: Vec<Option<f64>> = targets
-        .iter()
-        .map(|&t| {
-            bpp_at(
-                &points
-                    .iter()
-                    .filter(|p| p.encoder == "libjpeg-turbo 4:2:0")
-                    .collect::<Vec<_>>(),
-                t,
-            )
-        })
-        .collect();
-    for e in &encoders {
+    for e in encoders.iter().filter(|e| e.starts_with("zenjpeg")) {
+        let chroma = if e.ends_with("4:2:0") {
+            "4:2:0"
+        } else {
+            "4:4:4"
+        };
+        let base_name = format!("libjpeg-turbo {chroma}");
         let mine: Vec<&Point> = points.iter().filter(|p| p.encoder == *e).collect();
-        let _ = write!(out, "| {e} |");
-        for (i, &t) in targets.iter().enumerate() {
-            match (bpp_at(&mine, t), base[i]) {
-                (Some(b), Some(r)) if *e != "libjpeg-turbo 4:2:0" => {
-                    let _ = write!(out, " {b:.3} ({:+.1}%) |", (b / r - 1.0) * 100.0);
-                }
-                (Some(b), _) => {
-                    let _ = write!(out, " {b:.3} |");
-                }
-                (None, _) => out.push_str(" – |"),
+        let base: Vec<&Point> = points.iter().filter(|p| p.encoder == base_name).collect();
+        if base.is_empty() {
+            continue;
+        }
+        let range = |v: &[&Point]| {
+            let lo = v
+                .iter()
+                .map(|p| p.ssimulacra2)
+                .fold(f64::INFINITY, f64::min);
+            let hi = v
+                .iter()
+                .map(|p| p.ssimulacra2)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (lo, hi)
+        };
+        let ((a0, a1), (b0, b1)) = (range(&mine), range(&base));
+        let (lo, hi) = (a0.max(b0), a1.min(b1));
+        if hi <= lo {
+            continue;
+        }
+        for k in 0..4 {
+            let t = lo + (hi - lo) * (0.1 + 0.8 * f64::from(k) / 3.0);
+            if let (Some(m), Some(b)) = (bpp_at(&mine, t), bpp_at(&base, t)) {
+                let _ = writeln!(
+                    out,
+                    "| {e} | {t:.1} | {m:.3} | {b:.3} | {:+.1}% |",
+                    (m / b - 1.0) * 100.0
+                );
             }
         }
-        out.push('\n');
     }
-    out.push_str("\nPercentages are relative to libjpeg-turbo 4:2:0 (`cjpeg -optimize -progressive`) at the same SSIMULACRA2.\n\n");
+    out.push('\n');
     out
 }

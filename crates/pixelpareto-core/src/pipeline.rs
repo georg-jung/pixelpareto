@@ -184,6 +184,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
         width: image.width,
         height: image.height,
         converted_to_srgb: color.converted_to_srgb,
+        grayscale: image.channels == 1,
     };
     let mut prepared = metadata::prepare(&image.metadata, &settings.metadata, &facts);
     if let Some(label) = &color.embedded_profile {

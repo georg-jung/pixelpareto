@@ -47,6 +47,7 @@ BENCH OPTIONS:
         --width <N> --height <N>    [default: 6000 × 4000]
         --runs <N>                  Timing runs per configuration [default: 3]
         --suite <speed|pareto|chroma|all> [default: all]
+        --images <DIR>              Use your own TIFF/PNG photos for pareto/chroma
         --out <DIR>                 Write CSV/JSON results [default: bench-results]
 ";
 
