@@ -145,7 +145,7 @@ default because compression efficiency outranks speed for this tool.
 **No "max" effort.** zenjpeg's `HybridMaxCompression` produced
 *byte-identical* output to `HybridProgressive` on 24 MP 4:4:4 photos: its
 rate-distortion stage keeps the raw DCT only below a fixed 128 MiB
-(`MAX_RDO_RAW_DCT_BYTES`), and 24 MP at 4:4:4 needs 144 MiB, so both fall
+(`MAX_RDO_RAW_DCT_BYTES`), and 24 MP at 4:4:4 needs 144 MB (≈137 MiB), so both fall
 back to the same single-pass trellis. A control without effect in the main
 use case was removed rather than shipped. Revisit if zenjpeg lifts or
 exposes the cap. zenjpeg's trellis module has no SIMD paths at all
