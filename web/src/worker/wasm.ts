@@ -230,7 +230,7 @@ export class Converter {
           return { ok: true, value: { doc: doc as T, bytes: out } } as const;
         }
         const err = doc as { code?: string; message?: string };
-        return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'The comparison failed.' } as const;
+        return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'Conversion failed.' } as const;
       } finally {
         this.x.pp_result_clear();
       }
@@ -293,32 +293,16 @@ export class Converter {
     if (!loaded.ok) return loaded;
     const { buf } = loaded;
     // From here until pp_convert takes ownership, this code owns `buf`.
-    const json = encoder.encode(JSON.stringify(toWireSettings(settings)));
     // If this traps, the instance is discarded, so its allocator is not touched again.
-    const sptr = this.guard(() => this.x.pp_alloc(json.byteLength) >>> 0);
-    if (sptr === 0) {
+    const s = this.settingsIn(settings);
+    if (!s) {
       this.x.pp_free(buf.ptr, buf.len);
       return { ok: false, code: 'out-of-memory', message: 'Not enough memory. Try fewer parallel workers.' };
     }
-    new Uint8Array(this.x.memory.buffer, sptr, json.byteLength).set(json);
-
-    const status = this.guard(() => this.x.pp_convert(buf.ptr, buf.len, sptr, json.byteLength));
-    return this.guard(() => {
-      this.x.pp_free(sptr, json.byteLength);
-      try {
-        const doc = this.readJson();
-        if (status === 0) {
-          const ptr = this.x.pp_result_jpeg_ptr() >>> 0;
-          const jlen = this.x.pp_result_jpeg_len() >>> 0;
-          const jpeg = this.x.memory.buffer.slice(ptr, ptr + jlen);
-          return { ok: true, jpeg, report: doc as ConversionReport } as const;
-        }
-        const err = doc as { code?: string; message?: string };
-        return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'Conversion failed.' } as const;
-      } finally {
-        this.x.pp_result_clear();
-      }
-    });
+    const status = this.guard(() => this.x.pp_convert(buf.ptr, buf.len, s.ptr, s.len));
+    this.guard(() => this.x.pp_free(s.ptr, s.len));
+    const r = this.takeResult<ConversionReport>(status, true);
+    return r.ok ? { ok: true, jpeg: r.value.bytes ?? new ArrayBuffer(0), report: r.value.doc } : r;
   }
 }
 

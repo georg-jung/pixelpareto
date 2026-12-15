@@ -4,12 +4,12 @@
  *
  * Protocol (see protocol.ts, ToCompareWorker / FromCompareWorker). Requests
  * run one at a time, first come first served, except that renders go before
- * encodes (not before an `open`: they belong to the new image). A WASM call cannot be interrupted, so cancellation
- * works on the queue:
+ * encodes (not before an `open`: they belong to the new image). A WASM call
+ * cannot be interrupted, so cancellation works on the queue:
+ * - a new `open` drops everything queued;
  * - a new `encode` drops every queued (not yet running) encode and
  *   measurement (they are for older settings);
- * - a new `render` drops queued renders with the same `slot`;
- * - `cancel` drops the named request if it is still queued.
+ * - a new `render` drops queued renders with the same `slot`.
  * Dropped requests are answered with `cancelled`. Between requests the
  * worker yields to its message queue, so a burst of messages is seen
  * before the next request starts.
@@ -31,7 +31,7 @@ const scope = self as unknown as WorkerScope;
 
 const PROGRESS_INTERVAL_MS = 100;
 
-type Job = Exclude<ToCompareWorker, { type: 'init' } | { type: 'cancel' }>;
+type Job = Exclude<ToCompareWorker, { type: 'init' }>;
 
 let resolveModule: (m: WebAssembly.Module) => void = () => undefined;
 const modulePromise = new Promise<WebAssembly.Module>((resolve) => {
@@ -108,6 +108,9 @@ async function run(job: Job): Promise<void> {
       const r = c.previewMeasure();
       if (r.ok) scope.postMessage({ type: 'measured', id, metrics: r.value });
       else failed(id, r.code, r.message);
+    } else if (prepared === null) {
+      // The image was lost (a crash): the view prepares it again.
+      failed(id, 'not-open', 'The photo is not open.');
     } else {
       const r = c.previewRender(job.request);
       if (r.ok) {
@@ -180,9 +183,6 @@ scope.addEventListener('message', (e) => {
         (c) => scope.postMessage({ type: 'ready', info: c.info() }),
         (err: unknown) => scope.postMessage({ type: 'init-failed', message: String((err as Error)?.message ?? err) }),
       );
-      return;
-    case 'cancel':
-      drop((j) => j.id === msg.id);
       return;
     case 'open':
       // A new image makes everything queued for the old one pointless.

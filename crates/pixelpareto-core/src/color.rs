@@ -529,8 +529,7 @@ pub fn decide(
     handling: ColorHandling,
     metadata: &MetadataSettings,
 ) -> ColorOutcome {
-    let source_icc = source_icc.map(<[u8]>::to_vec);
-    let profile = match &source_icc {
+    let profile = match source_icc {
         None => SourceProfile::Untagged,
         Some(icc) => identify(icc, channels),
     };
@@ -612,7 +611,7 @@ pub fn decide(
             }
             (
                 description.clone(),
-                source_icc.clone(),
+                source_icc.map(<[u8]>::to_vec),
                 Some("original profile".to_string()),
             )
         }

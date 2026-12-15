@@ -80,11 +80,6 @@ pub fn decode_8bit(reference: &EncodeInput<'_>, jpeg: &[u8]) -> Result<Vec<u8>> 
 
 /// Measure an 8-bit decode (from [`decode_8bit`]) against the reference.
 pub fn measure_decoded(reference: &EncodeInput<'_>, pixels: &[u8]) -> Result<Metrics> {
-    if pixels.len() != reference.samples.len() {
-        return Err(Error::Encoder(
-            "decoded sample count differs from the source".into(),
-        ));
-    }
     Ok(Metrics {
         psnr: psnr(reference.samples, pixels),
         ssimulacra2: ssimulacra2(reference, pixels)?,

@@ -98,37 +98,16 @@ describe.skipIf(!have)('wasm comparison (preview) calls', () => {
     expect(m.value).toEqual(batch.report.metrics);
   });
 
-  it('renders RGBA of any region at any size, and refuses bad requests', async () => {
+  it('returns RGBA of the requested size, and refuses requests the ABI cannot carry', async () => {
+    // Render behaviour itself is tested in preview.rs; this covers the wrapper.
     const c = await load();
-    expect(c.previewRender({ layer: 'source', x: 0, y: 0, w: 8, h: 8, outW: 8, outH: 8, gain: 1 })).toMatchObject({
-      ok: false,
-    });
     await c.previewOpen(makeTiff({ width: 40, height: 30 }), 'preserve');
     const full = c.previewRender({ layer: 'source', x: 0, y: 0, w: 40, h: 30, outW: 20, outH: 15, gain: 1 });
     expect(full.ok && full.value.byteLength).toBe(20 * 15 * 4);
-    // The JPEG layers need an encode first.
-    expect(c.previewRender({ layer: 'jpeg', x: 0, y: 0, w: 40, h: 30, outW: 40, outH: 30, gain: 1 }).ok).toBe(false);
-    expect(c.previewEncode(defaultSettings()).ok).toBe(true);
-    for (const layer of ['jpeg', 'difference'] as const) {
-      const r = c.previewRender({ layer, x: 10, y: 5, w: 12, h: 6, outW: 24, outH: 12, gain: 8 });
-      expect(r.ok && r.value.byteLength).toBe(24 * 12 * 4);
-    }
-    for (const bad of [
-      { x: 30, w: 11 },
-      { w: 0 },
-      { outW: -1 },
-      { outW: 1.5 },
-      { outW: 5000, outH: 5000 },
-      { gain: Number.NaN },
-    ]) {
+    for (const bad of [{ outW: -1 }, { outW: 1.5 }, { x: 2 ** 32 }]) {
       const r = c.previewRender({ layer: 'source', x: 0, y: 0, w: 40, h: 30, outW: 4, outH: 4, gain: 1, ...bad });
-      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, code: 'invalid-settings' });
     }
-    // Settings for another color handling are refused, never silently applied.
-    expect(c.previewEncode({ ...defaultSettings(), color: 'convertToSrgb' })).toMatchObject({
-      ok: false,
-      code: 'invalid-settings',
-    });
     c.previewClose();
     expect(c.previewMeasure().ok).toBe(false);
     expect(c.usable).toBe(true);

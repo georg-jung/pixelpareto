@@ -135,34 +135,19 @@ pub unsafe extern "C" fn pp_convert(
     let input: Vec<u8> =
         unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(input, input_len)) }.into_vec();
     // SAFETY: per contract.
-    let settings_json = unsafe { std::slice::from_raw_parts(settings, settings_len) };
+    let settings = unsafe { parse_settings(settings, settings_len) };
+    let result = settings.and_then(|s| convert_owned(input, &s, &mut JsHooks));
+    set_result(result.map(|c| (c.jpeg, to_json(&c.report))))
+}
 
-    let result = std::str::from_utf8(settings_json)
+/// # Safety
+/// `ptr` must point to `len` readable bytes.
+unsafe fn parse_settings(ptr: *const u8, len: usize) -> pixelpareto_core::Result<Settings> {
+    // SAFETY: per contract.
+    let json = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(json)
         .map_err(|_| pixelpareto_core::Error::InvalidSettings("settings are not UTF-8".into()))
         .and_then(Settings::from_json)
-        .and_then(|s| convert_owned(input, &s, &mut JsHooks));
-
-    let (status, output) = match result {
-        Ok(c) => {
-            let json = serde_json::to_vec(&c.report).unwrap_or_else(|_| b"{}".to_vec());
-            (0, Output { jpeg: c.jpeg, json })
-        }
-        Err(e) => {
-            let json = serde_json::to_vec(
-                &serde_json::json!({ "code": e.code(), "message": e.to_string() }),
-            )
-            .unwrap_or_default();
-            (
-                1,
-                Output {
-                    jpeg: Vec::new(),
-                    json,
-                },
-            )
-        }
-    };
-    *OUTPUT.lock().unwrap_or_else(|p| p.into_inner()) = Some(output);
-    status
 }
 
 static PREVIEW: Mutex<Option<pixelpareto_core::preview::Preview>> = Mutex::new(None);
@@ -229,11 +214,9 @@ pub unsafe extern "C" fn pp_preview_encode(settings: *const u8, settings_len: us
     install_panic_hook();
     pp_result_clear();
     // SAFETY: per contract.
-    let settings_json = unsafe { std::slice::from_raw_parts(settings, settings_len) };
+    let settings = unsafe { parse_settings(settings, settings_len) };
     let mut guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
-    let result = std::str::from_utf8(settings_json)
-        .map_err(|_| pixelpareto_core::Error::InvalidSettings("settings are not UTF-8".into()))
-        .and_then(Settings::from_json)
+    let result = settings
         .and_then(|s| {
             let p = guard.as_mut().ok_or_else(no_preview)?;
             p.encode(&s, &mut JsHooks)
@@ -337,7 +320,6 @@ pub extern "C" fn pp_info() {
         "version": env!("CARGO_PKG_VERSION"),
         "encoder": "zenjpeg 0.9",
         "simd128": cfg!(target_feature = "simd128"),
-        "preview": true,
     }))
     .unwrap_or_default();
     *OUTPUT.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {
@@ -403,35 +385,26 @@ mod tests {
     }
 
     #[test]
-    fn preview_abi_open_encode_render_close() {
+    fn preview_abi_open_encode_measure_render_close() {
+        // Smoke test of the C ABI; behaviour is tested in core's preview.rs.
         let _serial = serial();
         let img = pixelpareto_core::synth::photo_like(40, 30, 1);
         let tiff = pixelpareto_core::synth::encode_tiff(&img, &Default::default()).unwrap();
-        // Before anything is open.
-        assert_eq!(pp_preview_render(0, 0, 0, 4, 4, 4, 4, 1.0), 1);
         let p = pp_alloc(tiff.len());
         // SAFETY: p has tiff.len() bytes.
         unsafe { std::ptr::copy_nonoverlapping(tiff.as_ptr(), p, tiff.len()) };
         // SAFETY: per contract.
         assert_eq!(unsafe { pp_preview_open(p, tiff.len(), 0) }, 0);
-        let (_, info) = result();
-        assert_eq!(info["width"], 40);
-        assert_eq!(info["color"], "preserve");
+        assert_eq!(result().1["width"], 40);
 
-        // The JPEG layer needs an encode first.
-        assert_eq!(pp_preview_render(1, 0, 0, 40, 30, 20, 15, 1.0), 1);
         let s = r#"{"quality": 70, "color": "preserve"}"#;
         // SAFETY: per contract.
         assert_eq!(unsafe { pp_preview_encode(s.as_ptr(), s.len()) }, 0);
         let (bytes, report) = result();
         assert!(bytes.is_empty(), "the JPEG is not returned");
         assert!(report["output"]["bytes"].as_u64().unwrap() > 100);
-        assert!(report["metrics"].is_null());
         assert_eq!(pp_preview_measure(), 0);
-        let (_, metrics) = result();
-        assert!(metrics["ssimulacra2"].as_f64().is_some());
-        assert!(metrics["psnr"].as_f64().unwrap() > 20.0);
-
+        assert!(result().1["ssimulacra2"].as_f64().is_some());
         for layer in 0..3 {
             assert_eq!(pp_preview_render(layer, 0, 0, 40, 30, 20, 15, 4.0), 0);
             assert_eq!(result().0.len(), 20 * 15 * 4);
@@ -439,20 +412,8 @@ mod tests {
         assert_eq!(pp_preview_render(3, 0, 0, 40, 30, 20, 15, 1.0), 1);
         assert_eq!(result().1["code"], "invalid-settings");
 
-        // Settings for another color handling are refused, not silently applied.
-        let s = r#"{"color": "convertToSrgb"}"#;
-        // SAFETY: per contract.
-        assert_eq!(unsafe { pp_preview_encode(s.as_ptr(), s.len()) }, 1);
-
         pp_preview_close();
-        assert_eq!(pp_preview_render(0, 0, 0, 4, 4, 4, 4, 1.0), 1);
         assert_eq!(pp_preview_measure(), 1);
-        let p = pp_alloc(7);
-        // SAFETY: p has 7 bytes.
-        unsafe { std::ptr::copy_nonoverlapping(b"garbage".as_ptr(), p, 7) };
-        // SAFETY: per contract.
-        assert_eq!(unsafe { pp_preview_open(p, 7, 0) }, 1);
-        assert_eq!(result().1["code"], "unsupported-format");
         pp_result_clear();
     }
 

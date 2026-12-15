@@ -63,8 +63,8 @@ export interface SessionState {
   sourceGeneration: number;
   /** Encode progress 0–1 while encoding. */
   progress: number;
-  /** How often a worker was replaced to abandon slow, outdated work. */
-  restarts: number;
+  /** The worker holds the JPEG of `report` (false while it prepares the photo again). */
+  jpegReady: boolean;
   error: { code: string; message: string } | null;
 }
 
@@ -105,7 +105,7 @@ export class CompareSession {
     jpegGeneration: 0,
     sourceGeneration: 0,
     progress: 0,
-    restarts: 0,
+    jpegReady: false,
     error: null,
   };
   private readonly setTimer: (f: () => void, ms: number) => unknown;
@@ -118,28 +118,29 @@ export class CompareSession {
     this.clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   }
 
-  get current(): Settings {
-    return this.settings;
-  }
-
   private emit(): void {
     if (!this.closed) this.deps.onChange(this.state);
   }
 
   /** Open a photo (replacing the current one), then encode and measure it. */
   async open(file: Blob): Promise<void> {
+    this.reset();
     this.file = file;
+    this.state.jpegGeneration += 1;
+    await this.run(true);
+  }
+
+  private reset(): void {
     this.cancelTimer();
     Object.assign(this.state, {
       phase: 'opening',
       info: null,
       report: null,
       encodedSettings: null,
+      jpegReady: false,
       progress: 0,
       error: null,
     } satisfies Partial<SessionState>);
-    this.state.jpegGeneration += 1;
-    await this.run(true);
   }
 
   /** New settings from the controls: re-encode after the debounce. */
@@ -161,11 +162,6 @@ export class CompareSession {
     }, this.deps.debounceMs ?? ENCODE_DEBOUNCE_MS);
   }
 
-  /** The last result is for the settings on screen and measured. */
-  get upToDate(): boolean {
-    return this.state.phase === 'ready' && JSON.stringify(this.state.encodedSettings) === JSON.stringify(this.settings);
-  }
-
   /**
    * Bring the result up to date with the current settings: (re)open when
    * needed, encode, measure. Stops as soon as a newer request supersedes it.
@@ -183,7 +179,6 @@ export class CompareSession {
       this.backend = this.deps.backend();
       this.busy = null;
       this.broken = false;
-      this.state.restarts += 1;
       reopen = true;
     }
     const backend = this.backend;
@@ -201,6 +196,8 @@ export class CompareSession {
     };
 
     if (reopen) {
+      // The new preparation holds no JPEG until the encode below.
+      this.state.jpegReady = false;
       this.state.phase = this.state.info ? 'encoding' : 'opening';
       this.state.progress = 0;
       this.state.error = null;
@@ -225,10 +222,9 @@ export class CompareSession {
     const encoded = working({ kind: 'encode', slow: settings.targetSsimulacra2 !== null });
     const e = await backend.encode(settings, (stage, fraction) => {
       if (stale()) return;
-      // Decode and color run only when the color handling changed.
-      const weights = [0.15, 0.1, 0.7, 0.05];
-      const before = weights.slice(0, stage).reduce((a, b) => a + b, 0);
-      this.state.progress = Math.min(1, before + (weights[stage] ?? 0) * fraction);
+      // Encode (stage 2) is nearly all the work; decode and color run only
+      // when the color handling changed, metadata is quick.
+      this.state.progress = stage < 2 ? 0 : stage === 2 ? 0.9 * fraction : 0.9 + 0.1 * fraction;
       this.emit();
     });
     encoded();
@@ -243,6 +239,7 @@ export class CompareSession {
     }
     this.state.report = e.value.report;
     this.state.encodedSettings = settings;
+    this.state.jpegReady = true;
     this.state.jpegGeneration += 1;
     if (stale()) {
       // Not measured: a newer encode follows.
@@ -283,17 +280,9 @@ export class CompareSession {
 
   /** Forget the open photo (another one is about to be opened). */
   clear(): void {
+    this.reset();
     this.file = null;
-    this.cancelTimer();
     this.request += 1;
-    Object.assign(this.state, {
-      phase: 'opening',
-      info: null,
-      report: null,
-      encodedSettings: null,
-      progress: 0,
-      error: null,
-    } satisfies Partial<SessionState>);
   }
 
   /** Prepare and encode again (after the worker lost its image, e.g. a crash). */

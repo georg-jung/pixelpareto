@@ -58,9 +58,7 @@ class FakeBackend implements CompareBackend {
 const info: PreviewInfo = {
   width: 40,
   height: 30,
-  channels: 3,
   bitsPerSample: 16,
-  color: 'preserve',
   displayConverted: false,
   warnings: [],
 };
@@ -143,7 +141,7 @@ describe('comparison session', () => {
     await flush();
     expect(session.state.phase).toBe('ready');
     expect(session.state.report?.metrics?.ssimulacra2).toBe(85);
-    expect(session.upToDate).toBe(true);
+    expect(session.state.encodedSettings?.quality).toBe(90);
   });
 
   it('debounces changes into one encode with the latest settings', async () => {
@@ -175,7 +173,7 @@ describe('comparison session', () => {
     await flush();
     // No restart for a plain encode; the new request queues behind it.
     expect(backends).toHaveLength(1);
-    expect(session.state.restarts).toBe(0);
+    expect(backends[0]?.terminated).toBe(false);
     const gen = session.state.jpegGeneration;
     old.resolve({ ok: true, value: { report: report(80) } });
     await flush();
@@ -209,11 +207,16 @@ describe('comparison session', () => {
     await flush();
     expect(first.terminated).toBe(true);
     expect(backends).toHaveLength(2);
-    expect(session.state.restarts).toBe(1);
+    // The JPEG layers wait for the new worker's encode.
+    expect(session.state.jpegReady).toBe(false);
     // The new worker opens the same photo, then encodes the newest settings.
     latest().take('open').resolve({ ok: true, value: info });
     await flush();
-    expect((latest().take('encode').arg as Settings).quality).toBe(70);
+    latest()
+      .take('encode')
+      .resolve({ ok: true, value: { report: report(70) } });
+    await flush();
+    expect(session.state.jpegReady).toBe(true);
   });
 
   it('abandons a running target search the same way', async () => {
@@ -295,12 +298,12 @@ describe('comparison session', () => {
     session.update(settings(90, { color: 'convertToSrgb' }));
     vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
     await flush();
-    const converted = { ...info, color: 'convertToSrgb' as const };
+    const converted = { ...info, displayConverted: true };
     latest()
       .take('encode')
       .resolve({ ok: true, value: { report: report(90), info: converted } });
     await flush();
-    expect(session.state.info?.color).toBe('convertToSrgb');
+    expect(session.state.info?.displayConverted).toBe(true);
     expect(session.state.sourceGeneration).toBe(gen + 1);
   });
 

@@ -27,6 +27,8 @@ use crate::{Error, Result, metrics};
 
 /// Largest render output (pixels): 16 MP, 64 MB of RGBA.
 pub const MAX_RENDER_PIXELS: u64 = 4096 * 4096;
+/// Largest render width or height (bounds the per-column scratch memory).
+pub const MAX_RENDER_SIDE: u32 = 65536;
 
 /// What [`Preview::render`] shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,10 +68,7 @@ pub struct PreviewInfo {
     /// Upright dimensions.
     pub width: u32,
     pub height: u32,
-    pub channels: u8,
     pub bits_per_sample: u8,
-    /// The color handling the pixels were prepared for.
-    pub color: ColorHandling,
     /// The source and JPEG are converted to sRGB for display.
     pub display_converted: bool,
     pub warnings: Vec<String>,
@@ -77,8 +76,9 @@ pub struct PreviewInfo {
 
 pub struct Preview {
     prepared: Prepared,
-    source_to_srgb: Option<SrgbConverter>,
-    jpeg_to_srgb: Option<SrgbConverter>,
+    /// Display conversion of 16-bit code values (8-bit ones are widened
+    /// ×257 first, which is exact), for the source and the JPEG alike.
+    to_srgb: Option<SrgbConverter>,
     /// 8-bit decode of the last JPEG (same layout as the source samples).
     jpeg: Option<Vec<u8>>,
     warnings: Vec<String>,
@@ -94,24 +94,19 @@ impl Preview {
             ..Settings::default()
         });
         let mut warnings = Vec::new();
-        let (source_to_srgb, jpeg_to_srgb) = match (outcome.is_srgb(), &img.metadata.icc) {
-            (false, Some(icc)) => {
-                let both = SrgbConverter::new(icc, img.channels, img.samples.bits())
-                    .and_then(|s| Ok((s, SrgbConverter::new(icc, img.channels, 8)?)));
-                match both {
-                    Ok((s, j)) => (Some(s), Some(j)),
-                    Err(e) => {
-                        warnings.push(format!("The comparison shows unconverted code values: {e}"));
-                        (None, None)
-                    }
+        let to_srgb = match (outcome.is_srgb(), &img.metadata.icc) {
+            (false, Some(icc)) => match SrgbConverter::new(icc, img.channels, 16) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    warnings.push(format!("The comparison shows unconverted code values: {e}"));
+                    None
                 }
-            }
-            _ => (None, None),
+            },
+            _ => None,
         };
         Ok(Preview {
             prepared,
-            source_to_srgb,
-            jpeg_to_srgb,
+            to_srgb,
             jpeg: None,
             warnings,
         })
@@ -122,24 +117,18 @@ impl Preview {
         PreviewInfo {
             width: img.width,
             height: img.height,
-            channels: img.channels,
             bits_per_sample: img.info.bits_per_sample,
-            color: self.prepared.handling(),
-            display_converted: self.source_to_srgb.is_some(),
+            display_converted: self.to_srgb.is_some(),
             warnings: self.warnings.clone(),
         }
-    }
-
-    pub fn handling(&self) -> ColorHandling {
-        self.prepared.handling()
     }
 
     /// Encode with `settings` exactly as a batch would (the JPEG itself is
     /// discarded) and keep its 8-bit decode for [`Preview::render`] and
     /// [`Preview::measure`]. The report has metrics only in target mode
     /// (the search measures anyway); measuring is a separate step because
-    /// it takes much longer than encoding. `settings.color` must match
-    /// [`Preview::handling`].
+    /// it takes much longer than encoding. `settings.color` must be the
+    /// handling the photo was opened with.
     pub fn encode(
         &mut self,
         settings: &Settings,
@@ -200,7 +189,10 @@ impl Preview {
         {
             return Err(bad("region outside the image"));
         }
-        if u64::from(out_w) * u64::from(out_h) > MAX_RENDER_PIXELS {
+        if u64::from(out_w) * u64::from(out_h) > MAX_RENDER_PIXELS
+            || out_w > MAX_RENDER_SIDE
+            || out_h > MAX_RENDER_SIDE
+        {
             return Err(bad("output too large"));
         }
         if !(gain.is_finite() && gain > 0.0) {
@@ -241,25 +233,33 @@ impl Preview {
 
         for oy in 0..oh {
             let rows = taps(oy, oh, rect.h as usize);
+            // A single source pixel of the image layers: exact 16 → 8-bit rounding.
+            let exact = |taps_x: &Vec<(usize, f32)>| {
+                rows.len() == 1 && taps_x.len() == 1 && layer != Layer::Difference
+            };
             acc.iter_mut().for_each(|a| *a = 0.0);
             for &(ry, wy) in &rows {
                 let row = rect.y as usize + ry;
                 let start = (row * w + rect.x as usize) * c;
                 let range = start..start + rw * c;
                 match layer {
-                    Layer::Source => {
+                    Layer::Source | Layer::Jpeg => {
+                        // Display sRGB16 code values.
                         row16.clear();
-                        match &img.samples {
-                            Samples::U8(v) => row16.extend(v[range].iter().map(|&s| u16::from(s))),
-                            Samples::U16(v) => row16.extend_from_slice(&v[range]),
+                        match (layer, &img.samples) {
+                            (Layer::Jpeg, _) => row16.extend(
+                                jpeg.expect("checked")[range]
+                                    .iter()
+                                    .map(|&s| u16::from(s) * 257),
+                            ),
+                            (_, Samples::U8(v)) => {
+                                row16.extend(v[range].iter().map(|&s| u16::from(s) * 257))
+                            }
+                            (_, Samples::U16(v)) => row16.extend_from_slice(&v[range]),
                         }
-                        to_srgb16(&mut row16, self.source_to_srgb.as_ref(), img.samples.bits())?;
-                    }
-                    Layer::Jpeg => {
-                        let j = jpeg.expect("checked");
-                        row16.clear();
-                        row16.extend(j[range].iter().map(|&s| u16::from(s)));
-                        to_srgb16(&mut row16, self.jpeg_to_srgb.as_ref(), 8)?;
+                        if let Some(conv) = &self.to_srgb {
+                            conv.convert(&mut row16)?;
+                        }
                     }
                     Layer::Difference => {
                         let jr = &jpeg.expect("checked")[range.clone()];
@@ -281,8 +281,7 @@ impl Preview {
                 }
                 for (ox, taps_x) in cols.iter().enumerate() {
                     let o = (oy * ow + ox) * 4;
-                    if rows.len() == 1 && taps_x.len() == 1 && layer != Layer::Difference {
-                        // A single source pixel: exact 16 → 8-bit rounding.
+                    if exact(taps_x) {
                         let i = taps_x[0].0 * c;
                         for k in 0..3 {
                             let v = u32::from(row16[i + if c == 1 { 0 } else { k }]);
@@ -303,11 +302,8 @@ impl Preview {
                     }
                 }
             }
-            if rows.len() == 1 && layer != Layer::Difference && cols.iter().all(|t| t.len() == 1) {
-                continue; // every pixel took the exact path
-            }
             for (ox, taps_x) in cols.iter().enumerate() {
-                if rows.len() == 1 && taps_x.len() == 1 && layer != Layer::Difference {
+                if exact(taps_x) {
                     continue;
                 }
                 let o = (oy * ow + ox) * 4;
@@ -341,20 +337,6 @@ fn taps(o: usize, n_out: usize, n_in: usize) -> Vec<(usize, f32)> {
             (wgt > 1e-9).then(|| (i, (wgt / span) as f32))
         })
         .collect()
-}
-
-/// Code values of `bits` → display sRGB16, converting when the space is
-/// not sRGB.
-fn to_srgb16(band: &mut [u16], converter: Option<&SrgbConverter>, bits: u8) -> Result<()> {
-    match converter {
-        Some(conv) => conv.convert(band),
-        None => {
-            if bits == 8 {
-                band.iter_mut().for_each(|v| *v *= 257);
-            }
-            Ok(())
-        }
-    }
 }
 
 const LIN_STEPS: usize = 16384;
@@ -732,6 +714,7 @@ mod tests {
             ),
             (ok, 0, 4, 1.0),
             (ok, 5000, 5000, 1.0),
+            (ok, 70_000, 1, 1.0),
             (ok, 4, 4, f32::NAN),
             (ok, 4, 4, 0.0),
         ] {

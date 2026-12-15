@@ -246,7 +246,7 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   available while no batch runs. It keeps the pixels during encoding, which
   a batch without measurement releases, so its peak is somewhat above a
   batch worker's: a photo at the edge of the memory limit can convert in a
-  batch but fail in the comparison. closing it
+  batch but fail in the comparison. Closing it
   terminates the worker, the only way to give WASM memory back.
 - **Color.** The canvas assumes sRGB. A source kept in a wide-gamut space
   is converted for display with the same `SrgbConverter` as "Convert to

@@ -69,14 +69,14 @@ export interface CompareDeps {
   backend?: () => CompareBackend;
 }
 
-export type ViewMode = 'split' | 'source' | 'jpeg' | 'difference';
+type ViewMode = 'split' | 'source' | 'jpeg' | 'difference';
 const MODES: { value: ViewMode; label: string; key: string }[] = [
   { value: 'split', label: 'Split', key: 's' },
   { value: 'source', label: 'Original', key: 'o' },
   { value: 'jpeg', label: 'JPEG', key: 'j' },
   { value: 'difference', label: 'Difference', key: 'd' },
 ];
-export const GAINS = [4, 8, 16, 32] as const;
+const GAINS = [4, 8, 16, 32] as const;
 const DETAIL_DELAY_MS = 60;
 
 interface LayerEl {
@@ -476,7 +476,10 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     onChange: (s) => onState(s),
   });
 
-  function showError(message: string | null): void {
+  /** A drawing problem, kept until a drawing succeeds or the photo changes. */
+  let renderError: string | null = null;
+  function showError(): void {
+    const message = state?.error?.message ?? renderError;
     errorBox.hidden = message === null;
     setText(errorBox, message ?? '');
   }
@@ -484,7 +487,8 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
   /** A render failed for a reason other than being replaced. */
   function renderFailed(r: { cancelled: boolean; code: string; message: string }): void {
     if (r.cancelled || closed) return;
-    showError(`The view could not be drawn: ${r.message}`);
+    renderError = `The view could not be drawn: ${r.message}`;
+    showError();
     // The worker lost its image (crash): prepare it again, once per photo.
     if ((r.code === 'crashed' || r.code === 'not-open') && !retried) {
       retried = true;
@@ -492,6 +496,11 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     }
   }
   let retried = false;
+  function drew(): void {
+    if (renderError === null) return;
+    renderError = null;
+    showError();
+  }
 
   let loading = false;
   let lastSourceGen = 0;
@@ -516,7 +525,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       );
     } else setText(status, '');
     setText(percent, s.phase === 'encoding' ? `${Math.round(s.progress * 100)}%` : '');
-    showError(s.error ? s.error.message : null);
+    showError();
 
     const r = s.report;
     setText(out.size, r ? fmt.bytes(r.output.bytes) : '—');
@@ -572,6 +581,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     setAttr(stage, 'aria-label', `Original and JPEG of ${p.label}`);
     let file: File;
     retried = false;
+    renderError = null;
     loading = true;
     try {
       file = await p.file();
@@ -608,7 +618,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
   function keyFor(layer: RenderLayer): string | null {
     if (!state || !img) return null;
     if (layer === 'source') return `s${state.sourceGeneration}`;
-    if (state.jpegGeneration === 0 || !state.report) return null;
+    if (!state.jpegReady || !state.report) return null;
     return layer === 'jpeg' ? `j${state.jpegGeneration}` : `d${state.jpegGeneration}x${gain}`;
   }
 
@@ -678,6 +688,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       return;
     }
     draw(l.ov, r.value.pixels, r.value.width, r.value.height);
+    drew();
     l.ovKey = want;
     layout();
   }
@@ -701,6 +712,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       return;
     }
     draw(l.det, r.value.pixels, r.value.width, r.value.height);
+    drew();
     l.detKey = key;
     l.detRect = rect;
     layout();

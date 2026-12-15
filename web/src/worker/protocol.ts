@@ -122,9 +122,7 @@ export interface PreviewInfo {
   /** Upright dimensions. */
   width: number;
   height: number;
-  channels: number;
   bitsPerSample: number;
-  color: Settings['color'];
   /** Source and JPEG are converted to sRGB for display (wide-gamut source kept in its space). */
   displayConverted: boolean;
   warnings: string[];
@@ -156,9 +154,7 @@ export type ToCompareWorker =
   /** Measure the last encode. */
   | { type: 'measure'; id: number }
   /** Render pixels. A newer render with the same `slot` drops older queued ones. */
-  | { type: 'render'; id: number; slot: string; request: RenderRequest }
-  /** Drop a queued request (one already running finishes). */
-  | { type: 'cancel'; id: number };
+  | { type: 'render'; id: number; slot: string; request: RenderRequest };
 
 export type FromCompareWorker =
   | { type: 'ready'; info: WasmInfo }
