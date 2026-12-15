@@ -29,8 +29,11 @@ export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'
   return settings.measure === 'full' ? 'measure' : 'plain';
 }
 
-/** Decoded 16-bit RGB samples per pixel, alive together with the input file while decoding. */
-const DECODED_BYTES_PER_PIXEL = 6;
+/**
+ * Decoded samples alive together with the input file while decoding: up to
+ * 16-bit RGBA (8 B/px) plus the alpha-flattened 16-bit RGB copy (6 B/px).
+ */
+const DECODED_BYTES_PER_PIXEL = 14;
 
 /**
  * Estimated memory a worker holds after converting one image. Usually the
@@ -43,14 +46,6 @@ export function estimateJobBytes(pixels: number, mode: JobMode, inputBytes = 0):
   const encode = BASE_BYTES[mode] + BYTES_PER_PIXEL[mode] * px;
   const decode = BASE_BYTES[mode] + Math.max(0, inputBytes) + DECODED_BYTES_PER_PIXEL * px;
   return Math.max(encode, decode);
-}
-
-/**
- * Pixels to assume when the header could not be read: an uncompressed
- * 16-bit RGB file of this size, and at least a typical photo.
- */
-export function fallbackPixels(inputBytes: number): number {
-  return Math.max(TYPICAL_INPUT_PIXELS, inputBytes / 6);
 }
 
 /**

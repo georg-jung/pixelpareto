@@ -76,7 +76,8 @@ test/
    `too-large` before anything is allocated. Shortly before a file is
    dispatched, its header is read for the pixel count (`dimensions.ts`, a
    few files ahead), and `memory.ts` estimates its peak WASM memory (more
-   for measurement and target mode). The pool starts it only while all
+   for measurement and target mode, and at least file size + 14 bytes per
+   pixel; unreadable headers run alone). The pool starts it only while all
    workers' high-water marks plus the reservations of running files stay
    within max(1 GiB, half of `navigator.deviceMemory`); a file that does not
    fit waits at the head of the queue, and one larger than the budget runs

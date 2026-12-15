@@ -232,10 +232,13 @@ cores − 1, at most 6, in auto mode, or the user's choice.
 
 - **High-water marks.** WASM memory never shrinks, so a worker keeps what
   its largest job needed. Workers report `memory.buffer.byteLength` after
-  every job; the pool counts that for idle workers, reuses the smallest idle
-  worker that already has room, and terminates other idle workers when that
-  makes the next file fit. A worker that never converted (its file was
-  skipped or unreadable) keeps its previous mark.
+  every job (0 after a crash: the instance was discarded); the pool counts
+  that for idle workers and for running files still writing their JPEG,
+  reuses the smallest idle worker that already has room, and terminates
+  other idle workers when that makes the next file fit. A grown idle worker
+  is swapped for a fresh one when only that makes the file fit. A worker
+  that never converted (its file was skipped or unreadable) keeps its
+  previous mark.
 - **Recycling.** A worker whose high-water mark exceeds 2× the median
   estimate of the last 16 files *and* its share of the budget (budget /
   worker count) is terminated after its job: a panorama must not pin 1.2 GB
@@ -244,9 +247,9 @@ cores − 1, at most 6, in auto mode, or the user's choice.
 - **No deadlock, no starvation.** A file that does not fit waits at the
   head of the queue; smaller files do not overtake it. Once nothing else
   runs, it starts alone, even if it exceeds the budget on its own.
-- **Unknown dimensions.** An unreadable header, or one that takes longer
-  than 2 s, falls back to max(24 MP, file size / 6): an uncompressed 16-bit
-  RGB file of that size.
+- **Unknown dimensions.** A file whose header is unreadable, or takes
+  longer than 2 s to read, runs alone (its estimate is infinite). The size
+  used is the file's size at that read, not at the scan.
 
 **Why.** Before, the pool was sized once for the largest of the 16 largest
 files *by byte size*. A highly compressible 100 MP panorama of 6 MB among
@@ -288,8 +291,9 @@ decoding and its space reused (0.4 MB vs 144 MB file: 296 vs 322 MiB), and
 its effect on fragmentation is in the reused numbers. A file much larger
 than its pixels (layered or multi-page TIFF; the decoder reads only IFD0)
 is different: while decoding, the whole file and the decoded samples are in
-memory, so the estimate is at least BASE + file size + 6 B/px. 8-bit inputs
-need less.
+memory: up to 16-bit RGBA (8 B/px) plus its alpha-flattened RGB copy
+(6 B/px). The estimate is therefore at least BASE + file size + 14 B/px.
+8-bit inputs need less.
 Progressive mode, effort, quality 99 and conversion to sRGB left the 24 MP
 peak at 322 MiB; forced 4:2:0 lowers it to 289 MiB. `web/test/unit/wasm.test.ts` checks with the real module
 that reused conversions stay within the estimate in every mode.

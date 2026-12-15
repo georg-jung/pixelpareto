@@ -7,7 +7,6 @@ import {
   estimateJobBytes,
   type JobMode,
   memoryBudget,
-  TYPICAL_INPUT_PIXELS,
   typicalAutoWorkers,
 } from '../../src/batch/memory';
 import { FsaAdapter } from '../../src/fs/fsa';
@@ -150,7 +149,7 @@ describe('memory-budgeted admission', () => {
     // 0.5 MP each, but 30 MB on disk: decoding holds the whole file plus the samples.
     const files = Array.from({ length: 4 }, (_, i) => input(`${i}.tif`, tiff(1000, 500, 30e6)));
     const est = estimateJobBytes(5e5, 'plain', 30e6);
-    expect(est).toBe(48 * 1024 ** 2 + 30e6 + 6 * 5e5);
+    expect(est).toBe(48 * 1024 ** 2 + 30e6 + 14 * 5e5);
     expect(est).toBeGreaterThan(estimateJobBytes(5e5, 'plain'));
     // Room for two by pixels alone, but only one with its input.
     const budget = 1.5 * est;
@@ -222,16 +221,17 @@ describe('memory-budgeted admission', () => {
     await ctrl.cancel();
   });
 
-  it('assumes an uncompressed 16-bit file (at least 24 MP) when a header is unreadable or stalls', async () => {
+  it('runs files alone whose header is unreadable or stalls', async () => {
     vi.useFakeTimers();
-    const big = 6 * 60_000_000; // an unreadable 360 MB file: assume 60 MP
     const files = [
-      input('a.tif', 'not a tiff'),
-      input('b.tif', new ArrayBuffer(big)),
+      input('a.tif', tiff(6000, 4000)),
+      input('b.tif', 'not a tiff'),
       input('c.tif', tiff(6000, 4000)),
+      input('d.tif', tiff(6000, 4000)),
     ];
     const adapter = folder(files);
     const real = adapter.getFile.bind(adapter);
+    let stalled = false;
     vi.spyOn(adapter, 'getFile').mockImplementation(async (dir, name) => {
       // c's header read never settles the first time.
       if (name === 'c.tif' && !stalled) {
@@ -240,20 +240,22 @@ describe('memory-budgeted admission', () => {
       }
       return real(dir, name);
     });
-    let stalled = false;
-    // Room for a 24 MP and a 60 MP photo together, not for two 60 MP ones.
-    const budget = estimateJobBytes(TYPICAL_INPUT_PIXELS, 'plain') + estimateJobBytes(60_000_000, 'plain');
-    const { farm, ctrl } = setup(3, budget);
+    const { farm, ctrl } = setup(4, memoryBudget(8)); // room for four 24 MP photos
     await ctrl.open(adapter, prefs);
     ctrl.start(defaultSettings(), prefs);
     await vi.advanceTimersByTimeAsync(10);
-    // a (unreadable, small: 24 MP) and b (unreadable, 60 MP) fit together; c waits for its header.
-    expect(farm.pending.map((p) => p.job.name)).toEqual(['a.tif', 'b.tif']);
+    // b (unknown) waits until a is done, then runs alone.
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a.tif']);
     farm.finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['b.tif']);
+    farm.finish();
+    // c's read times out: unknown too, so it runs alone; d follows.
     await vi.advanceTimersByTimeAsync(DIMENSIONS_TIMEOUT_MS);
-    // c's read timed out: it is assumed to be 24 MP and starts next to b.
-    expect(farm.pending.map((p) => p.job.name)).toEqual(['b.tif', 'c.tif']);
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['c.tif']);
     farm.finish();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['d.tif']);
     farm.finish();
     await vi.advanceTimersByTimeAsync(10);
     expect(ctrl.phase).toBe('finished');

@@ -266,6 +266,58 @@ describe('WorkerPool memory budget', () => {
     expect(t.pool.committedBytes).toBe(2); // only c (on a's worker) is left
   });
 
+  it('swaps a grown idle worker for a fresh one when only that makes a job fit', async () => {
+    const t = budgeted(3, 7, ['big:8']);
+    t.farm.memoryFor = (job) => Number(job.name.split(':')[1]);
+    t.pool.pump();
+    await flush();
+    await t.finish('big:8'); // ran alone over budget; kept, since it is the typical job so far
+    expect(t.pool.committedBytes).toBe(8);
+    t.queue.push('a:3', 'b:3');
+    t.pool.pump();
+    await flush();
+    // On the grown worker a would hold 8 > 7 and run alone; on fresh workers a and b fit (6).
+    expect(t.started).toEqual(['big:8', 'a:3', 'b:3']);
+    expect(t.farm.terminated).toBe(1);
+    expect(t.pool.committedBytes).toBe(6);
+  });
+
+  it('counts memory a running job already reported, e.g. while its JPEG is written', async () => {
+    const farm = new FakeWorkerFarm();
+    const queue = ['a:4', 'b:4'];
+    let release: () => void = () => undefined;
+    const pool = new WorkerPool<string>({
+      size: 2,
+      budgetBytes: 9,
+      cost: (job) => Number(job.split(':')[1]),
+      createWorker: farm.create,
+      next: () => queue.shift(),
+      run: async (job, worker) => {
+        await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
+        await new Promise<void>((r) => {
+          release = r; // the write is slow
+        });
+      },
+    });
+    farm.memoryFor = () => 7;
+    pool.pump();
+    await flush();
+    expect(farm.pending).toHaveLength(2); // a and b fit at 4 + 4
+    farm.finish(); // a reports 7 and starts writing
+    await flush();
+    expect(pool.committedBytes).toBe(7 + 4);
+    release();
+  });
+
+  it('a crashed instance (reported 0) leaves no reservation behind', async () => {
+    const t = budgeted(2, 10, ['a:6']);
+    t.farm.memoryFor = () => 0;
+    t.pool.pump();
+    await flush();
+    await t.finish('a:6');
+    expect(t.pool.committedBytes).toBe(0);
+  });
+
   it('a waiting job survives pause and resume', async () => {
     const t = budgeted(2, 4, ['a:3', 'b:3']);
     t.pool.pump();

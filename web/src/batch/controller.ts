@@ -25,7 +25,7 @@ import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
 import { readPixelCount } from './dimensions';
-import { estimateJobBytes, fallbackPixels, jobMode } from './memory';
+import { estimateJobBytes, jobMode } from './memory';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
@@ -159,13 +159,23 @@ export const DIMENSIONS_TIMEOUT_MS = 2000;
 /** Queued files whose dimensions are read ahead of dispatch. */
 const DIMENSIONS_LOOKAHEAD = 4;
 
-/** Pixel count from the file header, or null (unreadable, unknown, slow). */
-async function probePixels(adapter: DirectoryAdapter, item: BatchItem): Promise<number | null> {
+interface Probe {
+  /** Pixel count from the header; null when unreadable, unknown or slow. */
+  pixels: number | null;
+  /** The file's size now (it may have changed since the scan). */
+  bytes: number;
+}
+
+async function probe(adapter: DirectoryAdapter, item: BatchItem): Promise<Probe> {
+  const unknown: Probe = { pixels: null, bytes: item.inputBytes };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), DIMENSIONS_TIMEOUT_MS);
+  const timeout = new Promise<Probe>((resolve) => {
+    timer = setTimeout(() => resolve(unknown), DIMENSIONS_TIMEOUT_MS);
   });
-  const read = (async () => readPixelCount(await adapter.getFile(item.dir, item.input)))().catch(() => null);
+  const read = (async (): Promise<Probe> => {
+    const file = await adapter.getFile(item.dir, item.input);
+    return { pixels: await readPixelCount(file), bytes: file.size };
+  })().catch(() => unknown);
   try {
     return await Promise.race([read, timeout]);
   } finally {
@@ -195,8 +205,8 @@ export class BatchController {
   /** Settings of the current run (Continue and Retry reuse them). */
   private runSettings: Settings | null = null;
   private queue: number[] = [];
-  /** Pixel counts read from headers shortly before dispatch (null: unknown), per run. */
-  private pixels = new Map<number, number | null>();
+  /** Headers read shortly before dispatch, per run. */
+  private probes = new Map<number, Probe>();
   private probing = new Set<number>();
   private pool: WorkerPool<BatchItem> | null = null;
   private releaseLock: (() => void) | null = null;
@@ -423,7 +433,7 @@ export class BatchController {
     const adapter = this.adapter as DirectoryAdapter;
     const run = ++this.runId;
     // Files can change between runs: read their headers again.
-    this.pixels.clear();
+    this.probes.clear();
     this.probing.clear();
     this.phase = 'starting';
     this.pauseReason = null;
@@ -515,11 +525,15 @@ export class BatchController {
     this.pool?.resize(limits.workers, limits.budgetBytes);
   }
 
-  /** Estimated peak WASM memory of converting this file with the run's settings. */
+  /**
+   * Estimated peak WASM memory of converting this file with the run's
+   * settings. Unknown dimensions: Infinity, so the file runs alone.
+   */
   private estimateBytes(item: BatchItem): number {
     const settings = this.runSettings;
-    const mode = settings ? jobMode(settings) : 'plain';
-    return estimateJobBytes(this.pixels.get(item.id) ?? fallbackPixels(item.inputBytes), mode, item.inputBytes);
+    const p = this.probes.get(item.id);
+    if (!p || p.pixels === null) return Number.POSITIVE_INFINITY;
+    return estimateJobBytes(p.pixels, settings ? jobMode(settings) : 'plain', p.bytes);
   }
 
   /**
@@ -538,7 +552,7 @@ export class BatchController {
     }
     this.probeAhead();
     const id = this.queue[0] as number;
-    if (!this.pixels.has(id)) return undefined;
+    if (!this.probes.has(id)) return undefined;
     this.queue.shift();
     return this.items[id];
   }
@@ -549,12 +563,12 @@ export class BatchController {
     const run = this.runId;
     for (const id of this.queue.slice(0, DIMENSIONS_LOOKAHEAD)) {
       const item = this.items[id];
-      if (item?.status !== 'queued' || this.pixels.has(id) || this.probing.has(id)) continue;
+      if (item?.status !== 'queued' || this.probes.has(id) || this.probing.has(id)) continue;
       this.probing.add(id);
-      void probePixels(adapter, item).then((count) => {
+      void probe(adapter, item).then((result) => {
         if (run !== this.runId) return;
         this.probing.delete(id);
-        this.pixels.set(id, count);
+        this.probes.set(id, result);
         if (this.phase === 'running') this.pool?.pump();
       });
     }

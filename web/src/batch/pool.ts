@@ -12,7 +12,8 @@
  * (with running jobs counted at max(high-water, cost)) stay within
  * `budgetBytes`. A job that does not fit waits at the head of the line (no
  * smaller job overtakes it, so it cannot starve); once nothing else runs it
- * starts alone, even if it exceeds the budget on its own. Workers that grew
+ * starts alone, even if it exceeds the budget on its own (with a finite
+ * budget, a cost of Infinity, for unknown dimensions, always runs alone). Workers that grew
  * far beyond what recent jobs needed are recycled after their job.
  * docs/decisions.md #11 ("Worker memory budget") has the reasoning.
  */
@@ -96,7 +97,8 @@ export class WorkerPool<J> {
   /** Memory the live workers hold or may grow to (running jobs at their reservation). */
   get committedBytes(): number {
     let total = 0;
-    for (const r of this.running.values()) total += r.reserved;
+    // A finished conversion may already have reported more than was reserved (while its JPEG is written).
+    for (const r of this.running.values()) total += Math.max(r.reserved, r.worker.memoryBytes ?? 0);
     for (const w of this.idle) total += this.hw(w);
     return total;
   }
@@ -126,9 +128,10 @@ export class WorkerPool<J> {
   /**
    * Choose a worker for a job of this cost, or null if it must wait.
    * Prefers the idle worker that already has room (smallest such), else the
-   * largest idle one, else a new one. Other idle workers (largest first) are
-   * terminated when that makes the job fit, or as many as possible when it
-   * runs alone.
+   * largest idle one, else a new one; a grown idle worker is swapped for a
+   * new one when only that makes the job fit. Other idle workers (largest
+   * first) are terminated when that makes the job fit, or as many as
+   * possible when it runs alone.
    */
   private admit(cost: number): Pick | null {
     let fits: ConvertWorker | null = null;
@@ -138,19 +141,25 @@ export class WorkerPool<J> {
       if (h >= cost && (!fits || h < this.hw(fits))) fits = w;
       if (!largest || h > this.hw(largest)) largest = w;
     }
-    const worker = fits ?? largest;
     const committed = this.committedBytes;
-    const total = (worker ? committed - this.hw(worker) : committed) + Math.max(worker ? this.hw(worker) : 0, cost);
-    if (total <= this.budget) return { worker, total };
-
-    const others = this.idle.filter((w) => w !== worker).sort((a, b) => this.hw(b) - this.hw(a));
-    const alone = this.running.size === 0;
-    let freed = 0;
-    let n = 0;
-    while (total - freed > this.budget && n < others.length) freed += this.hw(others[n++] as ConvertWorker);
-    if (total - freed > this.budget && !alone) return null;
-    for (const w of others.slice(0, n)) this.retire(w);
-    return { worker, total: total - freed };
+    const plan = (worker: ConvertWorker | null) => {
+      const hw = worker ? this.hw(worker) : 0;
+      const total = committed - hw + Math.max(hw, cost);
+      const others = this.idle.filter((w) => w !== worker).sort((a, b) => this.hw(b) - this.hw(a));
+      let freed = 0;
+      let n = 0;
+      while (total - freed > this.budget && n < others.length) freed += this.hw(others[n++] as ConvertWorker);
+      return { worker, retire: others.slice(0, n), total: total - freed };
+    };
+    let p = plan(fits ?? largest);
+    // A grown idle worker can block a job that fits on a fresh one: retire it instead.
+    if (p.total > this.budget && p.worker && this.hw(p.worker) > cost) {
+      const fresh = plan(null);
+      if (fresh.total <= this.budget) p = fresh;
+    }
+    if (p.total > this.budget && this.running.size > 0) return null;
+    for (const w of p.retire) this.retire(w);
+    return { worker: p.worker, total: p.total };
   }
 
   /** Terminate an idle worker and forget it. */
@@ -180,8 +189,10 @@ export class WorkerPool<J> {
       }
       this.highWater.set(worker, 0);
     }
-    this.recentCosts.push(cost);
-    if (this.recentCosts.length > RECENT_COSTS) this.recentCosts.shift();
+    if (Number.isFinite(cost)) {
+      this.recentCosts.push(cost);
+      if (this.recentCosts.length > RECENT_COSTS) this.recentCosts.shift();
+    }
     const ctrl = new AbortController();
     const entry: Running = { worker, reserved: Math.max(this.hw(worker), cost), ctrl, done: Promise.resolve() };
     this.running.set(job, entry);
@@ -194,11 +205,10 @@ export class WorkerPool<J> {
       } finally {
         this.running.delete(job);
         // The worker reports its real WASM memory after every conversion
-        // (undefined: it never converted, e.g. the file was skipped). 0 means
-        // its instance crashed and is re-created: assume the estimate.
+        // (undefined: it never converted, e.g. the file was skipped; 0: its
+        // instance crashed and was discarded).
         const measured = worker.memoryBytes;
-        const high =
-          measured === undefined ? this.hw(worker) : measured > 0 ? measured : Math.max(this.hw(worker), cost);
+        const high = measured === undefined ? this.hw(worker) : measured;
         this.highWater.set(worker, high);
         // Recycle only a worker far above typical jobs that also holds more than its share of the budget.
         const typical = this.typicalCost();
