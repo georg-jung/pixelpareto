@@ -30,7 +30,7 @@ export async function readImageInfo(file: File): Promise<ImageInfo | null> {
     // at most 4096 entries of 12 bytes).
     let ifdView = view;
     let ifd = offset;
-    if (offset + 2 + 12 * 4096 > view.byteLength) {
+    if (offset + 2 + 12 * 4096 > view.byteLength && view.byteLength < file.size) {
       ifdView = new DataView(await file.slice(offset, offset + 2 + 12 * 4096).arrayBuffer());
       ifd = 0;
     }

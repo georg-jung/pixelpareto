@@ -324,7 +324,8 @@ budget is at most 4 GiB). The worker count is only the upper bound: cores
 - **Unknown dimensions.** A file whose header is unreadable (also BigTIFF)
   runs alone: its estimate is infinite. The size used is the file's size at
   that read, not at the scan. Header reads have no timeout, like the
-  conversion's own read of the same file.
+  conversion's own read of the same file: if storage stops responding,
+  Cancel ends the batch.
 
 **Why.** Before, the pool was sized once for the largest of the 16 largest
 files *by byte size*. A highly compressible 100 MP panorama of 6 MB among

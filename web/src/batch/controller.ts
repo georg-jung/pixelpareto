@@ -189,8 +189,8 @@ export class BatchController {
   /** Settings of the current run (Continue and Retry reuse them). */
   private runSettings: Settings | null = null;
   private queue: number[] = [];
-  /** Estimated memory per file, from headers read shortly before dispatch (null: reading), per run. */
-  private costs = new Map<number, number | null>();
+  /** Estimated memory per file, from headers read shortly before dispatch (an object while reading), per run. */
+  private costs = new Map<number, number | object>();
   private pool: WorkerPool<BatchItem> | null = null;
   private releaseLock: (() => void) | null = null;
   private completions: Completion[] = [];
@@ -483,7 +483,10 @@ export class BatchController {
       this.pool = new WorkerPool<BatchItem>({
         size,
         budgetBytes: this.deps.budgetBytes,
-        cost: (item) => this.costs.get(item.id) ?? Number.POSITIVE_INFINITY,
+        cost: (item) => {
+          const cost = this.costs.get(item.id);
+          return typeof cost === 'number' ? cost : Number.POSITIVE_INFINITY;
+        },
         createWorker: this.deps.createWorker,
         next: (fits) => this.nextItem(fits),
         run: (item, worker, signal) => this.process(item, worker, signal),
@@ -525,7 +528,7 @@ export class BatchController {
     this.probeAhead();
     const id = this.queue[0] as number;
     const cost = this.costs.get(id);
-    if (cost === undefined || cost === null || !fits(cost)) return undefined;
+    if (typeof cost !== 'number' || !fits(cost)) return undefined;
     this.queue.shift();
     return this.items[id];
   }
@@ -538,10 +541,11 @@ export class BatchController {
     for (const id of this.queue.slice(0, DIMENSIONS_LOOKAHEAD)) {
       const item = this.items[id];
       if (item?.status !== 'queued' || this.costs.has(id)) continue;
-      this.costs.set(id, null);
+      const reading = {}; // marks this read; a newer read or a cleared entry replaces it
+      this.costs.set(id, reading);
       void estimateFile(adapter, item, isMeasured(settings)).then((cost) => {
-        // Ignore reads of an older run, or ones whose entry was cleared meanwhile (resume, retry).
-        if (run !== this.runId || this.costs.get(id) !== null) return;
+        // Ignore reads of an older run, or ones whose entry was cleared or re-read meanwhile (resume, retry).
+        if (run !== this.runId || this.costs.get(id) !== reading) return;
         this.costs.set(id, cost);
         if (this.phase === 'running') this.pool?.pump();
       });
