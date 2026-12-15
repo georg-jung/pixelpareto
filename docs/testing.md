@@ -38,7 +38,9 @@ Debian/Ubuntu `apt install libimage-exiftool-perl libtiff-tools libjpeg-turbo-pr
   `make fixtures` (24 MP, 16-bit).
 - Never commit personal photos. For local checks on your own Lightroom
   exports: `pixelpareto convert --measure --report r.json <dir-of-copies>` and
-  `pixelpareto bench --suite pareto --images <dir>`.
+  `pixelpareto bench --suite pareto --images <dir>` (publish only its
+  `summary.md`). Public test images: `scripts/download-corpus.sh` into the
+  git-ignored `corpus/`.
 
 ## What is not automated
 

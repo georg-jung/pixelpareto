@@ -1,7 +1,7 @@
 # PixelPareto developer commands. `make help` lists them.
 # Everything here also works without make: see the commands in each target.
 
-.PHONY: help setup wasm licenses dev build test test-rust test-web e2e lint fmt deny coverage bench fixtures ci clean
+.PHONY: help setup wasm licenses dev build test test-rust test-web e2e lint fmt deny coverage bench corpus fixtures ci clean
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -50,6 +50,9 @@ coverage: ## Core library line coverage (needs cargo-llvm-cov)
 
 bench: ## Native speed + quality/size benchmarks on synthetic images
 	cargo run --release -p pixelpareto-cli -- bench
+
+corpus: ## Download public test photos into corpus/ (then: bench --suite pareto --images corpus)
+	scripts/download-corpus.sh
 
 fixtures: ## Generate large synthetic TIFFs (24 MP, 16-bit) into fixtures-generated/
 	mkdir -p fixtures-generated

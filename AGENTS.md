@@ -66,4 +66,5 @@ when the tool is missing; CI sets `PIXELPARETO_REQUIRE_TOOLS=1` and
 | Metadata policy | `src/metadata/`, `docs/metadata.md`, `tests/metadata_*.rs` |
 | Batch behavior in the browser | `web/src/batch/`, `web/src/fs/`, `web/test/unit/`, `web/test/e2e/` |
 | UI | `web/src/ui/` (see `web/README.md`) |
+| Benchmarks, encoder comparisons | `crates/pixelpareto-cli/src/bench/`, `docs/benchmarks.md` |
 | CI | `.github/workflows/ci.yml` |
