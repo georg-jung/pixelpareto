@@ -519,7 +519,7 @@ export class BatchController {
   private estimateBytes(item: BatchItem): number {
     const settings = this.runSettings;
     const mode = settings ? jobMode(settings) : 'plain';
-    return estimateJobBytes(this.pixels.get(item.id) ?? fallbackPixels(item.inputBytes), mode);
+    return estimateJobBytes(this.pixels.get(item.id) ?? fallbackPixels(item.inputBytes), mode, item.inputBytes);
   }
 
   /**

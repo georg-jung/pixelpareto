@@ -234,10 +234,13 @@ cores − 1, at most 6, in auto mode, or the user's choice.
   its largest job needed. Workers report `memory.buffer.byteLength` after
   every job; the pool counts that for idle workers, reuses the smallest idle
   worker that already has room, and terminates other idle workers when that
-  makes the next file fit.
+  makes the next file fit. A worker that never converted (its file was
+  skipped or unreadable) keeps its previous mark.
 - **Recycling.** A worker whose high-water mark exceeds 2× the median
-  estimate of the last 16 files is terminated after its job: a panorama
-  must not pin 1.2 GB for the rest of a batch of 24 MP photos.
+  estimate of the last 16 files *and* its share of the budget (budget /
+  worker count) is terminated after its job: a panorama must not pin 1.2 GB
+  for the rest of a batch of 24 MP photos, but a worker that merely grew on
+  a 24 MP file among 6 MP ones stays while there is room.
 - **No deadlock, no starvation.** A file that does not fit waits at the
   head of the queue; smaller files do not overtake it. Once nothing else
   runs, it starts alone, even if it exceeds the budget on its own.
@@ -279,10 +282,14 @@ place the next file's buffers in the holes the previous file left. A worker
 converting alternating 144 MB and 115 MB 24 MP TIFFs grows 322 → 322 → 459
 MiB and then stays (the documented ~470 MB per worker); after a 100 MP
 panorama it stays at 1250 MiB for every later file. The estimates
-therefore cover the reused steady state, not the first job. Input size is
-not modelled: the input buffer is released after decoding, so a fresh peak
-barely depends on it (0.4 MB vs 144 MB file: 296 vs 322 MiB), and its
-effect on fragmentation is in the reused numbers. 8-bit inputs need less.
+therefore cover the reused steady state, not the first job. For ordinary
+exports the input size barely matters: the input buffer is released after
+decoding and its space reused (0.4 MB vs 144 MB file: 296 vs 322 MiB), and
+its effect on fragmentation is in the reused numbers. A file much larger
+than its pixels (layered or multi-page TIFF; the decoder reads only IFD0)
+is different: while decoding, the whole file and the decoded samples are in
+memory, so the estimate is at least BASE + file size + 6 B/px. 8-bit inputs
+need less.
 Progressive mode, effort, quality 99 and conversion to sRGB left the 24 MP
 peak at 322 MiB; forced 4:2:0 lowers it to 289 MiB. `web/test/unit/wasm.test.ts` checks with the real module
 that reused conversions stay within the estimate in every mode.

@@ -29,9 +29,20 @@ export function jobMode(settings: Pick<Settings, 'measure' | 'targetSsimulacra2'
   return settings.measure === 'full' ? 'measure' : 'plain';
 }
 
-/** Estimated peak WASM memory of converting one image on a fresh worker. */
-export function estimateJobBytes(pixels: number, mode: JobMode): number {
-  return BASE_BYTES[mode] + BYTES_PER_PIXEL[mode] * Math.max(0, pixels);
+/** Decoded 16-bit RGB samples per pixel, alive together with the input file while decoding. */
+const DECODED_BYTES_PER_PIXEL = 6;
+
+/**
+ * Estimated memory a worker holds after converting one image. Usually the
+ * per-pixel model; for files much larger than their pixels (layered or
+ * multi-page TIFFs) the decode step dominates: the whole file is in WASM
+ * memory together with the decoded samples.
+ */
+export function estimateJobBytes(pixels: number, mode: JobMode, inputBytes = 0): number {
+  const px = Math.max(0, pixels);
+  const encode = BASE_BYTES[mode] + BYTES_PER_PIXEL[mode] * px;
+  const decode = BASE_BYTES[mode] + Math.max(0, inputBytes) + DECODED_BYTES_PER_PIXEL * px;
+  return Math.max(encode, decode);
 }
 
 /**

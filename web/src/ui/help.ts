@@ -243,7 +243,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Parallel workers',
     body: () => [
       p(
-        'The most photos converted at the same time. Auto leaves one CPU core free when possible and uses at most 6. The number in brackets is how many 24-megapixel photos run at once on this device.',
+        'The most photos converted at the same time. Auto leaves one CPU core free when possible and uses at most 6. The number in brackets is how many 24-megapixel photos run at once on this device without measurement or a quality target.',
       ),
       p(
         'Memory decides how many of these run at once. Before each photo starts, PixelPareto reads its dimensions and estimates the memory it needs: about 0.5 GB for 24 megapixels, and about 0.75 GB with measurement or a quality target. Photos start only while the total fits in half of the device memory. Large panoramas therefore run with fewer photos alongside them, and a photo too large for that budget runs alone. A number you choose here is an upper limit, and the memory check still applies.',

@@ -39,7 +39,6 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
-  /** Update the worker count "Auto" stands for (depends on the planned images). */
 }
 
 interface Option<T extends string> {

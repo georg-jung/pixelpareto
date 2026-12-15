@@ -43,7 +43,10 @@ export interface PoolOptions<J> {
   onError?: (job: J, error: unknown) => void;
 }
 
-/** A worker is recycled when its high-water mark exceeds this many times the typical job. */
+/**
+ * A worker is recycled when its high-water mark exceeds this many times the
+ * typical job and more than its share (budget / size) of the budget.
+ */
 export const RECYCLE_FACTOR = 2;
 /** Jobs whose costs define "typical" (median) for recycling. */
 const RECENT_COSTS = 16;
@@ -123,8 +126,9 @@ export class WorkerPool<J> {
   /**
    * Choose a worker for a job of this cost, or null if it must wait.
    * Prefers the idle worker that already has room (smallest such), else the
-   * largest idle one, else a new one. Idle workers other than the chosen one
-   * are terminated when that makes the job fit (or when it runs alone).
+   * largest idle one, else a new one. Other idle workers (largest first) are
+   * terminated when that makes the job fit, or as many as possible when it
+   * runs alone.
    */
   private admit(cost: number): Pick | null {
     let fits: ConvertWorker | null = null;
@@ -145,7 +149,7 @@ export class WorkerPool<J> {
     let n = 0;
     while (total - freed > this.budget && n < others.length) freed += this.hw(others[n++] as ConvertWorker);
     if (total - freed > this.budget && !alone) return null;
-    for (const w of alone ? others : others.slice(0, n)) this.retire(w);
+    for (const w of others.slice(0, n)) this.retire(w);
     return { worker, total: total - freed };
   }
 
@@ -189,12 +193,16 @@ export class WorkerPool<J> {
         if (!ctrl.signal.aborted) this.opts.onError?.(job, e);
       } finally {
         this.running.delete(job);
-        // The worker reports its real WASM memory; otherwise assume the estimate was reached.
+        // The worker reports its real WASM memory after every conversion
+        // (undefined: it never converted, e.g. the file was skipped). 0 means
+        // its instance crashed and is re-created: assume the estimate.
         const measured = worker.memoryBytes;
-        const high = measured !== undefined && measured > 0 ? measured : Math.max(this.hw(worker), cost);
+        const high =
+          measured === undefined ? this.hw(worker) : measured > 0 ? measured : Math.max(this.hw(worker), cost);
         this.highWater.set(worker, high);
+        // Recycle only a worker far above typical jobs that also holds more than its share of the budget.
         const typical = this.typicalCost();
-        const oversized = typical > 0 && high > RECYCLE_FACTOR * typical;
+        const oversized = typical > 0 && high > RECYCLE_FACTOR * typical && high > this.budget / this.size;
         if (
           ctrl.signal.aborted ||
           this.disposed ||
@@ -248,8 +256,9 @@ export class WorkerPool<J> {
     await Promise.all(entries.map((r) => r.done));
   }
 
-  /** Terminate idle workers (frees their WASM memory). */
+  /** Terminate idle workers (frees their WASM memory) and forget recent job sizes. */
   releaseIdle(): void {
+    this.recentCosts.length = 0;
     for (const w of this.idle.splice(0)) {
       this.highWater.delete(w);
       w.terminate();

@@ -146,6 +146,23 @@ describe('memory-budgeted admission', () => {
     expect(measure).toBeLessThan(plain);
   });
 
+  it('counts the input file for files much larger than their pixels (layered TIFFs)', async () => {
+    // 0.5 MP each, but 30 MB on disk: decoding holds the whole file plus the samples.
+    const files = Array.from({ length: 4 }, (_, i) => input(`${i}.tif`, tiff(1000, 500, 30e6)));
+    const est = estimateJobBytes(5e5, 'plain', 30e6);
+    expect(est).toBe(48 * 1024 ** 2 + 30e6 + 6 * 5e5);
+    expect(est).toBeGreaterThan(estimateJobBytes(5e5, 'plain'));
+    // Room for two by pixels alone, but only one with its input.
+    const budget = 1.5 * est;
+    expect(Math.floor(budget / estimateJobBytes(5e5, 'plain'))).toBeGreaterThanOrEqual(2);
+    const { farm, ctrl } = setup(4, budget);
+    await ctrl.open(folder(files), prefs);
+    ctrl.start(defaultSettings(), prefs);
+    await finishAll(farm, ctrl);
+    expect(ctrl.stats().done).toBe(4);
+    expect(Math.max(...farm.concurrent.map((n) => n.length))).toBe(1);
+  });
+
   it('a photo larger than the whole budget still runs (alone)', async () => {
     const files = [
       input('a.tif', tiff(6000, 4000)),

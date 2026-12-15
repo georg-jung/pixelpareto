@@ -228,14 +228,40 @@ describe('WorkerPool memory budget', () => {
     expect(t.pool.committedBytes).toBe(6);
   });
 
-  it('recycles a worker that grew far beyond typical jobs', async () => {
-    const t = budgeted(2, 100, ['a:2', 'b:2', 'c:2']);
+  it('keeps a grown worker while the budget has room for it', async () => {
+    const t = budgeted(2, 100, ['a:2', 'b:2']);
+    t.farm.memoryFor = (job) => (job.name === 'b:2' ? 10 : 2);
+    t.pool.pump();
+    await flush();
+    await t.finish('b:2'); // 10 > 2 × typical, but below its share of the budget (50)
+    expect(t.farm.terminated).toBe(0);
+  });
+
+  it('a worker whose job never converted keeps no phantom high-water mark', async () => {
+    const farm = new FakeWorkerFarm();
+    const queue = ['a:5'];
+    const pool = new WorkerPool<string>({
+      size: 2,
+      budgetBytes: 10,
+      cost: (job) => Number(job.split(':')[1]),
+      createWorker: farm.create,
+      next: () => queue.shift(),
+      run: async () => undefined, // e.g. the output appeared meanwhile: skipped before converting
+    });
+    pool.pump();
+    await flush();
+    expect(farm.created).toBe(1);
+    expect(pool.committedBytes).toBe(0);
+  });
+
+  it('recycles a worker that grew far beyond typical jobs and its share of the budget', async () => {
+    const t = budgeted(2, 16, ['a:2', 'b:2', 'c:2']);
     t.farm.memoryFor = (job) => (job.name === 'b:2' ? 10 : 2);
     t.pool.pump();
     await flush();
     await t.finish('a:2');
     expect(t.farm.terminated).toBe(0);
-    await t.finish('b:2'); // reported 10 > 2 × the median job (2)
+    await t.finish('b:2'); // reported 10 > 2 × the median job (2) and > 16 / 2
     expect(t.farm.terminated).toBe(1);
     expect(t.pool.committedBytes).toBe(2); // only c (on a's worker) is left
   });
