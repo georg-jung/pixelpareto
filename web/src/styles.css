@@ -195,6 +195,10 @@ code {
   color: var(--accent-ink);
 }
 
+.btn-primary:focus-visible {
+  outline-color: var(--edge);
+}
+
 .btn-primary:hover {
   background: #74ebff;
 }
@@ -749,6 +753,11 @@ code {
   background: var(--surface);
 }
 
+.stat-sub {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .stat-v {
   font-size: 15px;
   font-weight: 650;
@@ -919,7 +928,7 @@ code {
 }
 
 .has-metrics .tr {
-  --cols: 104px minmax(0, 1fr) 84px 84px 76px 64px 64px 76px 26px;
+  --cols: 104px minmax(0, 1fr) 84px 84px 76px 72px 64px 76px 26px;
 }
 
 .td {
@@ -952,6 +961,11 @@ code {
   color: var(--muted);
 }
 
+.th .c-num {
+  letter-spacing: 0.04em;
+  padding: 0 8px;
+}
+
 .tviewport {
   position: relative;
   overflow-y: auto;
@@ -977,7 +991,7 @@ code {
 
 .rowbtn {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   width: 100%;
   min-width: 0;
@@ -994,7 +1008,9 @@ code {
 }
 
 .fname {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  max-width: 100%;
+  line-height: 1.2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1004,7 +1020,8 @@ code {
 }
 
 .fout {
-  flex: 0 1000 auto;
+  flex: 0 100 auto;
+  line-height: 1.2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1763,6 +1780,9 @@ fieldset:disabled .field {
 }
 
 @media (max-width: 620px) {
+  .drop:has(.frontier-fig) {
+    padding-right: 24px;
+  }
   html {
     font-size: 14px;
   }
@@ -1778,7 +1798,7 @@ fieldset:disabled .field {
   }
   .tr,
   .has-metrics .tr {
-    --cols: 92px minmax(0, 1fr) 0 72px 0 0 0 0 22px;
+    --cols: 92px minmax(0, 1fr) 0 84px 0 0 0 0 22px;
   }
   .c-in,
   .c-saved,

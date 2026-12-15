@@ -109,7 +109,7 @@ export function fileTable(ctrl: BatchController): FileTable {
     h('span', { class: 'td c-name', role: 'columnheader' }, 'File'),
     h('span', { class: 'td c-num c-in', role: 'columnheader' }, 'TIFF'),
     h('span', { class: 'td c-num c-out', role: 'columnheader' }, 'JPEG'),
-    h('span', { class: 'td c-num c-saved', role: 'columnheader' }, 'Size'),
+    h('span', { class: 'td c-num c-saved', role: 'columnheader', title: 'JPEG size compared to the TIFF' }, 'Change'),
     h('span', { class: 'td c-num c-metric', role: 'columnheader', title: 'SSIMULACRA2 (higher is better)' }, 'SSIMU2'),
     h('span', { class: 'td c-num c-metric', role: 'columnheader', title: 'PSNR in dB' }, 'PSNR'),
     h('span', { class: 'td c-num c-time', role: 'columnheader' }, 'Time'),
@@ -403,7 +403,7 @@ export function fileTable(ctrl: BatchController): FileTable {
     const extra = expIndex >= 0 ? detailHeight : 0;
     setAttr(table, 'aria-rowcount', String(filtered.length + 1 + (expIndex >= 0 ? 1 : 0)));
     spacer.style.height = `${filtered.length * ROW_H + extra}px`;
-    const maxVisibleHeight = Math.min(filtered.length * ROW_H + extra, Math.max(320, window.innerHeight * 0.62));
+    const maxVisibleHeight = Math.min(filtered.length * ROW_H + extra, Math.max(320, window.innerHeight * 0.7));
     viewport.style.height = `${Math.max(ROW_H * Math.min(filtered.length, 3), maxVisibleHeight)}px`;
 
     const top = viewport.scrollTop;

@@ -132,3 +132,16 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
   expect([...(downloads[0]?.bytes.subarray(0, 2) ?? [])]).toEqual([0xff, 0xd8]);
   expect(foreign).toEqual([]);
 });
+
+test('explains clearly when WebAssembly SIMD is missing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = WebAssembly.validate;
+    WebAssembly.validate = (bytes: BufferSource) => {
+      const b = new Uint8Array(bytes instanceof ArrayBuffer ? bytes : (bytes as ArrayBufferView).buffer);
+      // The SIMD probe contains the 0xfd (SIMD) opcode prefix.
+      return b.includes(0xfd) ? false : original(bytes);
+    };
+  });
+  await page.goto('./');
+  await expect(page.getByRole('alert').filter({ hasText: 'SIMD' })).toContainText('lacks WebAssembly SIMD');
+});

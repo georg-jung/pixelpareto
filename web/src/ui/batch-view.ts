@@ -229,6 +229,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
       return { el: h('div', { class: 'stat' }, h('span', { class: 'stat-l label' }, label), v), v };
     };
     const thr = stat('Throughput');
+    const thrSub = h('span', { class: 'stat-sub mono' });
+    thr.el.append(thrSub);
     const size = stat('TIFF → JPEG');
     const quality = stat('Avg. SSIMULACRA2');
     const elapsed = stat('Elapsed');
@@ -271,12 +273,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
         if (st.skipped) parts.push(`${fmt.count(st.skipped)} skipped`);
         setText(counts, parts.join(' · '));
         setText(eta, phase === 'running' ? `ETA ${fmt.duration(st.etaSeconds)}` : '');
-        setText(
-          thr.v,
-          st.mpPerSecond === null
-            ? '—'
-            : `${fmt.fixed(st.mpPerSecond, 1)} MP/s · ${fmt.fixed(st.filesPerMinute, 1)}/min`,
-        );
+        setText(thr.v, st.mpPerSecond === null ? '—' : `${fmt.fixed(st.mpPerSecond, 1)} MP/s`);
+        setText(thrSub, st.filesPerMinute === null ? '' : `${fmt.fixed(st.filesPerMinute, 0)} files/min`);
         setText(size.v, st.done ? `${fmt.bytes(st.inputBytesDone)} → ${fmt.bytes(st.outputBytesDone)}` : '—');
         setText(quality.v, st.avgSsimulacra2 === null ? 'off' : fmt.fixed(st.avgSsimulacra2, 1));
         quality.el.hidden = st.avgSsimulacra2 === null;

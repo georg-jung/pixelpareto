@@ -9,7 +9,9 @@
       "!test-results",
       "!playwright-report",
       "!src/wasm",
-      "!public/third-party-licenses.html"
+      "!public/third-party-licenses.html",
+      "!**/*.md",
+      "!screenshots"
     ]
   },
   "formatter": {

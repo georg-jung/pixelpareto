@@ -190,9 +190,13 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const guideBtn = h(
     'button',
     { type: 'button', class: 'btn btn-quiet btn-small' },
-    h('span', { class: 'wide-only' }, 'Lightroom export'),
-    h('span', { class: 'narrow-only' }, 'LR'),
-    ' guide',
+    h(
+      'span',
+      null,
+      h('span', { class: 'wide-only' }, 'Lightroom export '),
+      h('span', { class: 'narrow-only' }, 'LR '),
+      'guide',
+    ),
   );
   guideBtn.addEventListener('click', () =>
     openDialog({ title: 'Exporting from Lightroom Classic', body: [lightroomSteps(), lightroomNote()] }),
