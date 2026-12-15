@@ -260,7 +260,7 @@ export const HELP: Record<string, HelpTopic> = {
         'The comparison encodes one photo exactly as the batch would, with the settings on the right, and shows it next to the original. Size, SSIMULACRA2 and PSNR are those of the JPEG the batch would write with these settings, metadata included.',
       ),
       p(
-        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (about 2 seconds per megapixel). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. A measurement or target search still running for old settings is abandoned: the photo is opened again, which is faster than waiting.',
+        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (about 2 seconds per megapixel). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. Measuring runs alongside, so you can pan, zoom and switch views meanwhile. A measurement or target search still running for old settings is abandoned.',
       ),
       h(
         'ul',

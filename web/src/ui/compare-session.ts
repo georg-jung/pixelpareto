@@ -4,18 +4,19 @@
  *
  * Each settings change restarts a debounce timer. When it fires, the photo
  * is encoded (size and pixels appear), then measured (SSIMULACRA2, PSNR).
- * Measuring is slow in WebAssembly (about 2 s per megapixel), so it is a
- * separate step.
+ * Measuring is slow in WebAssembly (about 2 s per megapixel) and a WASM
+ * call blocks its worker, so it runs in a second, short-lived worker that
+ * opens the photo itself and gets the JPEG: the view worker stays free to
+ * render while it runs.
  *
  * Cancellation: the worker drops queued requests that newer ones replace.
  * An encode for older settings that finishes anyway is shown (labelled
  * with its settings, because the worker's pixels are now that JPEG) but not
- * measured. A WASM call cannot
- * be interrupted, though. A plain encode that is already running is left to
- * finish. A running measurement or target search (many encodes and
- * measurements) is abandoned by terminating the worker and opening the
- * photo in a new one. Reading and decoding the photo again is much faster
- * than waiting.
+ * measured. A WASM call cannot be interrupted, though: a plain encode that
+ * is already running is left to finish; a running measurement is abandoned
+ * by terminating its worker; a running target search (many encodes and
+ * measurements) by replacing the view worker and opening the photo again,
+ * which is much faster than waiting.
  */
 
 import type { Settings } from '../settings/model';
@@ -69,7 +70,7 @@ export interface SessionState {
 }
 
 export interface SessionDeps {
-  /** Creates a worker; called again to replace one that is busy with outdated work. */
+  /** Creates a worker: the view's, one per measurement, and replacements. */
   backend: () => CompareBackend;
   /** Encoder settings: the panel's, with the comparison's choices on top. */
   settings: Settings;
@@ -81,7 +82,7 @@ export interface SessionDeps {
 
 /** What the worker is doing for this session. */
 interface Busy {
-  kind: 'open' | 'encode' | 'measure';
+  kind: 'open' | 'encode';
   /** A target search (several encodes and measurements). */
   slow: boolean;
 }
@@ -94,6 +95,8 @@ export class CompareSession {
   /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
   private busy: Busy | null = null;
+  /** The worker measuring the last encode, if any. */
+  private measurer: CompareBackend | null = null;
   /** The worker failed as a whole; the next run replaces it. */
   private broken = false;
   private closed = false;
@@ -132,6 +135,7 @@ export class CompareSession {
 
   private reset(): void {
     this.cancelTimer();
+    this.stopMeasuring();
     Object.assign(this.state, {
       phase: 'opening',
       info: null,
@@ -150,6 +154,7 @@ export class CompareSession {
     this.cancelTimer();
     // Whatever is on its way is for older settings.
     this.request += 1;
+    this.stopMeasuring();
     if (this.state.phase !== 'opening') {
       this.state.phase = 'encoding';
       this.state.progress = 0;
@@ -172,9 +177,9 @@ export class CompareSession {
     if (!file) return;
     const stale = () => n !== this.request || this.closed;
 
-    if (this.broken || (this.busy && (this.busy.kind === 'measure' || this.busy.slow))) {
-      // Abandon slow, outdated work (a new worker is faster than waiting),
-      // or replace a worker that failed.
+    if (this.broken || this.busy?.slow) {
+      // Abandon an outdated target search (a new worker is faster than
+      // waiting), or replace a worker that failed.
       this.backend.terminate();
       this.backend = this.deps.backend();
       this.busy = null;
@@ -255,11 +260,18 @@ export class CompareSession {
 
     this.state.phase = 'measuring';
     this.emit();
-    const measured = working({ kind: 'measure', slow: true });
-    const m = await backend.measure();
-    measured();
-    if (!m.ok) return failed(m);
+    this.stopMeasuring();
+    const measurer = this.deps.backend();
+    this.measurer = measurer;
+    const opened = await measurer.open(file, settings.color);
+    const m = opened.ok ? await measurer.measure(e.value.jpeg) : opened;
+    measurer.terminate();
+    if (this.measurer === measurer) this.measurer = null;
     if (stale()) return;
+    if (!m.ok) {
+      if (!m.cancelled) this.fail(m);
+      return;
+    }
     this.state.report = { ...e.value.report, metrics: m.value };
     this.state.phase = 'ready';
     this.emit();
@@ -292,6 +304,11 @@ export class CompareSession {
     void this.run(true);
   }
 
+  private stopMeasuring(): void {
+    this.measurer?.terminate();
+    this.measurer = null;
+  }
+
   private cancelTimer(): void {
     if (this.timer !== null) {
       this.clearTimer(this.timer);
@@ -303,6 +320,7 @@ export class CompareSession {
   close(): void {
     this.closed = true;
     this.cancelTimer();
+    this.stopMeasuring();
     this.backend.terminate();
   }
 }

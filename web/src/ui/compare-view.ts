@@ -25,7 +25,7 @@ import {
   type Settings,
 } from '../settings/model';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
-import type { RenderLayer, RenderRequest } from '../worker/protocol';
+import { RENDER_LAYERS, type RenderLayer, type RenderRequest } from '../worker/protocol';
 import {
   centered,
   clampView,
@@ -614,6 +614,15 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     }
   }
 
+  /**
+   * Layers kept sharp at 100%/200%: the visible ones, plus original and JPEG
+   * always, so flipping between them never shows a gap or a blurry frame.
+   */
+  function croppedLayers(): RenderLayer[] {
+    const shown = visibleLayers();
+    return [...shown, ...(['source', 'jpeg'] as const).filter((l) => !shown.includes(l))];
+  }
+
   /** What a layer should show now; null when there is nothing to show yet. */
   function keyFor(layer: RenderLayer): string | null {
     if (!state || !img) return null;
@@ -728,17 +737,20 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     layout();
     if (!img) return;
     const shown = visibleLayers();
+    const cropped = croppedLayers();
     for (const [name, l] of Object.entries(layers) as [RenderLayer, LayerEl][]) {
-      if (shown.includes(name)) continue;
-      // Hidden layers give their memory back.
-      if (l.ovKey || l.detKey) {
-        clearCanvas(l.ov);
+      if (cropped.includes(name)) continue;
+      // A hidden difference layer keeps its overview but gives back its crop.
+      if (l.detKey) {
         clearCanvas(l.det);
-        l.ovKey = l.detKey = '';
+        l.detKey = '';
         l.detRect = null;
       }
     }
-    for (const layer of shown) {
+    // Overviews of all layers, visible ones first: switching views is then
+    // instant, even while the worker is busy encoding.
+    const all = [...shown, ...RENDER_LAYERS.filter((l) => !shown.includes(l))];
+    for (const layer of all) {
       const key = keyFor(layer);
       if (key === null) continue;
       // An overview of an older key stays visible until the new one arrives.
@@ -746,7 +758,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     }
     if (view.zoom !== 'fit') {
       const details = () => {
-        for (const layer of visibleLayers()) {
+        for (const layer of croppedLayers()) {
           const key = keyFor(layer);
           if (key !== null) void requestDetail(layer, key);
         }

@@ -149,10 +149,13 @@ export type ToCompareWorker =
   | InitRequest
   /** Decode and prepare the image. The Blob is kept to re-prepare it when the color handling changes. */
   | { type: 'open'; id: number; input: Blob; color: Settings['color'] }
-  /** Encode with these settings. A newer encode drops older queued encodes and measurements. */
+  /** Encode with these settings. A newer encode drops older queued ones. */
   | { type: 'encode'; id: number; settings: Settings }
-  /** Measure the last encode. */
-  | { type: 'measure'; id: number }
+  /**
+   * Measure a JPEG of the open image. The view sends this to a second,
+   * short-lived worker, so the slow measurement never delays rendering.
+   */
+  | { type: 'measure'; id: number; jpeg: ArrayBuffer }
   /** Render pixels. A newer render with the same `slot` drops older queued ones. */
   | { type: 'render'; id: number; slot: string; request: RenderRequest };
 
@@ -162,7 +165,7 @@ export type FromCompareWorker =
   | { type: 'progress'; id: number; stage: number; fraction: number }
   | { type: 'opened'; id: number; info: PreviewInfo }
   /** `info` is set when the image was prepared again for another color handling. */
-  | { type: 'encoded'; id: number; report: ConversionReport; info?: PreviewInfo }
+  | { type: 'encoded'; id: number; report: ConversionReport; jpeg: ArrayBuffer; info?: PreviewInfo }
   | { type: 'measured'; id: number; metrics: Metrics }
   | { type: 'rendered'; id: number; pixels: ArrayBuffer; width: number; height: number }
   | { type: 'failed'; id: number; code: string; message: string }

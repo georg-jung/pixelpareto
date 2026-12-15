@@ -9,9 +9,9 @@
  *    `{code, message}`); `pp_result_clear()` frees them.
  *
  * Comparison view: `pp_preview_open` (owns the input like `pp_convert`),
- * `pp_preview_encode`, `pp_preview_measure`, `pp_preview_render` (RGBA in
- * the bytes slot) and `pp_preview_close`; see the module docs of the Rust
- * crate.
+ * `pp_preview_encode` (the JPEG in the bytes slot), `pp_preview_measure`
+ * (borrows a JPEG), `pp_preview_render` (RGBA in the bytes slot) and
+ * `pp_preview_close`; see the module docs of the Rust crate.
  *
  * Imports (module "env"): `pp_now()`, `pp_progress(stage, fraction)`,
  * `pp_panic(ptr, len)`. Runs anywhere WebAssembly runs (worker or Node).
@@ -45,7 +45,7 @@ interface Exports {
     outH: number,
     gain: number,
   ): number;
-  pp_preview_measure(): number;
+  pp_preview_measure(jpeg: number, jpegLen: number): number;
   pp_preview_close(): void;
 }
 
@@ -252,18 +252,22 @@ export class Converter {
   }
 
   /** Encode the open image; the report carries metrics only in target mode. */
-  previewEncode(settings: Settings): PreviewResult<ConversionReport> {
+  previewEncode(settings: Settings): PreviewResult<{ report: ConversionReport; jpeg: ArrayBuffer }> {
     const s = this.settingsIn(settings);
     if (!s) return { ok: false, code: 'out-of-memory', message: 'Not enough memory.' };
     const status = this.guard(() => this.x.pp_preview_encode(s.ptr, s.len));
     this.guard(() => this.x.pp_free(s.ptr, s.len));
-    const r = this.takeResult<ConversionReport>(status, false);
-    return r.ok ? { ok: true, value: r.value.doc } : r;
+    const r = this.takeResult<ConversionReport>(status, true);
+    return r.ok ? { ok: true, value: { report: r.value.doc, jpeg: r.value.bytes ?? new ArrayBuffer(0) } } : r;
   }
 
-  /** PSNR and SSIMULACRA2 of the last encode (slow: about 2 s per megapixel). */
-  previewMeasure(): PreviewResult<Metrics> {
-    const status = this.guard(() => this.x.pp_preview_measure());
+  /** PSNR and SSIMULACRA2 of a JPEG of the open image (slow: about 2 s per megapixel). */
+  previewMeasure(jpeg: ArrayBuffer): PreviewResult<Metrics> {
+    const ptr = this.guard(() => this.x.pp_alloc(jpeg.byteLength) >>> 0);
+    if (ptr === 0) return { ok: false, code: 'out-of-memory', message: 'Not enough memory.' };
+    new Uint8Array(this.x.memory.buffer, ptr, jpeg.byteLength).set(new Uint8Array(jpeg));
+    const status = this.guard(() => this.x.pp_preview_measure(ptr, jpeg.byteLength));
+    this.guard(() => this.x.pp_free(ptr, jpeg.byteLength));
     const r = this.takeResult<Metrics>(status, false);
     return r.ok ? { ok: true, value: r.value.doc } : r;
   }
