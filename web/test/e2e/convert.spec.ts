@@ -11,6 +11,7 @@ import {
   listFolder,
   openFolder,
   readBytes,
+  setLevel,
   setStoredPrefs,
   startAndFinish,
   withoutRelaxedSimd,
@@ -50,7 +51,7 @@ test('converts a folder: names, valid JPEGs, collisions, existing files, sources
   await expect(page.getByText('renamed to avoid a name collision')).toBeVisible();
 
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText(/Converted 4 photos/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 4 photos converted.');
 
   const names = (await listFolder(page, 'shoot')).map((e) => e.path);
   expect(names).toEqual([
@@ -95,6 +96,8 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   await expect(page.locator('.fact-main .fact-n')).toHaveText('0');
   await expect(page.getByText('Every source image in this folder already has its JPEG')).toBeVisible();
   await expect(page.getByText('To convert them again, choose Replace')).toBeVisible();
+  // Simple does not show the choice: the message says where it is.
+  await expect(page.locator('.plan-empty')).toContainText('under Photographer → "Existing JPEGs"');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
 
   await setStoredPrefs(page, { existingPolicy: 'keepBoth' });
@@ -178,6 +181,7 @@ test('Start distinguishes an empty leftover from one existing JPEG', async ({ pa
   await startAndFinish(page);
 
   await writeFolder(page, 'leftover', [{ path: 'b.tif', tiff: small(2) }]);
+  await setLevel(page, 'Photographer');
   await page.getByRole('group', { name: 'Existing JPEGs' }).getByText('Replace', { exact: true }).click();
   await openFolder(page, 'leftover');
   await expect(page.locator('#start')).toHaveText('Replace 1 JPEG and start');
@@ -193,7 +197,7 @@ test('invalid files fail with a reason, valid ones succeed, retry works', async 
   ]);
   await openFolder(page, 'mixed');
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText(/Converted 2 photos/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted.');
   await expect(page.locator('.failed-box')).toContainText('2 files failed');
   const names = (await listFolder(page, 'mixed')).map((e) => e.path);
   expect(names).toEqual(['cut.tif', 'fake.tif', 'good.jpg', 'good.tif', 'good2.jpg', 'good2.tif']);
@@ -333,6 +337,7 @@ test('without relaxed SIMD (Safari) the plain SIMD build converts and measures',
 
 test('target SSIMULACRA2 mode: quality is only the start, details show the search', async ({ page }) => {
   await gotoApp(page);
+  await setLevel(page, 'Expert');
   await page.getByText('Encoder details').click();
   await page.getByRole('switch', { name: /Target quality/ }).check();
   await expect(page.getByRole('spinbutton', { name: 'Target SSIMULACRA2 score' })).toHaveValue('85');
@@ -387,4 +392,34 @@ test('metadata of a Lightroom-style TIFF survives, GPS and place names do not', 
   await expect(detail).toContainText('GPS location');
   await expect(detail).toContainText(/Location\s*removed/);
   await expect(detail).toContainText('ProPhoto RGB');
+});
+
+test('Minimal photo information keeps creator and copyright but no capture data', async ({ page }) => {
+  const fixture = readFileSync(
+    fileURLToPath(new URL('../../../crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif', import.meta.url)),
+  );
+  // The fixture has capture data and camera names to lose.
+  expect(fixture.includes('2024:06:01')).toBe(true);
+  expect(fixture.includes('Fictional Optics')).toBe(true);
+
+  await gotoApp(page);
+  await setLevel(page, 'Photographer');
+  await page.getByRole('group', { name: 'Photo information' }).getByText('Minimal', { exact: true }).click();
+  await writeFolder(page, 'minimal', [{ path: 'lr.tif', base64: fixture.toString('base64') }]);
+  await openFolder(page, 'minimal');
+  await startAndFinish(page);
+
+  const jpeg = await readBytes(page, 'minimal', 'lr.jpg');
+  const exif = jpegExif(jpeg);
+  expect(exif?.ascii(TAG.Artist)).toBe('Erika Example');
+  expect(exif?.ascii(TAG.Copyright)).toBe('(c) 2024 Erika Example');
+  expect(exif?.tags.has(TAG.Make)).toBe(false);
+  expect(exif?.tags.has(TAG.GpsIfd)).toBe(false);
+  const text = Buffer.from(jpeg).toString('latin1');
+  expect(text).toContain('<dc:rights>'); // XMP with copyright only
+  expect(text).toContain('ICC_PROFILE');
+  // No capture date (Exif or XMP), camera, lens, keywords or title.
+  for (const gone of ['2024:06:01', '2024-06-01', 'Fictional', 'lighthouse', 'Lighthouse at dusk']) {
+    expect(text).not.toContain(gone);
+  }
 });

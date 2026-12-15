@@ -1,6 +1,9 @@
 /**
- * Settings sidebar: presets, quality, encoder, color, metadata, measurement
- * and batch preferences. Built once; `sync()` reflects the current state.
+ * Settings sidebar: the level switch (Simple · Photographer · Expert), then
+ * the controls of the chosen level. All three views are built once over the
+ * same settings and shown or hidden; `sync()` reflects the current state.
+ * Expert (this file) has every control; Simple and Photographer live in
+ * settings-levels.ts.
  */
 
 import type { ExistingPolicy } from '../batch/naming';
@@ -13,18 +16,35 @@ import {
   DEFAULT_TARGET,
   type Effort,
   effectiveChroma,
+  type Level,
   MAX_TARGET,
   MAX_WORKERS,
   type MetadataSettings,
   MIN_TARGET,
+  POLICY_VALUES,
   type Prefs,
   type Progressive,
   resolveChroma,
   type Settings,
 } from '../settings/model';
-import { applyPreset, detectPreset, PRESETS } from '../settings/presets';
+import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setAttr, setText } from './dom';
+import {
+  gpsNeedsExifHint,
+  hiddenNote,
+  type Kit,
+  POLICY_LABEL,
+  photographerView,
+  presetRadios,
+  simpleView,
+  slot,
+} from './settings-levels';
+
+export interface Option<T extends string> {
+  value: T;
+  label: string;
+}
 
 export interface SettingsPanelDeps {
   get(): { settings: Settings; prefs: Prefs };
@@ -32,6 +52,10 @@ export interface SettingsPanelDeps {
   setPrefs(p: Prefs): void;
   reset(): void;
   autoWorkers: number;
+  /** JPEGs are downloaded instead of written next to the originals. */
+  downloads: boolean;
+  /** Open the comparison view (the button in Simple and Photographer). */
+  compare(): void;
 }
 
 export interface SettingsPanel {
@@ -39,17 +63,13 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
-}
-
-interface Option<T extends string> {
-  value: T;
-  label: string;
-  hint?: string;
+  /** Whether a folder with images is open and the comparison can start. */
+  setCompareEnabled(enabled: boolean): void;
 }
 
 export function qualityHint(q: number): string {
   if (q >= 95) return 'Very high quality, for close scrutiny and printing.';
-  if (q >= 88) return 'High quality: differences show only on close inspection.';
+  if (q >= 87) return 'High quality: differences show only on close inspection.';
   if (q >= 75) return 'Good quality; fine artifacts visible under scrutiny.';
   return 'Artifacts likely in smooth areas such as skies.';
 }
@@ -61,11 +81,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   const updS = (patch: Partial<Settings>) => deps.setSettings({ ...st(), ...patch });
   const updP = (patch: Partial<Prefs>) => deps.setPrefs({ ...pf(), ...patch });
 
-  function sectionHead(title: string, topic: string | null, extra?: Child): HTMLElement {
+  function sectionHead(title: string, topic: string | null, extra?: Child, id?: string): HTMLElement {
     return h(
       'div',
       { class: 'sec-head' },
-      h('h3', { class: 'label' }, title),
+      h('h3', { class: 'label', id }, title),
       extra ?? null,
       topic ? helpButton(topic, title) : null,
     );
@@ -75,7 +95,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   function segmented<T extends string>(
     legend: string,
     options: readonly Option<T>[],
-    get: () => T,
+    get: () => T | null,
     set: (v: T) => void,
     opts: { topic?: string; cols?: number; visibleLegend?: boolean } = {},
   ): HTMLFieldSetElement {
@@ -130,50 +150,48 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     );
   }
 
+  // ---------------------------------------------------------- levels kit
+  const compareButtons: HTMLButtonElement[] = [];
+  const kit: Kit = {
+    st,
+    pf,
+    setS: (s) => deps.setSettings(s),
+    updS,
+    setLevel: (level) => {
+      updP({ level });
+      kit.focusLevel();
+    },
+    focusLevel: () => levelSwitch.querySelector<HTMLInputElement>('input:checked')?.focus(),
+    onSync: (f) => syncers.push(f),
+    downloads: deps.downloads,
+    sectionHead,
+    segmented,
+    toggle,
+    compareButton() {
+      const b = h(
+        'button',
+        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
+        'Compare quality on one of your photos…',
+      );
+      b.addEventListener('click', () => deps.compare());
+      compareButtons.push(b);
+      return b;
+    },
+  };
+
   // ---------------------------------------------------------- presets
-  const presetName = nextId('preset');
-  const presetInputs = PRESETS.map((p) => {
-    const input = h('input', { type: 'radio', name: presetName, value: p.id, class: 'sr-only' });
-    input.addEventListener('change', () => {
-      if (input.checked) deps.setSettings(applyPreset(st(), p.id));
-    });
-    return { p, input };
-  });
+  const presetHead = nextId('preset-h');
   const customBadge = h('span', { class: 'custom-tag', 'aria-live': 'polite' });
   const presetSection = h(
     'section',
-    { class: 'sec', 'aria-labelledby': `${presetName}-h` },
-    h(
-      'div',
-      { class: 'sec-head' },
-      h('h3', { class: 'label', id: `${presetName}-h` }, 'Preset'),
-      customBadge,
-      helpButton('preset', 'Presets'),
-    ),
-    h(
-      'div',
-      { class: 'presets', role: 'radiogroup', 'aria-labelledby': `${presetName}-h` },
-      ...presetInputs.map(({ p, input }) =>
-        h(
-          'label',
-          { class: 'preset' },
-          input,
-          h(
-            'span',
-            { class: 'preset-face' },
-            h('span', { class: 'preset-name' }, p.name),
-            h('span', { class: 'preset-meta mono' }, `Q${p.values.quality} · ${chromaLabel(p.values.chroma)}`),
-            h('span', { class: 'preset-sum' }, p.summary),
-          ),
-        ),
-      ),
-    ),
+    { class: 'sec' },
+    sectionHead('Preset', 'preset', customBadge, presetHead),
+    presetRadios(kit, 'tiles', presetHead),
   );
   syncers.push(() => {
-    const id = detectPreset(st());
-    for (const { p, input } of presetInputs) input.checked = p.id === id;
-    setText(customBadge, id === 'custom' ? 'Custom' : '');
-    setAttr(customBadge, 'hidden', id !== 'custom');
+    const custom = detectPreset(st()) === 'custom';
+    setText(customBadge, custom ? 'Custom' : '');
+    setAttr(customBadge, 'hidden', !custom);
   });
 
   // ---------------------------------------------------------- quality
@@ -374,11 +392,17 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         'GPS location',
         'Off: coordinates and place fields are removed (not places typed into captions or keywords).',
       ),
-      md('xmp', 'XMP (title, keywords, rating, copyright)'),
+      gpsNeedsExifHint(kit),
+      md('xmp', 'XMP (title, keywords, rating)'),
       md('editHistory', 'Edit history (Lightroom develop settings)'),
       md('iptc', 'IPTC'),
       md('dpi', 'Print resolution (DPI)'),
       md('serialNumbers', 'Camera & lens serial numbers'),
+      md(
+        'copyright',
+        'Creator and copyright',
+        'Kept even with EXIF, XMP or IPTC off; off removes it from all of them.',
+      ),
     ),
   );
 
@@ -391,7 +415,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       'Measure SSIMULACRA2 & PSNR',
       () => st().measure === 'full',
       (v) => updS({ measure: v ? 'full' : 'off' }),
-      'Roughly triples conversion time for 24 MP photos. Always on in target mode.',
+      'Roughly triples conversion time (much more in Safari). Always on in target mode.',
     ),
   );
 
@@ -408,33 +432,14 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- batch prefs
-  const workersId = nextId('workers');
-  const autoOption = h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`);
-  const workers = h(
-    'select',
-    { id: workersId, class: 'select mono' },
-    autoOption,
-    ...Array.from({ length: MAX_WORKERS }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))),
-  );
-  workers.addEventListener('change', () => {
-    updP({ workers: workers.value === 'auto' ? 'auto' : Number(workers.value) });
-  });
-  syncers.push(() => {
-    const w = pf().workers;
-    workers.value = w === 'auto' ? 'auto' : String(w);
-  });
-
-  const prefsFieldset = h(
+  /** Existing JPEGs and subfolders: one node, shown in Photographer or Expert. */
+  const files = h(
     'fieldset',
     { class: 'lockable' },
     h('legend', { class: 'sr-only' }, 'Folder options'),
     segmented<ExistingPolicy>(
       'Existing JPEGs',
-      [
-        { value: 'skip', label: 'Skip' },
-        { value: 'keepBoth', label: 'Keep both' },
-        { value: 'replace', label: 'Replace' },
-      ],
+      POLICY_VALUES.map((v) => ({ value: v, label: POLICY_LABEL[v] })),
       () => pf().existingPolicy,
       (v) => updP({ existingPolicy: v }),
       { topic: 'existing' },
@@ -451,11 +456,27 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     ),
   );
 
+  const workersId = nextId('workers');
+  const autoOption = h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`);
+  const workers = h(
+    'select',
+    { id: workersId, class: 'select mono' },
+    autoOption,
+    ...Array.from({ length: MAX_WORKERS }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))),
+  );
+  workers.addEventListener('change', () => {
+    updP({ workers: workers.value === 'auto' ? 'auto' : Number(workers.value) });
+  });
+  syncers.push(() => {
+    const w = pf().workers;
+    workers.value = w === 'auto' ? 'auto' : String(w);
+  });
+
   const filesSection = h(
     'section',
     { class: 'sec' },
     sectionHead('Files & performance', null),
-    prefsFieldset,
+    slot('files'),
     h(
       'div',
       { class: 'field field-row' },
@@ -465,6 +486,42 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     ),
   );
 
+  // ---------------------------------------------------------- levels
+  const views: Record<Level, HTMLElement> = {
+    simple: simpleView(kit),
+    photographer: photographerView(kit),
+    expert: h('div', { class: 'level-view' }, encoderFieldset, filesSection),
+  };
+  const shared = { files, note: hiddenNote(kit) };
+  const levelSwitch = h(
+    'div',
+    { class: 'level-switch' },
+    segmented<Level>(
+      'Settings level',
+      [
+        { value: 'simple', label: 'Simple' },
+        { value: 'photographer', label: 'Photographer' },
+        { value: 'expert', label: 'Expert' },
+      ],
+      () => pf().level,
+      (level) => updP({ level }),
+      { visibleLegend: false },
+    ),
+  );
+  /** Shared controls move into the visible level's slot (they stay in the panel otherwise). */
+  function placeShared(level: Level): void {
+    for (const [name, node] of Object.entries(shared)) {
+      const target = views[level].querySelector(`[data-slot="${name}"]`);
+      if (target && node.parentElement !== target) target.append(node);
+    }
+  }
+  placeShared('photographer');
+  syncers.push(() => {
+    const level = pf().level;
+    for (const [k, v] of Object.entries(views)) v.hidden = k !== level;
+    placeShared(level);
+  });
+
   const lockNote = h('p', { class: 'lock-note', hidden: true }, 'Settings are locked while a batch runs.');
   const resetBtn = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'Reset to defaults');
   resetBtn.addEventListener('click', () => deps.reset());
@@ -473,23 +530,35 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'aside',
     { class: 'sidebar', 'aria-label': 'Settings' },
     h('div', { class: 'sidebar-head' }, h('h2', { class: 'sidebar-title' }, 'Settings'), resetBtn),
+    levelSwitch,
     lockNote,
-    encoderFieldset,
-    filesSection,
+    views.simple,
+    views.photographer,
+    views.expert,
   );
 
-  // Disable the settings themselves so the explanation buttons remain usable.
-  const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.lockable input, .lockable select');
+  let compareEnabled = false;
+  let locked = false;
   return {
     el,
     sync() {
       for (const f of syncers) f();
     },
-    setLocked(locked: boolean) {
-      if (resetBtn.disabled === locked) return;
-      for (const control of controls) control.disabled = locked;
-      resetBtn.disabled = locked;
-      lockNote.hidden = !locked;
+    setLocked(on: boolean) {
+      if (locked === on) return;
+      locked = on;
+      // Disable the settings themselves so the explanation buttons remain usable.
+      const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+        '.lockable input, .lockable select, .lockable button:not(.help)',
+      );
+      for (const control of controls) control.disabled = on;
+      resetBtn.disabled = on;
+      lockNote.hidden = !on;
+    },
+    setCompareEnabled(enabled: boolean) {
+      if (compareEnabled === enabled) return;
+      compareEnabled = enabled;
+      for (const b of compareButtons) b.disabled = !enabled;
     },
   };
 }

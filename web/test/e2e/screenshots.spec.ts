@@ -40,7 +40,7 @@ test('@layout screenshots', async ({ page }, info) => {
   await gotoApp(page);
   await shot(page, '1-empty', p, p === 'narrow');
 
-  await setStoredPrefs(page, { workers: 2 }, { measure: 'full' });
+  await setStoredPrefs(page, { workers: 2, level: 'simple' }, { measure: 'full' });
   const files = shoot(24);
   files.push({ path: '2026-06-14_0003_Market.jpg', text: 'existing' });
   files.push({ path: 'broken-export.tif', text: 'not an image' });

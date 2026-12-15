@@ -6,12 +6,14 @@
 import type { BatchController, Phase, Stats } from '../batch/controller';
 import { itemProgress } from '../batch/controller';
 import type { Capabilities } from '../capabilities';
+import type { Level } from '../settings/model';
 import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
-import { h, replace, setAttr, setText } from './dom';
+import { type Child, h, replace, setAttr, setText } from './dom';
 import * as fmt from './format';
 import { lightroomNote, lightroomSteps } from './lightroom';
 import { frontierFigure } from './logo';
+import { existingJpegsPlace } from './settings-levels';
 
 export interface BatchViewDeps {
   ctrl: BatchController;
@@ -25,6 +27,8 @@ export interface BatchViewDeps {
   /** Continue a cancelled run with its original plan and settings. */
   continueRun(): void;
   settingsSummary(): string;
+  /** The settings level, which also decides how much of the result is shown. */
+  level(): Level;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
   /** Open the comparison view on the first planned photo. */
@@ -45,6 +49,26 @@ interface PhaseView {
 
 function folderLabel(name: string): string {
   return `${name}/`;
+}
+
+/** Simple and Photographer: what was made (the ✓ is decoration). */
+function briefHeadline(st: Stats, cancelled: boolean, downloads: boolean): Child[] {
+  const unit = downloads ? 'JPEG' : 'photo';
+  const made = downloads ? 'offered for download' : 'converted';
+  if (cancelled) return [`Cancelled. ${fmt.plural(st.done, unit)} ${made}.`];
+  if (st.done === 0 && st.failed === 0) return ['Nothing to convert.'];
+  if (st.done === 0) return [`No ${unit}s ${made}.`];
+  return [h('span', { 'aria-hidden': 'true' }, '✓ '), `${fmt.plural(st.done, unit)} ${made}.`];
+}
+
+/** Expert: the headline with the time. */
+function fullHeadline(st: Stats, cancelled: boolean, downloads: boolean): string {
+  const took = st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : '';
+  if (cancelled) return `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${downloads ? 'offered for download' : 'written'}.`;
+  if (st.done === 0 && st.failed === 0) return 'Nothing to convert.';
+  return downloads
+    ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${took}.`
+    : `Converted ${fmt.plural(st.done, 'photo')}${took}.`;
 }
 
 export function batchView(deps: BatchViewDeps): BatchView {
@@ -196,6 +220,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
     // Everything was skipped (only Skip skips): keep Start visible, disabled, and point to Replace.
     const allSkipped = !!s && s.toConvert === 0 && s.alreadyConverted > 0;
     const settingsLine = h('p', { class: 'settings-line mono' });
+    // Updated with the level (Simple does not show the existing-JPEGs choice).
+    const emptyText = h('span');
     const el = h(
       'section',
       { class: 'phase panel plan', 'aria-labelledby': 'plan-h' },
@@ -208,7 +234,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             'p',
             { class: 'plan-empty' },
             allSkipped
-              ? 'Every source image in this folder already has its JPEG. To convert them again, choose Replace under "Existing JPEGs" in the settings.'
+              ? emptyText
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
@@ -226,6 +252,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
       el,
       update() {
         setText(settingsLine, deps.settingsSummary());
+        setText(
+          emptyText,
+          `Every source image in this folder already has its JPEG. To convert them again, choose Replace ${existingJpegsPlace(deps.level())} in the settings.`,
+        );
         const starting = ctrl.phase === 'starting';
         startBtn.disabled = !!nothing || starting;
         changeBtn.disabled = starting;
@@ -438,16 +468,26 @@ export function batchView(deps: BatchViewDeps): BatchView {
     retry.addEventListener('click', () => ctrl.retryFailed());
     const buttons = [cont, again, another, retry];
 
-    const verb = downloads ? 'offered for download' : 'written';
-    const headline = cancelled
-      ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${verb}.`
-      : st.done === 0 && st.failed === 0
-        ? 'Nothing to convert.'
-        : downloads
-          ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`
-          : `Converted ${fmt.plural(st.done, 'photo')}${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`;
+    // Simple and Photographer: what was made, not how it compares to the
+    // source (that mostly measures TIFF vs. JPEG; docs/ux.md).
+    const brief = deps.level() !== 'expert';
+    const took = st.elapsedMs ? fmt.duration(st.elapsedMs / 1000) : '';
+    const headline = brief ? briefHeadline(st, cancelled, downloads) : [fullHeadline(st, cancelled, downloads)];
     const lines: HTMLElement[] = [];
-    if (st.done) {
+    if (st.done && brief) {
+      lines.push(
+        h(
+          'p',
+          { class: 'sum-size' },
+          h('span', { class: 'mono strong accent' }, fmt.bytes(st.outputBytesDone)),
+          ' total · ',
+          h('span', { class: 'mono strong' }, fmt.bytes(st.outputBytesDone / st.done)),
+          downloads ? ' per JPEG' : ' per photo',
+          took ? ` · ${took}.` : '.',
+        ),
+        h('p', null, 'Full resolution. Originals untouched.'),
+      );
+    } else if (st.done) {
       lines.push(
         h(
           'p',
@@ -511,14 +551,15 @@ export function batchView(deps: BatchViewDeps): BatchView {
             retry,
           )
         : null;
-    const sizeNote = st.done
-      ? h(
-          'p',
-          { class: 'muted small' },
-          'File size savings depend on the original format, bit depth and compression. ',
-          h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
-        )
-      : null;
+    const sizeNote =
+      st.done && !brief
+        ? h(
+            'p',
+            { class: 'muted small' },
+            'File size savings depend on the original format, bit depth and compression. ',
+            h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
+          )
+        : null;
     const verify =
       !cancelled && st.done
         ? h(
@@ -535,7 +576,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         cancelled ? 'Cancelled' : 'Done',
         h('div', { class: 'btn-row' }, cancelled && remaining > 0 ? cont : null, again, another),
       ),
-      h('h1', { class: 'sum-title', id: 'sum-h' }, headline),
+      h('h1', { class: 'sum-title', id: 'sum-h' }, ...headline),
       ...lines,
       failedBox,
       verify,
@@ -567,12 +608,16 @@ export function batchView(deps: BatchViewDeps): BatchView {
       case 'paused':
       case 'cancelling':
         return { key: 'progress', make: progressView };
+      // How much the summary shows is part of the key: switching between
+      // brief (Simple, Photographer) and Expert rebuilds it.
       case 'finished':
-        return { key: 'finished', make: () => summaryView(false) };
+        return { key: `finished:${summaryKind()}`, make: () => summaryView(false) };
       case 'cancelled':
-        return { key: 'cancelled', make: () => summaryView(true) };
+        return { key: `cancelled:${summaryKind()}`, make: () => summaryView(true) };
     }
   }
+
+  const summaryKind = () => (deps.level() === 'expert' ? 'expert' : 'brief');
 
   let lastPhase: Phase | null = null;
   let lastSummary: unknown = null;
@@ -586,7 +631,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       const hadFocus = slot.contains(document.activeElement) || document.activeElement === document.body;
       replace(slot, view.el);
       current = { key: g.key, view };
-      if (hadFocus && g.key !== 'empty' && g.key !== 'scanning') {
+      // A summary rebuilt for a level switch keeps the focus where it is.
+      const levelOnly = phase === lastPhase && (phase === 'finished' || phase === 'cancelled');
+      if (hadFocus && !levelOnly && g.key !== 'empty' && g.key !== 'scanning') {
         // Keep keyboard users oriented: focus the main action of the new view.
         (
           (view.el.querySelector('.btn-primary:not([disabled])') ??

@@ -100,8 +100,9 @@ Settings mapping and verified effects: module docs of `encode.rs` and
 **Quality scale.** zenjpeg's quality is jpegli-derived: it maps to a
 perceptual (butteraugli-like) distance, so the same number gives roughly the
 same visible loss on different images. It is not libjpeg's or Photoshop's
-scale. On real 24 MP Lightroom exports, the default 90 gives SSIMULACRA2 of
-roughly 83–87 (high quality; differences visible only on close inspection).
+scale. On 12 real 24 MP Lightroom exports, the default (quality 87, 4:4:4)
+gives a median SSIMULACRA2 of 82.3 at about 3.8 MB (high quality;
+differences visible only on close inspection).
 
 ## Metadata (`metadata/`)
 

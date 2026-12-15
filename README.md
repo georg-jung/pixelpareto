@@ -31,7 +31,8 @@ Google Photos or any other service.
   TIFF storage details are rebuilt; GPS, structured location fields, serial
   numbers and Lightroom edit history are removed from *every* container
   unless you keep them (free text such as captions is not rewritten).
-  Verified with ExifTool.
+  Creator and copyright are a switch of their own, so you can keep your
+  copyright and leave out the capture data. Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written
   atomically; existing files are skipped by default; interrupted batches
   resume where they stopped.
@@ -48,7 +49,10 @@ make dev     # builds the WebAssembly modules and starts the app
 ```
 
 Open the printed URL, drop your export folder (or click **Choose folder…**),
-check the plan, and press **Convert**.
+check the plan, and press **Start**. The settings start in **Simple**: pick
+*Smaller files*, *Balanced* (default) or *Higher quality*, and whether GPS
+location is kept. **Photographer** and **Expert** show more controls over the
+same settings.
 
 Requirements: [rustup](https://rustup.rs), Node.js 26 (see `web/.nvmrc`).
 Optional for the full test suite: ExifTool, libtiff tools, libjpeg-turbo
@@ -83,14 +87,37 @@ Lightroom again instead.
 
 ## Settings in brief
 
+Three levels show the same settings with more or less detail; switching
+levels never changes them ([docs/ux.md](docs/ux.md)).
+
+| Level | Shows |
+|---|---|
+| Simple | Quality preset, GPS location on/off, a comparison on one of your photos |
+| Photographer | Detail (six stops), speed (Fast/Optimized), color, photo information, existing JPEGs, subfolders |
+| Expert | Every control below, all metadata switches, quality check, workers |
+
+| Preset | Settings | Median SSIMULACRA2 | Typical 24 MP JPEG |
+|---|---|---:|---:|
+| Smaller files | Q78 · 4:2:0 | 76.6 | ≈2.4 MB |
+| Balanced (default) | Q87 · 4:4:4 | 82.3 | ≈3.8 MB |
+| Higher quality | Q95 · 4:4:4 | 87.4 | ≈6.8 MB |
+
+Measured on 12 real 24 MP exports (docs/benchmarks.md). The presets store
+automatic chroma, which gives the subsampling shown.
+
 | Setting | Default | What it does |
 |---|---|---|
-| Quality | 90 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
+| Quality | 87 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 87 (4:4:4) scores a median SSIMULACRA2 of 82.3 on real 24 MP exports. |
 | Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
-| Progressive | Standard | Search tries 64 scan scripts (~1 % smaller, slower); Sequential for very old decoders. |
-| Effort | Balanced | Fast skips trellis optimization: ~3× faster in the browser, ~2–3 % larger at equal quality. |
+| Progressive | Standard | Search tries 64 scan scripts (< 0.6 % smaller on 24 MP exports, ~2.5× slower; Expert only); Sequential for very old decoders. |
+| Effort | Balanced | Fast skips trellis optimization: ~2.5× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
+| Creator and copyright | kept | Artist, copyright, rights, credit, creator contact, in EXIF, XMP and IPTC, even when those are off. |
+| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ GPS location and serial numbers), *Minimal* (ICC profile, creator and copyright only). |
+
+The CLI uses the same defaults (`Settings::default()`, checked against
+`testdata/default-settings.json` by the Rust and the web tests).
 
 ## How it works
 

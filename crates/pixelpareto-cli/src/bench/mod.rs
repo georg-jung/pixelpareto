@@ -181,7 +181,7 @@ fn speed(width: u32, height: u32, runs: usize) -> Result<String, String> {
     );
     let configs = [
         (
-            "q90 auto(4:4:4) standard balanced (default)",
+            "q90 auto(4:4:4) standard balanced (earlier default)",
             params(90.0, Chroma::S444, Progressive::Standard, Effort::Balanced),
         ),
         (

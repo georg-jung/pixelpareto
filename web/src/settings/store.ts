@@ -7,17 +7,24 @@
  */
 
 import {
+  defaultMetadata,
   defaultPrefs,
   defaultSettings,
+  LEGACY_ENCODER,
+  type Level,
+  METADATA_KEYS,
+  type MetadataSettings,
   type Prefs,
   type Settings,
   sanitizePrefs,
   sanitizeSettings,
   toWireSettings,
 } from './model';
+import { detectPreset, isLegacyDefault } from './presets';
 
+/** The key keeps its name across document versions; `version` inside says which. */
 export const STORAGE_KEY = 'pixelpareto:settings:v1';
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 export interface Stored {
   settings: Settings;
@@ -31,7 +38,7 @@ export interface StorageLike {
 }
 
 /**
- * Parse a stored document. Invalid JSON, another version or a malformed
+ * Parse a stored document. Invalid JSON, an unknown older version or a malformed
  * shape yield defaults; individual invalid fields fall back one by one.
  */
 export function parseStored(text: string | null): Stored {
@@ -45,25 +52,59 @@ export function parseStored(text: string | null): Stored {
   return migrate(raw);
 }
 
+/**
+ * The level a version-1 document opens in (it had none): Simple when its
+ * encoder settings are a new preset (by effective values) or the old
+ * defaults, with default metadata, measurement off and no target;
+ * otherwise Expert, where every choice is visible. The settings themselves
+ * are kept exactly (old defaults show as Custom in Simple).
+ */
+export function levelForV1(s: Settings): Level {
+  const d = defaultMetadata();
+  const plain =
+    (detectPreset(s) !== 'custom' || isLegacyDefault(s)) &&
+    s.color === 'preserve' &&
+    METADATA_KEYS.every((k) => s.metadata[k] === d[k]) &&
+    s.measure === 'off' &&
+    s.targetSsimulacra2 === null;
+  return plain ? 'simple' : 'expert';
+}
+
+/**
+ * Version 1 had no `copyright` switch: creator and copyright went wherever
+ * EXIF, XMP or IPTC went. Keeping them when any of the three is on keeps
+ * (approximately) what such a user wrote before; with all three off, there
+ * was none.
+ */
+function copyrightForV1(m: MetadataSettings): boolean {
+  return m.exif || m.xmp || m.iptc;
+}
+
 /** Bring any stored shape to the current version. */
 export function migrate(raw: unknown): Stored {
   if (typeof raw !== 'object' || raw === null) {
     return { settings: defaultSettings(), prefs: defaultPrefs() };
   }
   const r = raw as Record<string, unknown>;
-  if (r.version === STORAGE_VERSION) {
+  if (r.version === 1) {
+    // Missing fields meant the defaults of that time.
+    const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
+    settings.metadata.copyright = copyrightForV1(settings.metadata);
+    return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings) } };
+  }
+  // The current version, or a newer one (best effort: every field is validated on its own).
+  if (typeof r.version === 'number' && r.version >= STORAGE_VERSION) {
     return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
   }
-  // Unknown (e.g. newer) versions: do not guess, start from defaults.
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 
 export function serialize(s: Stored): string {
-  const { workers, existingPolicy, recursive } = s.prefs;
+  const { workers, existingPolicy, recursive, level } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: { workers, existingPolicy, recursive },
+    prefs: { workers, existingPolicy, recursive, level },
   });
 }
 

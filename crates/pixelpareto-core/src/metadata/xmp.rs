@@ -40,11 +40,27 @@ pub mod ns {
     pub const IPTC_CORE: &[u8] = b"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
     pub const IPTC_EXT: &[u8] = b"http://iptc.org/std/Iptc4xmpExt/2008-02-29/";
     pub const DC: &[u8] = b"http://purl.org/dc/elements/1.1/";
+    pub const XMP_RIGHTS: &[u8] = b"http://ns.adobe.com/xap/1.0/rights/";
+    /// PLUS licensing (IPTC Extension: copyright owner, image creator, licensor).
+    pub const PLUS: &[u8] = b"http://ns.useplus.org/ldf/xmp/1.0/";
+    /// Creative Commons rights expression (`cc:license`, `cc:attributionName`, ...).
+    pub const CC: &[u8] = b"http://creativecommons.org/ns#";
+    pub const XMP_META: &[u8] = b"adobe:ns:meta/";
+    pub const XML: &[u8] = b"http://www.w3.org/XML/1998/namespace";
 }
 
 /// Which properties to keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct XmpPolicy {
+    /// The `xmp` switch: properties other than creator and copyright. When
+    /// off, the packet keeps only creator and copyright properties (with
+    /// `copyright`), or is not written.
+    pub xmp: bool,
+    /// Creator and copyright properties (`dc:creator`, `dc:rights`,
+    /// `xmpRights:*`, `plus:*`, `cc:*`, `Iptc4xmpCore:CreatorContactInfo`,
+    /// `photoshop:Credit/Source/AuthorsPosition`, `tiff:Artist/Copyright`,
+    /// `exifEX:Photographer`, `xmpDM:artist/copyright`), whatever `xmp` says.
+    pub copyright: bool,
     /// Camera/capture mirrors (`tiff:Make/Model`, `exif:*`, `exifEX:*`, `aux:*`).
     pub exif: bool,
     /// GPS coordinates and textual location.
@@ -69,6 +85,10 @@ pub struct Categories {
     pub history: bool,
     /// Camera/capture mirrors.
     pub camera: bool,
+    /// Creator and copyright properties.
+    pub copyright: bool,
+    /// Any other property (what the `xmp` switch decides).
+    pub other: bool,
 }
 
 /// Outcome of [`filter`].
@@ -82,6 +102,12 @@ pub struct XmpResult {
     pub removed: Categories,
     /// The written packet contains GPS coordinates.
     pub gps_written: bool,
+    /// The written packet contains a creator or copyright property.
+    pub copyright_written: bool,
+    /// The written packet contains another property.
+    pub other_written: bool,
+    /// The source packet could be parsed (`found` is valid).
+    pub parsed: bool,
     pub warnings: Vec<String>,
 }
 
@@ -102,6 +128,8 @@ struct Class {
     orientation: bool,
     color_space: bool,
     format: bool,
+    /// Creator or copyright, when it is a top-level property.
+    copyright: bool,
 }
 
 fn classify(ns: &[u8], local: &[u8]) -> Class {
@@ -205,7 +233,75 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
     c.orientation = is(ns::TIFF, &[b"Orientation"]);
     c.color_space = is(ns::EXIF, &[b"ColorSpace"]);
     c.format = is(ns::DC, &[b"format"]);
+    c.copyright = is(ns::DC, &[b"creator", b"rights"])
+        || is(ns::TIFF, &[b"Artist", b"Copyright"])
+        || is(ns::EXIF_EX, &[b"Photographer"])
+        || is(ns::XMP_DM, &[b"artist", b"copyright"])
+        || ns == ns::XMP_RIGHTS
+        || ns == ns::PLUS
+        || ns == ns::CC
+        || is(ns::IPTC_CORE, &[b"CreatorContactInfo"])
+        || is(ns::PHOTOSHOP, &[b"Credit", b"Source", b"AuthorsPosition"]);
     c
+}
+
+/// Where an element sits in the RDF tree. Only top-level properties (and
+/// everything inside them) are subject to the `xmp` and `copyright`
+/// switches; a property's subtree shares its decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// Outside `rdf:RDF`: the root element and `x:xmpmeta`.
+    Outer,
+    /// Any other element outside `rdf:RDF`. Not an RDF property, but
+    /// removed like one with `xmp = false`; an `rdf:RDF` inside it is still
+    /// recognized, so its properties are classified as usual.
+    Junk,
+    /// `rdf:RDF`.
+    Rdf,
+    /// A node element directly inside `rdf:RDF` (`rdf:Description` or a
+    /// typed node).
+    Node,
+    /// A property of a node, or anything inside one.
+    Property { copyright: bool },
+}
+
+impl Scope {
+    fn child(parent: Option<Scope>, ns: &[u8], local: &[u8], c: &Class) -> Scope {
+        match parent {
+            None | Some(Scope::Outer | Scope::Junk) if ns == ns::RDF && local == b"RDF" => {
+                Scope::Rdf
+            }
+            None => Scope::Outer,
+            Some(Scope::Outer) if ns == ns::XMP_META => Scope::Outer,
+            Some(Scope::Outer | Scope::Junk) => Scope::Junk,
+            Some(Scope::Rdf) => Scope::Node,
+            Some(Scope::Node) => Scope::Property {
+                copyright: c.copyright,
+            },
+            Some(p @ Scope::Property { .. }) => p,
+        }
+    }
+
+    /// `Some(copyright)` when the item belongs to a property; `None` for
+    /// RDF structure.
+    fn property(self) -> Option<bool> {
+        match self {
+            Scope::Property { copyright } => Some(copyright),
+            Scope::Junk => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Scope of an attribute of an element in this scope.
+    fn attribute(self, ns: &[u8], c: &Class) -> Option<bool> {
+        match self {
+            // rdf:about, rdf:ID, xml:lang ... are structure; the rest are
+            // properties in attribute form.
+            Scope::Node if ns == ns::RDF || ns == ns::XML => None,
+            Scope::Node => Some(c.copyright),
+            other => other.property(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,11 +319,34 @@ struct Stats {
     removed: Categories,
     latitude: bool,
     longitude: bool,
+    /// A creator or copyright property survives.
+    kept_copyright: bool,
+    /// Another property survives.
+    kept_other: bool,
 }
 
 impl Stats {
-    fn decide(&mut self, c: Class, p: &XmpPolicy, hidden: bool) -> Action {
+    /// `property` is `Some(copyright)` for (parts of) properties, `None` for
+    /// RDF structure (see [`Scope`]).
+    fn decide(&mut self, c: Class, p: &XmpPolicy, hidden: bool, property: Option<bool>) -> Action {
+        let copyright = property == Some(true);
+        let switched_off = match property {
+            Some(true) => !p.copyright,
+            Some(false) => !p.xmp,
+            None => false,
+        };
+        // The name rule for camera owners must not catch rights holders
+        // (`plus:CopyrightOwnerName`), and `exifEX:Photographer` is no
+        // camera data: creator and copyright properties follow the
+        // copyright switch alone.
+        let c = Class {
+            serial: c.serial && !copyright,
+            camera: c.camera && !copyright,
+            ..c
+        };
         let f = &mut self.found;
+        f.copyright |= copyright;
+        f.other |= property == Some(false);
         self.latitude |= c.latitude;
         self.longitude |= c.longitude;
         f.gps = self.latitude && self.longitude;
@@ -237,6 +356,7 @@ impl Stats {
         f.camera |= c.camera;
 
         if hidden
+            || switched_off
             || c.storage
             || c.extended_pointer
             || (c.gps && (!p.location || !p.exif))
@@ -251,8 +371,11 @@ impl Stats {
             r.serials |= c.serial;
             r.history |= c.history;
             r.camera |= c.camera && !p.exif;
+            r.copyright |= copyright && !hidden && !p.copyright;
             return Action::Remove;
         }
+        self.kept_copyright |= copyright;
+        self.kept_other |= property == Some(false);
         if c.orientation {
             Action::Set("1")
         } else if c.format {
@@ -375,6 +498,7 @@ fn filter_once(text: &str, policy: &XmpPolicy) -> Result<(String, Stats), String
     // Keep scanning suppressed subtrees for the source report, but only
     // edit the outermost removed property or replaced scalar.
     let mut suppressed = None;
+    let mut scopes: Vec<Scope> = Vec::new();
     let mut saw_rdf = false;
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
@@ -401,8 +525,9 @@ fn filter_once(text: &str, policy: &XmpPolicy) -> Result<(String, Stats), String
                 let ns = namespace(res)?;
                 let local = local.into_inner();
                 saw_rdf |= ns == ns::RDF && local == "RDF";
-                let action =
-                    stats.decide(classify(ns, local.as_bytes()), policy, suppressed.is_some());
+                let class = classify(ns, local.as_bytes());
+                let scope = Scope::child(scopes.last().copied(), ns, local.as_bytes(), &class);
+                let action = stats.decide(class, policy, suppressed.is_some(), scope.property());
                 if let Action::Rename(name) = action {
                     let to = start + 1 + e.name().0.len();
                     edit(to - local.len(), to, name)?;
@@ -418,7 +543,9 @@ fn filter_once(text: &str, policy: &XmpPolicy) -> Result<(String, Stats), String
                     let attr_ns = namespace(res)?;
                     let local = local.into_inner();
                     let hidden = action == Action::Remove;
-                    let attr = stats.decide(classify(attr_ns, local.as_bytes()), policy, hidden);
+                    let class = classify(attr_ns, local.as_bytes());
+                    let attr =
+                        stats.decide(class, policy, hidden, scope.attribute(attr_ns, &class));
                     if hidden {
                         continue;
                     }
@@ -448,10 +575,13 @@ fn filter_once(text: &str, policy: &XmpPolicy) -> Result<(String, Stats), String
                 }
                 if empty {
                     resolver.pop();
+                } else {
+                    scopes.push(scope);
                 }
             }
             Event::End(e) => {
                 let depth = depth.checked_sub(1).ok_or("unbalanced end tag")?;
+                scopes.pop();
                 if let Some((at, from, action)) = suppressed {
                     if depth == at {
                         if let Action::Set(value) = action {
@@ -581,9 +711,18 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
         }
     };
     result.found = stats.found;
+    result.parsed = true;
     let (mut body, mut stats) = (body, stats);
+    // Only creator and copyright could have survived, and there are none.
+    if !policy.xmp && !stats.kept_copyright {
+        return result;
+    }
     const OVERHEAD: usize = PACKET_HEADER.len() + PACKET_TRAILER.len();
-    if body.len() + OVERHEAD > MAX_XMP_PACKET && policy.edit_history {
+    if body.len() + OVERHEAD > MAX_XMP_PACKET
+        && policy.xmp
+        && policy.edit_history
+        && stats.found.history
+    {
         let stricter = XmpPolicy {
             edit_history: false,
             ..*policy
@@ -603,6 +742,8 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             }
         }
     }
+    // What the switches removed holds even when no packet is written.
+    result.removed = stats.removed;
     if body.len() + OVERHEAD > MAX_XMP_PACKET {
         result.warnings.push(format!(
             "XMP is {} KB even after filtering; a JPEG holds at most 64 KB: XMP not written",
@@ -620,8 +761,13 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             return result;
         }
     }
-    result.removed = stats.removed;
+    // No property survives: no packet, as with IPTC markers alone.
+    if !stats.kept_other && !stats.kept_copyright {
+        return result;
+    }
     result.removed.gps = result.found.gps && !result.gps_written;
+    result.copyright_written = stats.kept_copyright;
+    result.other_written = stats.kept_other;
     result.packet = Some(packet.into_bytes());
     result
 }
@@ -632,6 +778,8 @@ mod tests {
     use proptest::prelude::*;
 
     const ALL_ON: XmpPolicy = XmpPolicy {
+        xmp: true,
+        copyright: true,
         exif: true,
         location: true,
         serial_numbers: true,
@@ -909,13 +1057,16 @@ mod tests {
  xmlns:t="http://ns.adobe.com/tiff/1.0/" xmlns:e="http://ns.adobe.com/exif/1.0/">
  <rdf:Description {name}="old"><{name}>old</{name}></rdf:Description></rdf:RDF>"#
             );
+            // Nothing else is in the packet, so none is written.
             let r = filter(packet.as_bytes(), &ALL_ON);
-            assert!(
-                !String::from_utf8(r.packet.unwrap())
-                    .unwrap()
-                    .contains("old"),
-                "{name}"
+            assert!(r.packet.is_none() && r.warnings.is_empty(), "{name}");
+            let with_title = packet.replace(
+                "</rdf:Description>",
+                r#"<dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">t</dc:title></rdf:Description>"#,
             );
+            let r = filter(with_title.as_bytes(), &ALL_ON);
+            let out = String::from_utf8(r.packet.unwrap()).unwrap();
+            assert!(!out.contains("old") && out.contains("dc:title"), "{name}");
         }
     }
 
@@ -944,9 +1095,15 @@ mod tests {
     #[test]
     fn trailing_nul_and_bom_are_tolerated() {
         let mut x = "\u{FEFF}".as_bytes().to_vec();
-        x.extend(b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>\0\0");
+        x.extend(b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"3\"/></rdf:RDF>\0\0");
         let r = filter(&x, &DEFAULTS);
         assert!(r.packet.is_some(), "{:?}", r.warnings);
+        // An empty packet is valid but not written.
+        let r = filter(
+            b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>",
+            &DEFAULTS,
+        );
+        assert!(r.packet.is_none() && r.warnings.is_empty() && r.parsed);
     }
 
     fn big_packet(history_bytes: usize, other_bytes: usize) -> String {
@@ -988,11 +1145,212 @@ mod tests {
         assert_eq!(scan_attributes(b"<a/>", 0).unwrap().len(), 0);
     }
 
+    /// Creator and rights in every form: attributes, elements, structures,
+    /// a second node and a typed node, next to other properties.
+    const RIGHTS: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Test Toolkit"><junk:Note xmlns:junk="urn:junk">outer secret</junk:Note>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+ <rdf:Description rdf:about=""
+   xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmlns:r="http://ns.adobe.com/xap/1.0/rights/"
+   xmlns:ps="http://ns.adobe.com/photoshop/1.0/"
+   xmlns:Iptc4xmpCore="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"
+   xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/"
+   xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+   xmlns:exif="http://ns.adobe.com/exif/1.0/"
+   xmlns:v="urn:vendor"
+   xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+   xmlns:exifEX="http://cipa.jp/exif/1.0/"
+   xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/"
+   xmlns:cc="http://creativecommons.org/ns#"
+  r:Marked="True" ps:Credit="Example Agency" xmp:Rating="4" exif:ExposureTime="1/250"
+  tiff:Artist="Tiff Artist" tiff:Copyright="Tiff Copyright" exifEX:Photographer="Exif Photographer"
+  xmpDM:artist="DM Artist" xmpDM:copyright="DM Copyright" cc:attributionName="CC Name">
+  <dc:creator><rdf:Seq><rdf:li>Erika Example</rdf:li></rdf:Seq></dc:creator>
+  <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">(c) 2024 Erika Example</rdf:li></rdf:Alt></dc:rights>
+  <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Lighthouse</rdf:li></rdf:Alt></dc:title>
+  <Iptc4xmpCore:CreatorContactInfo rdf:parseType="Resource"><Iptc4xmpCore:CiEmailWork>erika@example.com</Iptc4xmpCore:CiEmailWork></Iptc4xmpCore:CreatorContactInfo>
+  <plus:CopyrightOwner><rdf:Seq><rdf:li rdf:parseType="Resource"><plus:CopyrightOwnerName>Owner Example</plus:CopyrightOwnerName></rdf:li></rdf:Seq></plus:CopyrightOwner>
+  <ps:AuthorsPosition>Photographer</ps:AuthorsPosition>
+  <ps:Source>Example Archive</ps:Source>
+  <v:Struct rdf:parseType="Resource"><dc:rights>artwork rights</dc:rights><v:Note>vendor note</v:Note></v:Struct>
+ </rdf:Description>
+ <rdf:Description rdf:about="" xmlns:r="http://ns.adobe.com/xap/1.0/rights/" r:WebStatement="https://example.com/rights"/>
+ <v:Photo rdf:about="" xmlns:v="urn:vendor" xmlns:r="http://ns.adobe.com/xap/1.0/rights/" r:Owner="Typed Owner" v:Other="typed other"/>
+</rdf:RDF></x:xmpmeta>"#;
+
+    /// Every creator and rights value of [`RIGHTS`].
+    const RIGHTS_VALUES: [&str; 16] = [
+        "Tiff Artist",
+        "Tiff Copyright",
+        "Exif Photographer",
+        "DM Artist",
+        "DM Copyright",
+        "CC Name",
+        "r:Marked",
+        "Example Agency",
+        "Erika Example",
+        "(c) 2024 Erika Example",
+        "erika@example.com",
+        "Owner Example",
+        "Photographer",
+        "Example Archive",
+        "https://example.com/rights",
+        "Typed Owner",
+    ];
+    /// Everything else in [`RIGHTS`] that `xmp` decides.
+    const OTHER_VALUES: [&str; 6] = [
+        "xmp:Rating",
+        "1/250",
+        "Lighthouse",
+        "vendor note",
+        "typed other",
+        "outer secret",
+    ];
+
+    fn rights(xmp: bool, copyright: bool) -> XmpResult {
+        filter(
+            RIGHTS.as_bytes(),
+            &XmpPolicy {
+                xmp,
+                copyright,
+                ..ALL_ON
+            },
+        )
+    }
+
+    #[test]
+    fn copyright_on_keeps_creator_and_rights_with_or_without_xmp() {
+        for xmp in [true, false] {
+            let r = rights(xmp, true);
+            assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+            let out = String::from_utf8(r.packet.clone().expect("packet")).unwrap();
+            for v in RIGHTS_VALUES {
+                assert!(out.contains(v), "{v} missing (xmp {xmp}):\n{out}");
+            }
+            for v in OTHER_VALUES {
+                assert_eq!(out.contains(v), xmp, "{v} (xmp {xmp}):\n{out}");
+            }
+            // Fields of a non-copyright structure follow the structure.
+            assert_eq!(out.contains("artwork rights"), xmp, "{out}");
+            // Structure stays; the result is a valid packet.
+            assert!(
+                out.contains("x:xmptk") && out.contains("rdf:about"),
+                "{out}"
+            );
+            assert!(check_well_formed(&out).is_ok());
+            assert!(r.found.copyright && r.copyright_written && !r.removed.copyright);
+        }
+    }
+
+    #[test]
+    fn photographer_is_copyright_not_camera_data() {
+        let r = filter(
+            RIGHTS.as_bytes(),
+            &XmpPolicy {
+                xmp: false,
+                exif: false,
+                ..ALL_ON
+            },
+        );
+        let out = String::from_utf8(r.packet.expect("packet")).unwrap();
+        assert!(
+            out.contains("Exif Photographer") && !out.contains("1/250"),
+            "{out}"
+        );
+        assert!(!r.removed.camera || !out.contains("exif:ExposureTime"));
+    }
+
+    #[test]
+    fn copyright_off_removes_creator_and_rights_with_or_without_xmp() {
+        let r = rights(true, false);
+        let out = String::from_utf8(r.packet.clone().expect("packet")).unwrap();
+        for v in RIGHTS_VALUES {
+            assert!(!out.contains(v), "{v} survived:\n{out}");
+        }
+        for v in OTHER_VALUES {
+            assert!(out.contains(v), "{v} missing:\n{out}");
+        }
+        assert!(r.found.copyright && r.removed.copyright && !r.copyright_written);
+
+        // Both off: nothing to write, but the source is still described.
+        let r = rights(false, false);
+        assert!(r.packet.is_none() && r.warnings.is_empty());
+        assert!(r.found.copyright);
+    }
+
+    /// Found by proptest: a root wrapper in an unknown namespace must not
+    /// hide the properties below it from the copyright switch.
+    #[test]
+    fn unknown_wrappers_do_not_hide_properties() {
+        for (from, to) in [
+            (r#"xmlns:x="adobe:ns:meta/""#, r#"xmlns:x="dobe:ns:meta/""#),
+            ("<rdf:RDF ", "<w:Wrap xmlns:w=\"urn:w\"><rdf:RDF "),
+        ] {
+            let mut packet = RIGHTS.replacen(from, to, 1);
+            if to.contains("w:Wrap") {
+                packet = packet.replace("</rdf:RDF>", "</rdf:RDF></w:Wrap>");
+            }
+            let r = filter(
+                packet.as_bytes(),
+                &XmpPolicy {
+                    copyright: false,
+                    ..ALL_ON
+                },
+            );
+            let out = String::from_utf8(r.packet.expect("packet")).unwrap();
+            assert!(!out.contains("Erika Example"), "{out}");
+            assert!(out.contains("Lighthouse"), "{out}");
+        }
+    }
+
+    #[test]
+    fn copyright_only_packet_needs_a_copyright_property() {
+        let policy = XmpPolicy {
+            xmp: false,
+            ..ALL_ON
+        };
+        let r = filter(LR.as_bytes(), &policy);
+        assert!(r.packet.is_none() && r.warnings.is_empty(), "{r:?}");
+        assert!(r.found.gps && !r.found.copyright);
+        // Malformed XMP still warns: copyright could have been kept.
+        let r = filter(b"<not xml", &policy);
+        assert!(r.packet.is_none() && r.warnings.len() == 1);
+    }
+
     proptest! {
         #[test]
-        fn never_panics_on_arbitrary_input(s in ".{0,300}", bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+        fn never_panics_on_arbitrary_input(s in ".{0,300}", bytes in prop::collection::vec(any::<u8>(), 0..300), xmp: bool, copyright: bool) {
             let _ = filter(s.as_bytes(), &DEFAULTS);
             let _ = filter(&bytes, &ALL_ON);
+            let _ = filter(&bytes, &XmpPolicy { xmp, copyright, ..DEFAULTS });
+        }
+
+        #[test]
+        fn never_panics_on_mutated_rights_packets(cuts in prop::collection::vec((0usize..RIGHTS.len(), 0usize..8, "[<>/=\"' a-z:]{0,3}"), 0..6), xmp: bool, copyright: bool) {
+            let mut s = RIGHTS.to_string();
+            for (pos, del, ins) in cuts {
+                let mut pos = pos.min(s.len());
+                while !s.is_char_boundary(pos) { pos -= 1; }
+                let mut end = (pos + del).min(s.len());
+                while !s.is_char_boundary(end) { end -= 1; }
+                s.replace_range(pos..end, &ins);
+            }
+            let r = filter(s.as_bytes(), &XmpPolicy { xmp, copyright, ..DEFAULTS });
+            if let Some(p) = r.packet {
+                prop_assert!(p.len() <= MAX_XMP_PACKET);
+                prop_assert!(xmp || r.copyright_written);
+                let text = String::from_utf8(p).unwrap();
+                prop_assert!(check_well_formed(&text).is_ok());
+                if !copyright {
+                    // No property the filter recognizes as creator or
+                    // copyright is left (a mutated namespace URI may turn
+                    // `dc:creator` into some other property, so the text
+                    // itself can remain).
+                    prop_assert!(!r.copyright_written);
+                    let again = filter(text.as_bytes(), &XmpPolicy { xmp: false, copyright: true, ..DEFAULTS });
+                    prop_assert!(!again.copyright_written);
+                }
+            }
         }
 
         #[test]

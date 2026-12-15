@@ -56,6 +56,8 @@ src/
     compare-client.ts  main-thread side of the comparison worker
     protocol.ts        messages and the ConversionReport type
   ui/                  views (h() builder + explicit update functions), styles.css
+    settings-panel.ts  sidebar: level switch, Expert controls, locking
+    settings-levels.ts Simple and Photographer views over the same settings
     compare-view.ts    the comparison dialog (stage, controls, results)
     compare-session.ts what is open, debounce, outdated results, worker restarts
     compare-geometry.ts zoom, pan, visible region, crop requests (no DOM)
@@ -97,15 +99,21 @@ test/
    again" makes a new plan that has to be started explicitly.
 
 Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
-`{version, settings, prefs}` and validated field by field on load. Nothing
+`{version: 2, settings, prefs}` (`prefs.level` is the sidebar level) and
+validated field by field on load (a newer version too, best effort);
+version-1 documents are migrated with their settings unchanged, missing
+fields taking the defaults of that time (`settings/store.ts`,
+docs/decisions.md #17). The default settings are shared with the Rust core
+as `testdata/default-settings.json`. Nothing
 about files or folders is stored. (The native folder picker remembers its
 last location by itself, keyed by the id `pixelpareto`; that is browser
 state, not app storage, and Reset does not clear it.)
 
 ### Comparison view
 
-"Compare a photo…" (plan) or "Compare original and JPEG…" (a file's
-details) opens one photo of the plan in a dialog. Not available while a
+"Compare a photo…" (plan), "Compare quality on one of your photos…"
+(sidebar, Simple and Photographer) or "Compare original and JPEG…" (a
+file's details) opens one photo of the plan in a dialog. Not available while a
 batch runs.
 
 - A separate worker (`compare.worker.ts`) reads the photo (`getFile` only,
@@ -134,6 +142,9 @@ batch runs.
 - Views: split (draggable divider, a `role="slider"`), original, JPEG,
   amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
   sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.
+- Preset buttons (Smaller files, Balanced, Higher quality) set quality,
+  chroma, progressive mode and effort to that preset and turn target mode
+  off, to flip between them.
 - "Apply to batch" writes quality, target, chroma, progressive, effort and
   color into the settings panel and closes. Closing terminates the worker,
   which frees its memory.
@@ -207,7 +218,8 @@ accepts handles that page script already holds.
 
 - Unit (Vitest): naming against `testdata/naming-cases.json` plus the web
   extensions (directories, partial names); settings validation, persistence
-  and migration; presets and "Custom"; pool scheduling with fake workers
+  and migration (v1 → v2, level choice, settings kept exactly); presets,
+  detail stops, speeds and photo-information presets, and "Custom"; pool scheduling with fake workers
   (bounded concurrency, pause, resume, cancel, resize, retry, worker
   construction failure); the controller (stale plans, superseded scans,
   overlapping Start, the batch lock, Continue without rescan, publication
@@ -231,7 +243,10 @@ accepts handles that page script already holds.
   measurement; target-SSIMULACRA2 mode; the Lightroom-style metadata fixture
   (`crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif`: Exif kept,
   GPS IFD and place names gone, checked by parsing the JPEG); settings
-  persistence, corrupt storage, reset; presets; settings lock, pause and
+  persistence, corrupt storage, reset; presets; the three levels (new users
+  in Simple, Customize → Photographer, level persists, switching changes no
+  setting, an old custom document opens in Expert unchanged, hidden quality
+  check note, brief summary and columns); settings lock, pause and
   resume; keyboard-only primary flow, dialogs and Tab across the virtualized
   table; axe-core (no serious or critical violations); no foreign network
   requests; download fallback without `showDirectoryPicker` (unique names

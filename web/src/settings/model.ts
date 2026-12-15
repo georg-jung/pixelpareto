@@ -21,6 +21,8 @@ export interface MetadataSettings {
   iptc: boolean;
   dpi: boolean;
   serialNumbers: boolean;
+  /** Creator and copyright in every container, whatever exif/xmp/iptc say (docs/metadata.md). */
+  copyright: boolean;
 }
 
 export interface Settings {
@@ -42,10 +44,14 @@ export interface Settings {
 /** `'auto'` sizes the pool from the hardware; a number is a fixed size. */
 export type WorkerCount = 'auto' | number;
 
+/** Which controls and result details are shown (docs/ux.md). Never changes settings. */
+export type Level = 'simple' | 'photographer' | 'expert';
+
 export interface Prefs {
   workers: WorkerCount;
   existingPolicy: ExistingPolicy;
   recursive: boolean;
+  level: Level;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -54,6 +60,7 @@ export const EFFORT_VALUES: readonly Effort[] = ['fast', 'balanced'];
 export const COLOR_VALUES: readonly ColorHandling[] = ['preserve', 'convertToSrgb'];
 export const MEASURE_VALUES: readonly Measure[] = ['off', 'full'];
 export const POLICY_VALUES: readonly ExistingPolicy[] = ['skip', 'keepBoth', 'replace'];
+export const LEVEL_VALUES: readonly Level[] = ['simple', 'photographer', 'expert'];
 
 export const MIN_WORKERS = 1;
 export const MAX_WORKERS = 16;
@@ -78,6 +85,7 @@ export const METADATA_KEYS: readonly (keyof MetadataSettings)[] = [
   'iptc',
   'dpi',
   'serialNumbers',
+  'copyright',
 ];
 
 export function defaultMetadata(): MetadataSettings {
@@ -90,15 +98,23 @@ export function defaultMetadata(): MetadataSettings {
     iptc: true,
     dpi: true,
     serialNumbers: false,
+    copyright: true,
   };
 }
 
+/**
+ * The encoder part of the defaults: the Balanced preset (presets.ts uses
+ * these values). Same as `Settings::default()` in settings.rs; the shared
+ * vector is testdata/default-settings.json (docs/decisions.md #17).
+ */
+export const DEFAULT_ENCODER = { quality: 87, chroma: 'auto', progressive: 'standard', effort: 'balanced' } as const;
+
+/** The encoder defaults before the presets, for version-1 documents (store.ts). */
+export const LEGACY_ENCODER = { quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced' } as const;
+
 export function defaultSettings(): Settings {
   return {
-    quality: 90,
-    chroma: 'auto',
-    progressive: 'standard',
-    effort: 'balanced',
+    ...DEFAULT_ENCODER,
     adaptiveQuantization: true,
     color: 'preserve',
     metadata: defaultMetadata(),
@@ -108,7 +124,7 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultPrefs(): Prefs {
-  return { workers: 'auto', existingPolicy: 'skip', recursive: false };
+  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple' };
 }
 
 /** The chroma subsampling `auto` resolves to (mirrors `Chroma::resolve`). */
@@ -150,15 +166,14 @@ export function clampQuality(q: number): number {
 
 /**
  * Validate untrusted settings (from localStorage) field by field: anything
- * unknown or invalid takes its default, unknown fields are dropped. The
- * result always passes the Rust validation.
+ * missing or invalid takes its value from `d` (the defaults unless given),
+ * unknown fields are dropped. The result always passes the Rust validation.
  */
-export function sanitizeSettings(raw: unknown): Settings {
-  const d = defaultSettings();
+export function sanitizeSettings(raw: unknown, d: Settings = defaultSettings()): Settings {
   if (!isRecord(raw)) return d;
   const q = raw.quality;
   const meta = isRecord(raw.metadata) ? raw.metadata : {};
-  const metadata = defaultMetadata();
+  const metadata = { ...d.metadata };
   for (const k of METADATA_KEYS) metadata[k] = bool(meta[k], metadata[k]);
   return {
     quality:
@@ -195,6 +210,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
           : d.workers,
     existingPolicy: oneOf(POLICY_VALUES, raw.existingPolicy, d.existingPolicy),
     recursive: bool(raw.recursive, d.recursive),
+    level: oneOf(LEVEL_VALUES, raw.level, d.level),
   };
 }
 

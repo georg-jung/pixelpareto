@@ -24,6 +24,7 @@ import {
   type Progressive,
   type Settings,
 } from '../settings/model';
+import { detectPreset, PRESETS } from '../settings/presets';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
 import { RENDER_LAYERS, type RenderLayer, type RenderRequest } from '../worker/protocol';
 import {
@@ -276,6 +277,22 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     session.update(encoderSettings());
   };
 
+  // Quick switches between the quality presets, to flip between them on this photo.
+  const presetButtons = PRESETS.map((p) => {
+    const b = h('button', { type: 'button', class: 'btn btn-small', 'aria-pressed': 'false' }, p.name);
+    b.addEventListener('click', () => set({ ...p.values, targetSsimulacra2: null }));
+    return { p, b };
+  });
+  const presetRow = h(
+    'div',
+    { class: 'cmp-presets', role: 'group', 'aria-label': 'Presets' },
+    ...presetButtons.map(({ b }) => b),
+  );
+  syncers.push(() => {
+    const id = detectPreset(encoderSettings());
+    for (const { p, b } of presetButtons) setAttr(b, 'aria-pressed', p.id === id ? 'true' : 'false');
+  });
+
   const targetMode = radioGroup<string>(
     'Aim for',
     [
@@ -441,6 +458,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       h('h3', { class: 'label' }, 'Settings to try'),
       helpButton('compare', 'Comparison'),
     ),
+    presetRow,
     targetMode.el,
     quality.el,
     target.el,

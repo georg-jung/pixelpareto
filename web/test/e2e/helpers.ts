@@ -161,16 +161,20 @@ export async function startAndFinish(page: Page): Promise<void> {
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });
 }
 
-/** Set preferences through the UI-independent storage, then reload. */
+/**
+ * Set preferences through the UI-independent storage (a current, version-2
+ * document), then reload. The level defaults to Expert, where every control
+ * the tests use is visible.
+ */
 export async function setStoredPrefs(page: Page, prefs: Record<string, unknown>, settings?: Record<string, unknown>) {
   await page.evaluate(
     ({ prefs, settings }) => {
       localStorage.setItem(
         'pixelpareto:settings:v1',
         JSON.stringify({
-          version: 1,
+          version: 2,
           settings: settings ?? {},
-          prefs: { workers: 'auto', existingPolicy: 'skip', recursive: false, ...prefs },
+          prefs: { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'expert', ...prefs },
         }),
       );
     },
@@ -178,6 +182,13 @@ export async function setStoredPrefs(page: Page, prefs: Record<string, unknown>,
   );
   await page.reload();
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
+}
+
+/** Switch the settings sidebar to a level (Simple, Photographer, Expert). */
+export async function setLevel(page: Page, level: 'Simple' | 'Photographer' | 'Expert'): Promise<void> {
+  const group = page.getByRole('group', { name: 'Settings level' });
+  await group.getByText(level, { exact: true }).click();
+  await expect(group.getByRole('radio', { name: level })).toBeChecked();
 }
 
 /** A file's bytes from OPFS. */

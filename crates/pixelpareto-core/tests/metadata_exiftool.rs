@@ -60,7 +60,12 @@ struct Converted {
 }
 
 fn convert(fixture: &str, settings: &MetadataSettings, tag: &str) -> Converted {
-    let tiff = std::fs::read(Path::new(FIXTURES).join(fixture)).unwrap();
+    convert_file(&Path::new(FIXTURES).join(fixture), settings, tag)
+}
+
+fn convert_file(input: &Path, settings: &MetadataSettings, tag: &str) -> Converted {
+    let fixture = input.file_name().unwrap().to_str().unwrap();
+    let tiff = std::fs::read(input).unwrap();
     let source = SourceMetadata::from_tiff(&tiff).unwrap();
     assert!(source.warnings.is_empty(), "{:?}", source.warnings);
     // Upright output dimensions: orientations 5–8 swap width and height.
@@ -365,7 +370,10 @@ fn defaults_keep_photo_metadata_and_drop_private_parts() {
         assert_eq!(r.lens.as_deref(), Some("Fictional 35mm F1.8"));
         assert!(r.source_had_location && !r.location_written);
         assert!(r.warnings.is_empty(), "{:?}", r.warnings);
-        assert_eq!(r.written, ["EXIF", "Print resolution", "XMP", "IPTC"]);
+        assert_eq!(
+            r.written,
+            ["EXIF", "Print resolution", "XMP", "IPTC", "Copyright"]
+        );
         assert_eq!(
             r.removed,
             [
@@ -410,7 +418,14 @@ fn everything_on_keeps_location_serials_and_history() {
         assert!(r.location_written && r.source_had_location);
         assert_eq!(
             r.written,
-            ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
+            [
+                "EXIF",
+                "Print resolution",
+                "XMP",
+                "IPTC",
+                "Copyright",
+                "GPS location"
+            ]
         );
         assert!(r.removed.is_empty(), "{:?}", r.removed);
     }
@@ -426,41 +441,275 @@ impl Converted {
     }
 }
 
+/// Exif tags that every written Exif block has (rebuilt, not copied).
+const EXIF_STRUCTURE: [&str; 13] = [
+    "IFD0:Orientation",
+    "IFD0:YCbCrPositioning",
+    "ExifIFD:ExifVersion",
+    "ExifIFD:FlashpixVersion",
+    "ExifIFD:ComponentsConfiguration",
+    "ExifIFD:ColorSpace",
+    "ExifIFD:ExifImageWidth",
+    "ExifIFD:ExifImageHeight",
+    "InteropIFD:InteropIndex",
+    "InteropIFD:InteropVersion",
+    "IFD0:XResolution",
+    "IFD0:YResolution",
+    "IFD0:ResolutionUnit",
+];
+
 #[test]
 fn exif_off_means_camera_data_off_everywhere() {
     let Some(et) = exiftool() else { return };
-    let settings = MetadataSettings {
-        exif: false,
-        location: true,
-        ..Default::default()
-    };
-    for fixture in FULL {
-        let c = convert(fixture, &settings, "exif-off");
-        let m = read_json(&et, &c.path, &[]);
-        assert_absent(
-            &m,
-            |k| k.starts_with("IFD0:") || k.starts_with("ExifIFD:") || k.starts_with("GPS:"),
-            "EXIF",
-        );
-        assert_absent(
-            &m,
-            |k| k.starts_with("XMP-exif:") || k.starts_with("XMP-aux:"),
-            "XMP camera mirrors",
-        );
-        assert!(!m.contains_key("XMP-tiff:Make") && !m.contains_key("XMP-tiff:Model"));
-        // Print resolution moves to JFIF.
-        assert_eq!(num(&m, "JFIF:XResolution"), 300.0);
-        assert_eq!(num(&m, "JFIF:ResolutionUnit"), 1.0);
-        // Location stays where it is not camera data.
-        assert_eq!(s(&m, "XMP-photoshop:City"), "Exampletown");
-        assert_eq!(s(&m, "IPTC:City"), "Exampletown");
-        assert_descriptive_xmp_and_iptc(&m);
-        assert_no_exiftool_problems(&et, &c.path, &m);
-        let r = &c.prepared.report;
-        assert!(!r.location_written && r.capture_time.is_none() && r.camera.is_none());
-        assert!(r.removed.contains(&"EXIF".to_string()));
-        assert!(r.removed.contains(&"GPS location".to_string()));
+    for copyright in [true, false] {
+        let settings = MetadataSettings {
+            exif: false,
+            location: true,
+            copyright,
+            ..Default::default()
+        };
+        for fixture in FULL {
+            let c = convert(fixture, &settings, &format!("exif-off-{copyright}"));
+            let m = read_json(&et, &c.path, &[]);
+            if copyright {
+                // A block with creator and copyright only; print resolution
+                // then lives in IFD0, as with every Exif block.
+                assert_eq!(s(&m, "IFD0:Artist"), "Erika Example");
+                assert_eq!(s(&m, "IFD0:Copyright"), "(c) 2024 Erika Example");
+                assert_eq!(num(&m, "IFD0:XResolution"), 300.0);
+                assert_eq!(num(&m, "IFD0:ResolutionUnit"), 2.0);
+                assert_absent(&m, |k| k.starts_with("JFIF:"), "JFIF");
+            } else {
+                assert!(c.prepared.exif.is_none());
+                // Print resolution moves to JFIF.
+                assert_eq!(num(&m, "JFIF:XResolution"), 300.0);
+                assert_eq!(num(&m, "JFIF:ResolutionUnit"), 1.0);
+            }
+            assert_absent(
+                &m,
+                |k| {
+                    (k.starts_with("IFD0:")
+                        || k.starts_with("ExifIFD:")
+                        || k.starts_with("InteropIFD:")
+                        || k.starts_with("GPS:"))
+                        && !EXIF_STRUCTURE.contains(&k)
+                        && !matches!(k, "IFD0:ResolutionUnit" | "IFD0:Artist" | "IFD0:Copyright")
+                },
+                "camera EXIF",
+            );
+            assert_absent(
+                &m,
+                |k| k.starts_with("XMP-exif:") || k.starts_with("XMP-aux:"),
+                "XMP camera mirrors",
+            );
+            assert!(!m.contains_key("XMP-tiff:Make") && !m.contains_key("XMP-tiff:Model"));
+            // Location stays where it is not camera data.
+            assert_eq!(s(&m, "XMP-photoshop:City"), "Exampletown");
+            assert_eq!(s(&m, "IPTC:City"), "Exampletown");
+            if copyright {
+                assert_descriptive_xmp_and_iptc(&m);
+            } else {
+                assert_eq!(s(&m, "XMP-dc:Title"), "Lighthouse at dusk");
+                assert_eq!(s(&m, "IPTC:Keywords"), "lighthouse, coast");
+            }
+            assert_no_exiftool_problems(&et, &c.path, &m);
+            let r = &c.prepared.report;
+            assert!(!r.location_written && r.capture_time.is_none() && r.camera.is_none());
+            assert!(r.removed.contains(&"EXIF".to_string()));
+            assert!(!r.written.contains(&"EXIF".to_string()));
+            assert!(r.removed.contains(&"GPS location".to_string()));
+            assert_eq!(r.written.contains(&"Copyright".to_string()), copyright);
+            assert_eq!(r.removed.contains(&"Copyright".to_string()), !copyright);
+        }
     }
+}
+
+/// A copy of lr-le.tif with every kind of creator and rights field
+/// (fictional values), written with exiftool. One file per test: tests run
+/// in parallel.
+fn rights_fixture(et: &str, name: &str) -> PathBuf {
+    let path = scratch_dir().join(format!("lr-le-rights-{name}.tif"));
+    std::fs::copy(Path::new(FIXTURES).join("lr-le.tif"), &path).unwrap();
+    let st = Command::new(et)
+        .args([
+            "-q",
+            "-m",
+            "-overwrite_original",
+            "-XMP-xmpRights:Marked=True",
+            "-XMP-xmpRights:UsageTerms=All rights reserved",
+            "-XMP-xmpRights:WebStatement=https://example.com/rights",
+            "-XMP-xmpRights:Owner=Erika Example",
+            "-XMP-iptcCore:CreatorWorkEmail=erika@example.com",
+            "-XMP-photoshop:Credit=Example Agency",
+            "-XMP-photoshop:Source=Example Archive",
+            // exifEX:Photographer (Exif 3.0) is unknown to older ExifTool
+            // releases (CI: 12.76); unit tests in xmp.rs cover it.
+            "-XMP-photoshop:AuthorsPosition=Photographer",
+            "-XMP-plus:CopyrightOwnerName=Erika Example",
+            "-IPTC:By-lineTitle=Photographer",
+            "-IPTC:Credit=Example Agency",
+            "-IPTC:Source=Example Archive",
+            "-IPTC:Contact=erika@example.com",
+            "-XMP-tiff:Artist=Erika Example",
+            "-XMP-tiff:Copyright=(c) 2024 Erika Example",
+            "-XMP-xmpDM:Artist=Erika Example",
+            "-XMP-xmpDM:Copyright=(c) 2024 Erika Example",
+            "-XMP-cc:AttributionName=Erika Example",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    path
+}
+
+/// Every creator and copyright field of [`rights_fixture`], as exiftool names them.
+const RIGHTS: [(&str, &str); 23] = [
+    ("IPTC:Contact", "erika@example.com"),
+    ("XMP-tiff:Artist", "Erika Example"),
+    ("XMP-tiff:Copyright", "(c) 2024 Erika Example"),
+    ("XMP-xmpDM:Artist", "Erika Example"),
+    ("XMP-xmpDM:Copyright", "(c) 2024 Erika Example"),
+    ("XMP-cc:AttributionName", "Erika Example"),
+    ("IFD0:Artist", "Erika Example"),
+    ("IFD0:Copyright", "(c) 2024 Erika Example"),
+    ("XMP-dc:Creator", "Erika Example"),
+    ("XMP-dc:Rights", "(c) 2024 Erika Example"),
+    ("XMP-xmpRights:Marked", "true"),
+    ("XMP-xmpRights:UsageTerms", "All rights reserved"),
+    ("XMP-xmpRights:WebStatement", "https://example.com/rights"),
+    ("XMP-xmpRights:Owner", "Erika Example"),
+    ("XMP-iptcCore:CreatorWorkEmail", "erika@example.com"),
+    ("XMP-photoshop:Credit", "Example Agency"),
+    ("XMP-photoshop:Source", "Example Archive"),
+    ("XMP-photoshop:AuthorsPosition", "Photographer"),
+    ("XMP-plus:CopyrightOwnerName", "Erika Example"),
+    ("IPTC:By-line", "Erika Example"),
+    ("IPTC:By-lineTitle", "Photographer"),
+    ("IPTC:Credit", "Example Agency"),
+    ("IPTC:CopyrightNotice", "(c) 2024 Erika Example"),
+];
+
+/// The web app's Minimal photo information: ICC profile and copyright only.
+#[test]
+fn minimal_keeps_profile_and_copyright_but_no_capture_data() {
+    let Some(et) = exiftool() else { return };
+    let minimal = MetadataSettings {
+        icc: true,
+        exif: false,
+        location: false,
+        xmp: false,
+        edit_history: false,
+        iptc: false,
+        dpi: false,
+        serial_numbers: false,
+        copyright: true,
+    };
+    let input = rights_fixture(&et, "minimal");
+    let c = convert_file(&input, &minimal, "minimal");
+    let m = read_json(&et, &c.path, &[]);
+    for (key, value) in RIGHTS {
+        assert_eq!(s(&m, key), value, "{key}");
+    }
+    assert_eq!(s(&m, "IPTC:Source"), "Example Archive");
+    assert_icc_identical(&c);
+    // Nothing else: an allowlist of what may appear at all.
+    let allowed = |k: &str| {
+        RIGHTS.iter().any(|(r, _)| *r == k)
+            || EXIF_STRUCTURE.contains(&k)
+            || matches!(
+                k,
+                "IPTC:Source"
+                    | "IPTC:CodedCharacterSet"
+                    | "IPTC:ApplicationRecordVersion"
+                    | "XMP-x:XMPToolkit"
+                    | "SourceFile"
+            )
+            || ["File:", "System:", "ExifTool:", "Composite:", "ICC"]
+                .iter()
+                .any(|p| k.starts_with(p))
+            // JFIF without density (aspect ratio only).
+            || k.starts_with("JFIF:") && !k.contains("Resolution")
+    };
+    assert_absent(&m, |k| !allowed(k), "anything but profile and copyright");
+    // dpi is off: Exif's mandatory resolution holds its default, not the
+    // source's print resolution.
+    assert_eq!(s(&m, "IFD0:XResolution"), "72");
+    assert_eq!(s(&m, "IFD0:YResolution"), "72");
+    for k in [
+        "ExifIFD:DateTimeOriginal",
+        "XMP-exif:DateTimeOriginal",
+        "ExifIFD:ExposureTime",
+        "ExifIFD:FNumber",
+        "ExifIFD:ISO",
+        "IFD0:Make",
+        "IFD0:Model",
+        "ExifIFD:LensModel",
+        "XMP-xmp:CreateDate",
+        "IPTC:Keywords",
+    ] {
+        assert!(!m.contains_key(k), "{k} must not be written in Minimal");
+    }
+    assert_no_exiftool_problems(&et, &c.path, &m);
+    let r = &c.prepared.report;
+    assert_eq!(r.written, ["Copyright"]);
+    assert_eq!(
+        r.removed,
+        ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
+    );
+    assert!(r.capture_time.is_none() && r.camera.is_none() && r.warnings.is_empty());
+}
+
+#[test]
+fn copyright_off_removes_creator_and_rights_from_every_container() {
+    let Some(et) = exiftool() else { return };
+    let input = rights_fixture(&et, "off");
+    for container in [true, false] {
+        let settings = MetadataSettings {
+            exif: container,
+            xmp: container,
+            iptc: container,
+            copyright: false,
+            ..Default::default()
+        };
+        let c = convert_file(&input, &settings, &format!("no-copyright-{container}"));
+        let m = read_json(&et, &c.path, &[]);
+        for (key, _) in RIGHTS {
+            assert!(!m.contains_key(key), "{key} must be removed");
+        }
+        assert_absent(
+            &m,
+            |k| {
+                k.starts_with("XMP-xmpRights:")
+                    || k.starts_with("XMP-plus:")
+                    || k.starts_with("XMP-cc:")
+                    || k.starts_with("XMP-iptcCore:Creator")
+                    || matches!(k, "IPTC:Source" | "IPTC:Credit" | "XMP-photoshop:Source")
+            },
+            "creator and rights",
+        );
+        if container {
+            // Everything else is still there.
+            assert_capture_and_camera_without_copyright(&m);
+            assert_eq!(s(&m, "XMP-dc:Title"), "Lighthouse at dusk");
+            assert_eq!(s(&m, "IPTC:Keywords"), "lighthouse, coast");
+            assert_no_exiftool_problems(&et, &c.path, &m);
+        } else {
+            assert!(c.prepared.exif.is_none() && c.prepared.xmp.is_none());
+            assert!(c.prepared.iptc.is_none());
+        }
+        let r = &c.prepared.report;
+        assert!(r.removed.contains(&"Copyright".to_string()), "{r:?}");
+        assert!(!r.written.contains(&"Copyright".to_string()), "{r:?}");
+    }
+}
+
+fn assert_capture_and_camera_without_copyright(m: &Map<String, Value>) {
+    assert_eq!(s(m, "ExifIFD:DateTimeOriginal"), "2024:06:01 18:22:05");
+    assert_eq!(s(m, "IFD0:Make"), "Fictional Optics");
+    assert_eq!(s(m, "ExifIFD:LensModel"), "Fictional 35mm F1.8");
+    assert!((num(m, "ExifIFD:ExposureTime") - 0.004).abs() < 1e-9);
+    assert_eq!(s(m, "IFD0:ImageDescription"), "Lighthouse at dusk");
 }
 
 #[test]
@@ -546,6 +795,7 @@ fn all_off_writes_only_jfif() {
         iptc: false,
         dpi: false,
         serial_numbers: false,
+        copyright: false,
     };
     let c = convert("lr-le.tif", &off, "all-off");
     let m = read_json(&et, &c.path, &[]);
