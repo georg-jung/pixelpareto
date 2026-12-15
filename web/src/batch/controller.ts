@@ -252,11 +252,11 @@ export class BatchController {
     if (!adapter || this.isBusy) return;
     const options: PlanOptions = { existingPolicy: prefs.existingPolicy, recursive: prefs.recursive };
     const token = ++this.scanToken;
+    // The previous plan stays visible until the new one replaces it (no
+    // flash back to the folder picker); planId and planOptions mark it stale.
     this.phase = 'scanning';
     this.notice = null;
     this.cleanupProblems = [];
-    this.items = [];
-    this.summary = null;
     this.planOptions = null;
     this.planId += 1;
     this.changed();
@@ -272,6 +272,8 @@ export class BatchController {
     } catch (e) {
       if (token !== this.scanToken || this.adapter !== adapter) return;
       const err = classifyFsError(e);
+      this.items = [];
+      this.summary = null;
       this.phase = 'empty';
       this.notice =
         err.kind === 'permission'

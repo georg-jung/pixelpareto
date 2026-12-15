@@ -384,3 +384,29 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toBeEnabled();
 });
+
+test('changing folder options re-plans in place, without flashing the folder picker', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(page, 'replan', [
+    { path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } },
+    { path: 'a.jpg', text: 'old' },
+  ]);
+  await setLevel(page, 'Photographer');
+  await openFolder(page, 'replan');
+  await expect(page.locator('#start')).toBeDisabled(); // everything skipped
+  // Record whether the empty/scanning drop view ever appears.
+  await page.evaluate(() => {
+    const w = window as unknown as { sawDrop: boolean };
+    w.sawDrop = false;
+    new MutationObserver(() => {
+      if (document.querySelector('.phase-empty')) w.sawDrop = true;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  const policy = page.getByRole('group', { name: 'Existing JPEGs' });
+  for (const option of ['Keep both', 'Replace', 'Skip', 'Keep both']) {
+    await policy.getByText(option, { exact: true }).click();
+    await expect(page.locator('.plan')).not.toHaveAttribute('aria-busy', 'true');
+  }
+  await expect(page.locator('#start')).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as { sawDrop: boolean }).sawDrop)).toBe(false);
+});

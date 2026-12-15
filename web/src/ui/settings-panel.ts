@@ -29,7 +29,7 @@ import {
 } from '../settings/model';
 import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
-import { type Child, h, nextId, setAttr, setText } from './dom';
+import { type Child, h, nextId, segFace, setAttr, setText } from './dom';
 import {
   gpsNeedsExifHint,
   hiddenNote,
@@ -115,9 +115,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       h(
         'div',
         { class: 'seg', style: `--cols:${opts.cols ?? options.length}` },
-        ...inputs.map(({ o, input }) =>
-          h('label', { class: 'seg-opt' }, input, h('span', { class: 'seg-face' }, o.label)),
-        ),
+        ...inputs.map(({ o, input }) => h('label', { class: 'seg-opt' }, input, segFace(o.label))),
       ),
     );
     syncers.push(() => {
@@ -214,7 +212,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'aria-label': 'Quality value',
     inputmode: 'numeric',
   });
-  const qHint = h('p', { class: 'hint', id: `${qId}-hint` });
+  const qHint = h('p', { class: 'hint hint-steady', id: `${qId}-hint` });
   range.addEventListener('input', () => updS({ quality: clampQuality(Number(range.value)) }));
   num.addEventListener('change', () => {
     const v = Number(num.value);

@@ -1683,6 +1683,12 @@ fieldset {
   display: none;
 }
 
+/* Hints that change with the selection keep two lines of room, so the
+   controls below don't move when the text gets shorter or longer. */
+.hint-steady {
+  min-height: 2lh;
+}
+
 .sec-details > summary {
   list-style: none;
   display: flex;
@@ -1775,6 +1781,19 @@ fieldset {
   color: var(--muted);
   text-align: center;
   line-height: 1.2;
+}
+
+/* The label and an invisible bold copy share one cell (see segFace). */
+.seg-text,
+.seg-face::after {
+  grid-area: 1 / 1;
+}
+
+.seg-face::after {
+  /* Empty alt text: never part of the accessible name. */
+  content: attr(data-label) / "";
+  font-weight: 750;
+  visibility: hidden;
 }
 
 .seg-opt:hover .seg-face {

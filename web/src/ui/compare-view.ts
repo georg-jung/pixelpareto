@@ -48,7 +48,7 @@ import {
 } from './compare-geometry';
 import { applyCompare, CompareSession, type CompareSettings, pickCompare, type SessionState } from './compare-session';
 import { helpButton, openDialog } from './dialog';
-import { h, nextId, setAttr, setText } from './dom';
+import { h, nextId, segFace, setAttr, setText } from './dom';
 import * as fmt from './format';
 
 export interface ComparePhoto {
@@ -206,9 +206,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       h(
         'div',
         { class: 'seg', style: `--cols:${options.length}` },
-        ...inputs.map(({ o, input }) =>
-          h('label', { class: 'seg-opt' }, input, h('span', { class: 'seg-face' }, o.label)),
-        ),
+        ...inputs.map(({ o, input }) => h('label', { class: 'seg-opt' }, input, segFace(o.label))),
       ),
     );
     return {

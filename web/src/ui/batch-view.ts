@@ -257,9 +257,12 @@ export function batchView(deps: BatchViewDeps): BatchView {
           `Every source image in this folder already has its JPEG. To convert them again, choose Replace ${existingJpegsPlace(deps.level())} in the settings.`,
         );
         const starting = ctrl.phase === 'starting';
-        startBtn.disabled = !!nothing || starting;
+        // A rescan for changed options is replacing this plan.
+        const replanning = ctrl.phase === 'scanning';
+        el.setAttribute('aria-busy', String(replanning));
+        startBtn.disabled = !!nothing || starting || replanning;
         changeBtn.disabled = starting;
-        compareBtn.disabled = starting;
+        compareBtn.disabled = starting || replanning;
         setText(startBtn, starting ? 'Starting…' : startLabel);
       },
     };
@@ -596,7 +599,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
       case 'empty':
         return { key: 'empty', make: () => dropView(false) };
       case 'scanning':
-        return { key: 'scanning', make: () => dropView(true) };
+        // Re-planning an open folder (changed options) keeps the plan on screen.
+        return current?.key === 'ready'
+          ? { key: 'ready', make: () => (current as { view: PhaseView }).view }
+          : { key: 'scanning', make: () => dropView(true) };
       case 'ready':
         return { key: 'ready', make: planView };
       case 'starting':
