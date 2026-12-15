@@ -204,17 +204,33 @@ export const METADATA_PRESETS: readonly { id: MetadataPresetId; name: string; su
   {
     id: 'photography',
     name: 'Photography',
-    summary: 'Capture data, camera, lens, copyright, keywords. No location, serial numbers or edit history.',
+    summary:
+      'Capture data, camera, lens, creator and copyright, keywords. No location, serial numbers or edit history.',
   },
-  { id: 'personal', name: 'Personal library', summary: 'Photography plus GPS location.' },
-  { id: 'minimal', name: 'Minimal', summary: 'Color profile and capture data only.' },
+  { id: 'personal', name: 'Personal library', summary: 'Photography plus GPS location and serial numbers.' },
+  { id: 'minimal', name: 'Minimal', summary: 'Color profile, creator and copyright only. No capture data.' },
 ];
 
+/**
+ * Photography is the default metadata; Personal library adds location and
+ * serial numbers; Minimal keeps only the ICC profile and creator/copyright
+ * (which the core writes even with EXIF, XMP and IPTC off).
+ */
 export function metadataPreset(id: MetadataPresetId): MetadataSettings {
   const m = defaultMetadata();
-  if (id === 'personal') return { ...m, location: true };
+  if (id === 'personal') return { ...m, location: true, serialNumbers: true };
   if (id === 'minimal') {
-    return { ...m, xmp: false, iptc: false, dpi: false, location: false, editHistory: false, serialNumbers: false };
+    return {
+      icc: true,
+      exif: false,
+      location: false,
+      xmp: false,
+      editHistory: false,
+      iptc: false,
+      dpi: false,
+      serialNumbers: false,
+      copyright: true,
+    };
   }
   return m;
 }

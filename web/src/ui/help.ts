@@ -161,7 +161,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Metadata',
     body: () => [
       p(
-        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus GPS location) and Minimal (color profile and capture data only).',
+        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus GPS location and serial numbers) and Minimal (color profile, creator and copyright only: no capture data).',
       ),
       h(
         'ul',
@@ -178,16 +178,20 @@ export const HELP: Record<string, HelpTopic> = {
           b('GPS location'),
           ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation, Dublin Core coverage, and vendor fields named "location") from XMP and IPTC. Free text and unrecognized vendor fields are not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
         ),
-        li(b('XMP'), ' — title, caption, keywords, rating, creator and copyright as written by Lightroom.'),
+        li(b('XMP'), ' — title, caption, keywords and rating as written by Lightroom.'),
         li(
           b('Edit history'),
           ' — Lightroom/Camera Raw develop settings and history inside XMP. Large and rarely useful in a delivered JPEG; off by default.',
         ),
-        li(b('IPTC'), ' — the legacy IPTC-IIM block (captions, keywords, copyright) for older software.'),
+        li(b('IPTC'), ' — the legacy IPTC-IIM block (captions, keywords) for older software.'),
         li(b('Print resolution'), ' — the DPI value. Does not change pixels.'),
         li(
           b('Serial numbers'),
           ' — camera body and lens serial numbers. They can identify you across photos; off by default.',
+        ),
+        li(
+          b('Creator and copyright'),
+          ' — artist, copyright notice, rights and usage terms, credit, source and creator contact, in EXIF, XMP and IPTC. Kept even when those switches are off, so you can share your copyright without your capture data; when off, removed from all of them.',
         ),
       ),
       p(

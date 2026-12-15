@@ -36,8 +36,9 @@ Shows only:
   replaces it. Each radio is named by the preset alone; size and purpose
   are its description.
 - **Photo information**: "Include GPS location" (off by default). Other
-  metadata follows the current settings; a non-default combination shows
-  "Custom photo information".
+  metadata follows the current settings; a combination other than
+  Photography (with or without GPS) or Personal library shows "Custom
+  photo information".
 - **Output** line: "Full resolution · next to the originals · existing
   JPEGs: Skip" (the policy and subfolder controls live in Photographer).
 - **Compare quality on one of your photos…** (opens the existing comparison
@@ -77,11 +78,15 @@ Four questions, plus files and the Compare button:
    scores like Optimized Q85, at +2.6 % bytes, ~2.5× faster in WASM).
 3. **Color**: *Keep original colors* (preserve, embed profile) or *Convert
    to sRGB*.
-4. **Photo information**: *Photography* (current defaults: capture data,
-   camera, lens, copyright, keywords; no GPS, serials, edit history),
-   *Personal library* (Photography + GPS location), *Minimal* (color profile
-   and capture data only: ICC and EXIF switches on, all others off), or
-   *Custom* (shown when the switches match none; edit them in Expert). A
+4. **Photo information**: *Photography* (the defaults: ICC, EXIF, XMP,
+   IPTC, print resolution, creator and copyright on; GPS location, serial
+   numbers and edit history off), *Personal library* (Photography + GPS
+   location + serial numbers), *Minimal* (ICC profile and creator and
+   copyright only: no capture data, camera or exposure; many photographers
+   keep those private but want their copyright in the file), or *Custom*
+   (shown when the switches match none; edit them in Expert). Creator and
+   copyright is its own switch across EXIF, XMP and IPTC
+   (docs/metadata.md), so Minimal can keep it with those three off. A
    strict allowlist mode for public sharing is a later step.
 Files: existing JPEGs (Skip / Keep both / Replace), include subfolders
 (the same controls as in Expert, moved between the two levels).
@@ -89,8 +94,10 @@ Files: existing JPEGs (Skip / Keep both / Replace), include subfolders
 ## Expert
 
 Everything that exists today: numeric quality, chroma, progressive mode,
-effort, AQ note, target SSIMULACRA2, measurement, all metadata switches,
-color and ICC, workers, existing-JPEG policy, subfolders. The preset tiles
+effort, AQ note, target SSIMULACRA2, measurement, all metadata switches
+(including "Creator and copyright", with the hint that it is kept even with
+EXIF, XMP or IPTC off and removed from all of them when off), color and
+ICC, workers, existing-JPEG policy, subfolders. The preset tiles
 become the same three presets as in Simple.
 
 ## Results by level
@@ -134,7 +141,13 @@ the subsampling above. The values live in one table in
 
 Stored preferences move from version 1 to 2 (same localStorage key):
 
-- `settings` are kept exactly (no re-encoding difference after an update).
+- `settings` are kept exactly (no re-encoding difference after an update),
+  except the new `copyright` switch, which version 1 lacked: it is set to
+  `exif || xmp || iptc` of the stored metadata, so creator and copyright
+  stay wherever any container kept them. That is approximately what was
+  written before: with only some containers on, creator and copyright now
+  also appear in the others (e.g. EXIF on, XMP off writes an XMP packet
+  with just `dc:creator`/`dc:rights`).
 - `level`: absent before. A user whose stored encoder settings match a
   new preset, or are exactly the old defaults (quality 90, chroma auto,
   standard progressive, balanced effort, AQ on), with color preserved,

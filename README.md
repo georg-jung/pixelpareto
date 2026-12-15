@@ -31,7 +31,8 @@ Google Photos or any other service.
   TIFF storage details are rebuilt; GPS, structured location fields, serial
   numbers and Lightroom edit history are removed from *every* container
   unless you keep them (free text such as captions is not rewritten).
-  Verified with ExifTool.
+  Creator and copyright are a switch of their own, so you can keep your
+  copyright and leave out the capture data. Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written
   atomically; existing files are skipped by default; interrupted batches
   resume where they stopped.
@@ -112,6 +113,8 @@ automatic chroma, which gives the subsampling shown.
 | Effort | Balanced | Fast skips trellis optimization: ~2.5× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
+| Creator and copyright | kept | Artist, copyright, rights, credit, creator contact, in EXIF, XMP and IPTC, even when those are off. |
+| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ GPS location and serial numbers), *Minimal* (ICC profile, creator and copyright only). |
 
 The CLI uses the same defaults (`Settings::default()`, checked against
 `testdata/default-settings.json` by the Rust and the web tests).

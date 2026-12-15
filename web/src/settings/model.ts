@@ -21,6 +21,8 @@ export interface MetadataSettings {
   iptc: boolean;
   dpi: boolean;
   serialNumbers: boolean;
+  /** Creator and copyright in every container, whatever exif/xmp/iptc say (docs/metadata.md). */
+  copyright: boolean;
 }
 
 export interface Settings {
@@ -83,6 +85,7 @@ export const METADATA_KEYS: readonly (keyof MetadataSettings)[] = [
   'iptc',
   'dpi',
   'serialNumbers',
+  'copyright',
 ];
 
 export function defaultMetadata(): MetadataSettings {
@@ -95,6 +98,7 @@ export function defaultMetadata(): MetadataSettings {
     iptc: true,
     dpi: true,
     serialNumbers: false,
+    copyright: true,
   };
 }
 

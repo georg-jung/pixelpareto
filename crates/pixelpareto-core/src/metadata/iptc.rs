@@ -11,6 +11,10 @@
 /// country name. The first two are outside the photographic allowlist.
 pub const LOCATION_DATASETS: [u8; 7] = [26, 27, 90, 92, 95, 100, 101];
 
+/// Creator and copyright datasets (record 2), the "copyright" switch:
+/// By-line, By-line Title, Credit, Source and Copyright Notice.
+pub const COPYRIGHT_DATASETS: [u8; 5] = [80, 85, 110, 115, 116];
+
 /// Photoshop image resource ID that holds IPTC-IIM.
 pub const IRB_IPTC: u16 = 0x0404;
 
@@ -61,6 +65,18 @@ pub fn parse(iim: &[u8]) -> Result<Vec<Dataset<'_>>, String> {
     Ok(out)
 }
 
+/// Which datasets [`filter`] keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IptcPolicy {
+    /// The `iptc` switch: descriptive datasets other than creator and
+    /// copyright. When off, only [`COPYRIGHT_DATASETS`] can survive.
+    pub iptc: bool,
+    /// Textual location (only together with `iptc`).
+    pub location: bool,
+    /// [`COPYRIGHT_DATASETS`], whatever `iptc` says.
+    pub copyright: bool,
+}
+
 /// Result of [`filter`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filtered {
@@ -72,27 +88,35 @@ pub struct Filtered {
     pub removed_location: bool,
     /// Object preview format, version or image data was discarded.
     pub removed_preview: bool,
+    /// The source had creator or copyright datasets.
+    pub had_copyright: bool,
+    /// Creator or copyright datasets were written.
+    pub copyright_written: bool,
 }
 
 /// Keep only descriptive datasets and their encoding/version markers.
 /// Opaque records can contain other images with their own private metadata.
-pub fn filter(iim: &[u8], location: bool) -> Result<Filtered, String> {
+pub fn filter(iim: &[u8], policy: &IptcPolicy) -> Result<Filtered, String> {
     let datasets = parse(iim)?;
     let is_location = |d: &Dataset| d.record == 2 && LOCATION_DATASETS.contains(&d.dataset);
+    let is_copyright = |d: &Dataset| d.record == 2 && COPYRIGHT_DATASETS.contains(&d.dataset);
     let had_location = datasets.iter().any(is_location);
+    let had_copyright = datasets.iter().any(is_copyright);
     let mut out = Vec::with_capacity(iim.len());
     let mut has_content = false;
+    let mut copyright_written = false;
     let mut removed_preview = false;
     let mut removed_location = false;
     for d in &datasets {
         let keep = match (d.record, d.dataset) {
-            (1, 90) => true,
-            (
-                2,
-                0 | 5 | 15 | 20 | 25 | 40 | 55 | 60 | 62 | 63 | 80 | 85 | 103 | 105 | 110 | 115
-                | 116 | 118 | 120 | 122,
-            ) => true,
-            (2, 90 | 92 | 95 | 100 | 101) => location,
+            // Coded character set and record version: needed to read
+            // whatever else is kept.
+            (1, 90) | (2, 0) => true,
+            (2, 80 | 85 | 110 | 115 | 116) => policy.copyright,
+            (2, 5 | 15 | 20 | 25 | 40 | 55 | 60 | 62 | 63 | 103 | 105 | 118 | 120 | 122) => {
+                policy.iptc
+            }
+            (2, 90 | 92 | 95 | 100 | 101) => policy.iptc && policy.location,
             (2, 200..=202) => {
                 removed_preview = true;
                 false
@@ -106,6 +130,7 @@ pub fn filter(iim: &[u8], location: bool) -> Result<Filtered, String> {
         // 1:xx (envelope) and 2:00 (record version) alone carry no metadata.
         if d.record == 2 && d.dataset != 0 {
             has_content = true;
+            copyright_written |= is_copyright(d);
         }
         out.extend([0x1C, d.record, d.dataset]);
         out.extend((d.data.len() as u16).to_be_bytes());
@@ -116,6 +141,8 @@ pub fn filter(iim: &[u8], location: bool) -> Result<Filtered, String> {
         had_location,
         removed_location,
         removed_preview,
+        had_copyright,
+        copyright_written,
     })
 }
 
@@ -188,6 +215,14 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    fn on(location: bool) -> IptcPolicy {
+        IptcPolicy {
+            iptc: true,
+            location,
+            copyright: true,
+        }
+    }
+
     fn sample() -> Vec<u8> {
         [
             dataset(1, 90, b"\x1b%G"),
@@ -208,14 +243,14 @@ mod tests {
     #[test]
     fn keeps_everything_with_location() {
         let s = sample();
-        let f = filter(&s, true).unwrap();
+        let f = filter(&s, &on(true)).unwrap();
         assert_eq!(f.records.as_deref(), Some(&s[..]));
         assert!(f.had_location && !f.removed_location);
     }
 
     #[test]
     fn drops_location_datasets() {
-        let f = filter(&sample(), false).unwrap();
+        let f = filter(&sample(), &on(false)).unwrap();
         let recs = f.records.unwrap();
         let ds = parse(&recs).unwrap();
         assert_eq!(ds.len(), 6);
@@ -241,11 +276,92 @@ mod tests {
         ] {
             iim.extend(dataset(record, id, b"discard"));
         }
-        let f = filter(&iim, true).unwrap();
+        let f = filter(&iim, &on(true)).unwrap();
         assert_eq!(f.records.unwrap(), sample());
         assert!(f.removed_preview && f.removed_location);
-        let f = filter(&dataset(2, 202, b"preview"), false).unwrap();
+        let f = filter(&dataset(2, 202, b"preview"), &on(false)).unwrap();
         assert!(f.removed_preview && f.records.is_none());
+    }
+
+    #[test]
+    fn copyright_follows_its_own_switch() {
+        let s = sample();
+        let kept = |p: IptcPolicy| {
+            let f = filter(&s, &p).unwrap();
+            let ids: Vec<(u8, u8)> = f
+                .records
+                .as_deref()
+                .map(|r| {
+                    parse(r)
+                        .unwrap()
+                        .iter()
+                        .map(|d| (d.record, d.dataset))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (ids, f)
+        };
+        // IPTC off, copyright on: envelope, version and the copyright datasets.
+        let (ids, f) = kept(IptcPolicy {
+            iptc: false,
+            location: true,
+            copyright: true,
+        });
+        assert_eq!(ids, [(1, 90), (2, 0), (2, 80), (2, 116)]);
+        assert!(f.had_copyright && f.copyright_written);
+        // IPTC on, copyright off: everything else, no By-line or notice.
+        let (ids, f) = kept(IptcPolicy {
+            copyright: false,
+            ..on(true)
+        });
+        assert!(
+            !ids.contains(&(2, 80)) && !ids.contains(&(2, 116)),
+            "{ids:?}"
+        );
+        assert!(ids.contains(&(2, 25)) && ids.contains(&(2, 90)));
+        assert!(f.had_copyright && !f.copyright_written);
+        // Both off: nothing but markers, so no records.
+        let (ids, f) = kept(IptcPolicy {
+            iptc: false,
+            location: true,
+            copyright: false,
+        });
+        assert!(ids.is_empty() && f.records.is_none());
+        // All five copyright datasets.
+        let all = [
+            dataset(2, 25, b"keyword"),
+            dataset(2, 80, b"Erika Example"),
+            dataset(2, 85, b"Photographer"),
+            dataset(2, 110, b"Example Agency"),
+            dataset(2, 115, b"Example Archive"),
+            dataset(2, 116, b"(c) 2024 Erika Example"),
+            dataset(2, 118, b"contact"),
+        ]
+        .concat();
+        let f = filter(
+            &all,
+            &IptcPolicy {
+                iptc: false,
+                location: false,
+                copyright: true,
+            },
+        )
+        .unwrap();
+        let keyword = dataset(2, 25, b"keyword").len();
+        let contact = dataset(2, 118, b"contact").len();
+        assert_eq!(f.records.unwrap(), all[keyword..all.len() - contact]);
+        let f = filter(
+            &all,
+            &IptcPolicy {
+                copyright: false,
+                ..on(false)
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            f.records.unwrap(),
+            [dataset(2, 25, b"keyword"), dataset(2, 118, b"contact")].concat()
+        );
     }
 
     #[test]
@@ -253,7 +369,7 @@ mod tests {
         let mut s = sample();
         s.extend([0, 0, 0]);
         assert_eq!(parse(&s).unwrap().len(), 11);
-        let f = filter(&s, true).unwrap();
+        let f = filter(&s, &on(true)).unwrap();
         assert_eq!(f.records.unwrap(), sample());
     }
 
@@ -265,7 +381,7 @@ mod tests {
             dataset(2, 90, b"X"),
         ]
         .concat();
-        assert_eq!(filter(&s, false).unwrap().records, None);
+        assert_eq!(filter(&s, &on(false)).unwrap().records, None);
     }
 
     #[test]
@@ -312,8 +428,8 @@ mod tests {
 
     proptest! {
         #[test]
-        fn never_panics(data in prop::collection::vec(any::<u8>(), 0..256)) {
-            let _ = filter(&data, false);
+        fn never_panics(data in prop::collection::vec(any::<u8>(), 0..256), iptc: bool, location: bool, copyright: bool) {
+            let _ = filter(&data, &IptcPolicy { iptc, location, copyright });
             let _ = iptc_from_photoshop_irb(&data);
             let mut irb = b"8BIM\x04\x04".to_vec();
             irb.extend(&data);

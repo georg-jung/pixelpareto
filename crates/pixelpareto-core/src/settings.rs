@@ -160,22 +160,31 @@ pub struct MetadataSettings {
     /// Embed an ICC profile (a compact equivalent when the source profile is
     /// a recognized standard one).
     pub icc: bool,
-    /// Camera and capture EXIF: dates, camera, lens, exposure.
+    /// Camera and capture EXIF: dates, camera, lens, exposure. Does not cover
+    /// creator and copyright (see `copyright`).
     pub exif: bool,
     /// GPS coordinates, in EXIF *and* XMP. Also removes textual location
     /// fields (city, country, ...) from XMP and IPTC when off.
     pub location: bool,
-    /// XMP packet: title, keywords, rating, copyright, creator.
+    /// XMP packet: title, caption, keywords, rating. Creator and copyright
+    /// properties follow `copyright` instead.
     pub xmp: bool,
     /// Lightroom/Camera Raw develop settings and edit history inside XMP
     /// (`crs:*`, `xmpMM:History`). Large and rarely useful in a delivery JPEG.
     pub edit_history: bool,
-    /// IPTC-IIM block (legacy captions/keywords/copyright).
+    /// IPTC-IIM block (legacy captions and keywords). Creator and copyright
+    /// datasets follow `copyright` instead.
     pub iptc: bool,
     /// Print resolution (DPI).
     pub dpi: bool,
     /// Camera and lens serial numbers.
     pub serial_numbers: bool,
+    /// Creator and copyright (EXIF Artist/Copyright, XMP `dc:creator`,
+    /// `dc:rights`, `xmpRights:*`, ..., IPTC By-line, Credit, Copyright
+    /// Notice, ...), across containers: kept even when `exif`, `xmp` or
+    /// `iptc` is off, removed from all of them when off. The full list is in
+    /// docs/metadata.md. Missing from older settings JSON: on.
+    pub copyright: bool,
 }
 
 impl Default for MetadataSettings {
@@ -189,6 +198,7 @@ impl Default for MetadataSettings {
             iptc: true,
             dpi: true,
             serial_numbers: false,
+            copyright: true,
         }
     }
 }
@@ -244,6 +254,20 @@ mod tests {
         assert_eq!(s.quality, 80.0);
         assert_eq!(s.effort, Effort::Balanced);
         assert!(!s.metadata.location);
+    }
+
+    /// Settings JSON from before the `copyright` switch still parses (on).
+    #[test]
+    fn metadata_without_copyright_keeps_it() {
+        let s = Settings::from_json(
+            r#"{"metadata": {"icc": true, "exif": false, "location": false, "xmp": false,
+                "editHistory": false, "iptc": false, "dpi": false, "serialNumbers": false}}"#,
+        )
+        .unwrap();
+        assert!(s.metadata.copyright && !s.metadata.exif);
+        let s = Settings::from_json(r#"{"metadata": {"copyright": false}}"#).unwrap();
+        assert!(!s.metadata.copyright && s.metadata.exif);
+        assert!(Settings::from_json(r#"{"metadata": {"copyRight": false}}"#).is_err());
     }
 
     #[test]

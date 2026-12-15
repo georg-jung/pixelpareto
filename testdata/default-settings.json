@@ -13,7 +13,8 @@
     "editHistory": false,
     "iptc": true,
     "dpi": true,
-    "serialNumbers": false
+    "serialNumbers": false,
+    "copyright": true
   },
   "measure": "off",
   "targetSsimulacra2": null

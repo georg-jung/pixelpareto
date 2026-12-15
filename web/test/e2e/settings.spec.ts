@@ -161,15 +161,23 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
 
   // Switching levels changes nothing in the settings.
   const before = (await storedDoc(page)).settings;
-  expect(before).toMatchObject({ quality: 90, effort: 'fast', metadata: { location: true } });
+  expect(before).toMatchObject({
+    quality: 90,
+    effort: 'fast',
+    metadata: { location: true, serialNumbers: true, copyright: true },
+  });
   await setLevel(page, 'Simple');
   const customRadio = page.getByRole('radio', { name: 'Custom', exact: true });
   await expect(customRadio).toBeChecked();
   await expect(customRadio).toHaveAccessibleDescription('Q90 · 4:4:4 · Fast');
   await expect(page.getByRole('switch', { name: 'Include GPS location' })).toBeChecked();
+  // Personal library is a preset, not custom photo information.
+  await expect(page.getByText('Custom photo information (see Photographer).')).toBeHidden();
   await setLevel(page, 'Expert');
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
   await expect(page.getByRole('switch', { name: 'Edit history (Lightroom develop settings)' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Camera & lens serial numbers' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeVisible();
   expect((await storedDoc(page)).settings).toEqual(before);
 
@@ -257,11 +265,13 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
   await expect(page.locator('.custom-tag')).toHaveText('Custom');
-  // The first save writes version 2 with the same settings.
+  // Creator and copyright went wherever EXIF, XMP or IPTC went: still kept.
+  await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
+  // The first save writes version 2 with the same settings (plus that switch).
   await page.getByRole('switch', { name: 'Include subfolders' }).uncheck();
   expect(await storedDoc(page)).toEqual({
     version: 2,
-    settings: old,
+    settings: { ...old, metadata: { ...old.metadata, copyright: true } },
     prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: false, level: 'expert' },
   });
 });

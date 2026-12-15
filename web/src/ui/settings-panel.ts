@@ -387,11 +387,16 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         'GPS location',
         'Off: coordinates and place fields are removed (not places typed into captions or keywords).',
       ),
-      md('xmp', 'XMP (title, keywords, rating, copyright)'),
+      md('xmp', 'XMP (title, keywords, rating)'),
       md('editHistory', 'Edit history (Lightroom develop settings)'),
       md('iptc', 'IPTC'),
       md('dpi', 'Print resolution (DPI)'),
       md('serialNumbers', 'Camera & lens serial numbers'),
+      md(
+        'copyright',
+        'Creator and copyright',
+        'Kept even with EXIF, XMP or IPTC off; off removes it from all of them.',
+      ),
     ),
   );
 

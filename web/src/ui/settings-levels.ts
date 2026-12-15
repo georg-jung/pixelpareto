@@ -167,7 +167,10 @@ export function simpleView(k: Kit): HTMLElement {
   const metaCustom = h('p', { class: 'hint' }, 'Custom photo information (see Photographer).');
   k.onSync(() => {
     const m = k.st().metadata;
-    metaCustom.hidden = detectMetadataPreset({ ...m, location: false }) === 'photography';
+    // The GPS switch moves Photography to and from "Photography + GPS";
+    // Personal library is a preset of its own.
+    metaCustom.hidden =
+      detectMetadataPreset(m) === 'personal' || detectMetadataPreset({ ...m, location: false }) === 'photography';
   });
   const info = h(
     'section',

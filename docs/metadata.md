@@ -20,10 +20,55 @@ Code: `crates/pixelpareto-core/src/metadata/`. Switches:
    5–8 exchange X and Y print resolution in Exif, JFIF and XMP.
 4. Location, serial numbers and edit history are separate switches and are
    removed from **every** container they appear in (EXIF, XMP, IPTC).
+   Creator and copyright are a cross-container switch too (see below), so
+   a photographer can deliver the copyright without the capture data.
 5. Odd source metadata never fails a conversion. Damaged parts are dropped
    and listed in `MetadataReport.warnings`.
 6. The report is truthful: `written` only lists what is in the file,
    `removed` only what the source had and was deliberately left out.
+
+## Creator and copyright
+
+`copyright` is a category across containers, like `location`, but it
+works in both directions: when on, these fields are written even when
+their container's switch (`exif`, `xmp`, `iptc`) is off; when off, they are
+removed from every container even when its switch is on. All other fields
+follow their container switches as before.
+
+| Container | Fields |
+|-----------|--------|
+| EXIF IFD0 | Artist (0x013B), Copyright (0x8298) |
+| XMP | `dc:creator`, `dc:rights`, all of `xmpRights:*` (`http://ns.adobe.com/xap/1.0/rights/`: Marked, Owner, UsageTerms, WebStatement, Certificate), all of `plus:*` (PLUS licensing, `http://ns.useplus.org/ldf/xmp/1.0/`: copyright owner, image creator, licensor, releases), `Iptc4xmpCore:CreatorContactInfo`, `photoshop:Credit`, `photoshop:Source`, `photoshop:AuthorsPosition` |
+| IPTC-IIM | 2:80 By-line, 2:85 By-line Title, 2:110 Credit, 2:115 Source, 2:116 Copyright Notice |
+
+- PLUS is added to the requested list because IPTC Extension stores the
+  copyright owner, image creator and licensor there; with the switch off a
+  creator's name must not survive in it.
+- With `exif = false` and `copyright = true`, an Exif block with only
+  Artist/Copyright is written, plus what every block gets (Orientation 1,
+  YCbCrPositioning, Exif IFD with versions, ComponentsConfiguration,
+  ColorSpace and dimensions, rebuilt Interop index). The print resolution
+  then lives in IFD0 like in every Exif block (`dpi` decides), not in JFIF.
+  No camera, capture, GPS, ImageDescription, Software or DateTime.
+- With `xmp = false` and `copyright = true`, the packet keeps only the
+  copyright properties (with their structure, `x:xmpmeta`, `rdf:RDF`,
+  node elements and `rdf:about`), or is not written when the source has
+  none. Elements outside `rdf:RDF` (other than the root and `x:xmpmeta`)
+  are removed.
+- With `iptc = false` and `copyright = true`, only 1:90 (CodedCharacterSet),
+  2:00 (record version) and the copyright datasets are written, or nothing.
+- XMP: the switch acts on **top-level properties** (children and property
+  attributes of node elements directly inside `rdf:RDF`). Everything inside
+  a property follows it: a `dc:rights` nested in another structure (for
+  example the rights of a depicted artwork) is not the photo's copyright
+  and follows `xmp`. Inside copyright properties the serial-number name
+  rule does not apply, so `plus:CopyrightOwnerName` is not mistaken for a
+  camera owner; location rules still apply everywhere.
+- Report: "Copyright" in `written` when any of these fields was written;
+  in `removed` when the source had some and `copyright` is off. "EXIF",
+  "XMP" and "IPTC" refer to the rest: "EXIF" is not written for an Exif
+  block that holds only creator and copyright, and is listed as removed
+  only when the source had EXIF beyond Artist/Copyright.
 
 ## Reading (`tiff_structure.rs`)
 
@@ -57,7 +102,7 @@ overrides the TIFF byte order and is omitted from the output.
 
 | Directory | Written |
 |-----------|---------|
-| IFD0 | ImageDescription, Make, Model, Software, DateTime, Artist, Copyright (copied); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs; not written for grayscale). Everything else is dropped. |
+| IFD0 | ImageDescription, Make, Model, Software, DateTime (copied, with `exif`), Artist, Copyright (copied, with `copyright`); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs; not written for grayscale). Everything else is dropped. |
 | Exif IFD | Allowlisted photographic fields with compatible types and counts. No baseline TIFF tags, DNG tags, private extensions, MakerNote, CompressedBitsPerPixel or Gamma (the written profile defines the transfer curve). Every Exif block gets an Exif IFD with ExifVersion (default "0232"), FlashpixVersion (default "0100"), rebuilt ComponentsConfiguration, ColorSpace and upright PixelX/YDimension as LONG. |
 | Interop IFD | Rebuilt InteroperabilityIndex (0x0001) where applicable, version (0x0002) and related image fields (0x1000–0x1002) only. |
 | GPS IFD | Only standard entries 0x0000–0x001F with compatible field types, and only with `location`. |
@@ -82,8 +127,8 @@ overrides the TIFF byte order and is omitted from the output.
   `report.capture_time` is built from what was written, e.g.
   `2024:06:01 18:22:05.31 +02:00` (falls back to DateTimeDigitized).
 - No Exif block is written when the source has nothing photographic (only
-  storage tags, orientation and resolution). Then, and when `exif = false`,
-  the print resolution goes into a JFIF APP0 segment instead.
+  storage tags, orientation and resolution), or nothing the switches keep.
+  Then the print resolution goes into a JFIF APP0 segment instead.
 - One APP1 segment holds at most 65 527 bytes of Exif TIFF data.
   ImageDescription, Artist, Copyright and UserComment are limited to
   4096 bytes each, including any ASCII terminator. The same limit bounds
@@ -116,7 +161,8 @@ of untouched properties, formatting and comments. The output has a fresh
 | `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
 | `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |
-| `xmp = false` | Omit the packet. |
+| `copyright = false` | Remove the creator and copyright properties (see above). |
+| `xmp = false` | Remove every other property; omit the packet unless a copyright property remains. |
 
 The packet must fit in one APP1 segment (65 502 bytes). If it is larger,
 the filter retries without edit history and warns. If it is still too
@@ -127,16 +173,18 @@ DOCTYPE declarations and non-UTF-8 data cause a warning and no XMP output.
 
 ## IPTC-IIM (`iptc.rs`)
 
-When `iptc = true`, the filter validates the 0x1C markers and lengths,
-ignoring trailing zero padding from TIFF tag 33723. It rejects damaged
-data and extended-length datasets with a warning. Only the following
-datasets can survive, in their original order.
+When `iptc` or `copyright` is on, the filter validates the 0x1C markers
+and lengths, ignoring trailing zero padding from TIFF tag 33723. It
+rejects damaged data and extended-length datasets with a warning. Only the
+following datasets can survive, in their original order.
 
 | Record | Datasets |
 |--------|----------|
 | 1 | 90 (CodedCharacterSet) |
-| 2 | 0, 5, 15, 20, 25, 40, 55, 60, 62, 63, 80, 85, 103, 105, 110, 115, 116, 118, 120, 122 |
-| 2, only with `location` | 90, 92, 95, 100, 101 |
+| 2 | 0 (record version) |
+| 2, only with `iptc` | 5, 15, 20, 25, 40, 55, 60, 62, 63, 103, 105, 118, 120, 122 |
+| 2, only with `iptc` and `location` | 90, 92, 95, 100, 101 |
+| 2, only with `copyright` | 80, 85, 110, 115, 116 |
 
 Object preview format, version and data (2:200–202) are always discarded
 because the embedded image can contain its own GPS and other private data.
@@ -166,10 +214,11 @@ existing APPn segments are left in place after ours.
 
 ## Report labels
 
-`written`: "EXIF", "Print resolution", "XMP", "IPTC", "GPS location".
+`written`: "EXIF", "Print resolution", "XMP", "IPTC", "Copyright",
+"GPS location".
 `removed`: "EXIF", "XMP", "IPTC" (switch off), "Print resolution",
 "Maker notes", "Serial numbers", "Location names", "Edit history", "IPTC preview",
-"GPS location". `source_had_location` is true when the GPS IFD or XMP has
+"Copyright", "GPS location". `source_had_location` is true when the GPS IFD or XMP has
 both latitude and longitude. The output needs a pair in the written GPS IFD
 or the validated XMP packet for `location_written` to be true. A reference
 direction or altitude alone does not count.
@@ -183,7 +232,10 @@ direction or altitude alone does not count.
 - `tests/metadata_exiftool.rs` converts the fixtures in
   `tests/fixtures/metadata/` (made by `scripts/make-metadata-fixtures.sh`
   with exiftool; fictional values) into real JPEGs and checks them with
-  exiftool, including `exiftool -validate`. It is skipped without exiftool
+  exiftool, including `exiftool -validate`. A copy of `lr-le.tif` with
+  every creator and rights field (added by exiftool in the test) checks
+  the Minimal combination (ICC + copyright: nothing else is written) and
+  `copyright = false` (removed from all containers). It is skipped without exiftool
   unless `PIXELPARETO_REQUIRE_EXIFTOOL=1`.
 
 ## Known limitations

@@ -75,6 +75,35 @@ pub const IFD0_ALLOWLIST: [u16; 11] = [
     TAG_COPYRIGHT,
 ];
 
+/// IFD0 tags of the "copyright" switch (creator and rights). They follow
+/// that switch instead of `exif`.
+pub const COPYRIGHT_TAGS: [u16; 2] = [TAG_ARTIST, TAG_COPYRIGHT];
+
+/// IFD0 entries that [`build`] would copy (descriptive text, valid values).
+fn ifd0_text_entry(e: &IfdEntry, order: ByteOrder) -> Option<OutEntry> {
+    if !matches!(e.field_type, TYPE_ASCII | TYPE_UNDEFINED)
+        || !IFD0_ALLOWLIST.contains(&e.tag)
+        || matches!(
+            e.tag,
+            TAG_ORIENTATION | TAG_X_RESOLUTION | TAG_Y_RESOLUTION | TAG_RESOLUTION_UNIT
+        )
+    {
+        return None;
+    }
+    reencode(e, order)
+}
+
+/// The source has a usable Artist or Copyright in IFD0.
+pub fn source_has_copyright(source: &SourceMetadata) -> bool {
+    source.byte_order.is_some_and(|order| {
+        source
+            .ifd0
+            .entries
+            .iter()
+            .any(|e| COPYRIGHT_TAGS.contains(&e.tag) && ifd0_text_entry(e, order).is_some())
+    })
+}
+
 /// Photographic fields only. Generated JPEG fields, pointers, maker notes,
 /// misplaced baseline tags and DNG/private extensions are never copied.
 fn photographic_exif(e: &IfdEntry) -> bool {
@@ -295,6 +324,8 @@ pub struct ExifBuild {
     pub gps_written: bool,
     pub maker_note_removed: bool,
     pub serials_removed: bool,
+    /// Artist or Copyright was written.
+    pub copyright_written: bool,
     pub warnings: Vec<String>,
 }
 
@@ -356,7 +387,10 @@ fn tag_name(tag: u16) -> String {
     name.to_string()
 }
 
-/// Builds the Exif TIFF structure. Call only when the `exif` switch is on.
+/// Builds the Exif TIFF structure. Call when the `exif` switch is on, or
+/// when `copyright` is on to write a block with only Artist and Copyright
+/// (plus the structure every block gets). Camera, capture, GPS and other
+/// IFD0 text follow `exif`; Artist and Copyright follow `copyright`.
 pub fn build(
     source: &SourceMetadata,
     settings: &MetadataSettings,
@@ -367,7 +401,9 @@ pub fn build(
         return out;
     };
 
-    out.serials_removed = !settings.serial_numbers
+    let camera = settings.exif;
+    out.serials_removed = camera
+        && !settings.serial_numbers
         && [
             Some(&source.ifd0),
             source.exif.as_ref(),
@@ -382,16 +418,15 @@ pub fn build(
     let mut ifd0 = Vec::new();
     let mut ifd0_has_content = false;
     for e in &source.ifd0.entries {
-        if !matches!(e.field_type, TYPE_ASCII | TYPE_UNDEFINED)
-            || !IFD0_ALLOWLIST.contains(&e.tag)
-            || matches!(
-                e.tag,
-                TAG_ORIENTATION | TAG_X_RESOLUTION | TAG_Y_RESOLUTION | TAG_RESOLUTION_UNIT
-            )
-        {
+        let wanted = if COPYRIGHT_TAGS.contains(&e.tag) {
+            settings.copyright
+        } else {
+            camera
+        };
+        if !wanted {
             continue;
         }
-        if let Some(o) = reencode(e, order) {
+        if let Some(o) = ifd0_text_entry(e, order) {
             ifd0_has_content = true;
             ifd0.push(o);
         }
@@ -429,12 +464,13 @@ pub fn build(
     let mut gps: Vec<_> = source
         .gps
         .iter()
-        .filter(|_| settings.location)
+        .filter(|_| camera && settings.location)
         .flat_map(|dir| &dir.entries)
         .filter(|e| gps_field(e))
         .filter_map(|e| reencode(e, order))
         .collect();
-    if !ifd0_has_content && source.exif.is_none() && gps.is_empty() {
+    let source_exif = source.exif.as_ref().filter(|_| camera);
+    if !ifd0_has_content && source_exif.is_none() && gps.is_empty() {
         // Nothing photographic: no Exif block (resolution then goes to JFIF).
         out.resolution_written = false;
         return out;
@@ -442,7 +478,7 @@ pub fn build(
 
     // Every written block has an Exif IFD, even for an IFD0-only source.
     let mut exif = Vec::new();
-    if let Some(src) = &source.exif {
+    if let Some(src) = source_exif {
         out.maker_note_removed = src.get(TAG_MAKER_NOTE).is_some();
         exif.extend(
             src.entries
@@ -484,6 +520,7 @@ pub fn build(
     let mut interop: Vec<_> = source
         .interop
         .iter()
+        .filter(|_| camera)
         .flat_map(|dir| &dir.entries)
         .filter(|e| match e.tag {
             0x0002 => e.field_type == TYPE_UNDEFINED && e.count == 4,
@@ -557,6 +594,7 @@ pub fn build(
             break;
         }
     }
+    out.copyright_written = ifd0.iter().any(|e| COPYRIGHT_TAGS.contains(&e.tag));
     out.gps_written = gps.iter().any(|e| e.tag == TAG_GPS_LATITUDE)
         && gps.iter().any(|e| e.tag == TAG_GPS_LONGITUDE);
     out.tiff = Some(tiff);
@@ -953,6 +991,70 @@ mod tests {
         assert_eq!(interop.display_value().to_string(), "\"R98\"");
         assert!(field(&e, Tag::InteroperabilityVersion).is_some());
         assert!(out.gps_written && !out.serials_removed);
+    }
+
+    #[test]
+    fn copyright_follows_its_own_switch() {
+        use exif::Tag;
+        let src = source(ByteOrder::BigEndian);
+        assert!(source_has_copyright(&src));
+        for exif_on in [true, false] {
+            for copyright in [true, false] {
+                let settings = MetadataSettings {
+                    exif: exif_on,
+                    copyright,
+                    location: true,
+                    serial_numbers: true,
+                    ..Default::default()
+                };
+                let out = build(&src, &settings, &FACTS);
+                assert_eq!(out.copyright_written, copyright);
+                if !exif_on && !copyright {
+                    assert!(out.tiff.is_none() && !out.resolution_written);
+                    continue;
+                }
+                let e = parse_out(out.tiff.as_ref().unwrap());
+                for t in [Tag::Artist, Tag::Copyright] {
+                    assert_eq!(field(&e, t).is_some(), copyright, "{t}");
+                }
+                for t in [
+                    Tag::Make,
+                    Tag::Model,
+                    Tag::Software,
+                    Tag::DateTime,
+                    Tag::DateTimeOriginal,
+                    Tag::ExposureTime,
+                    Tag::LensModel,
+                    Tag::BodySerialNumber,
+                    Tag::GPSLatitude,
+                ] {
+                    assert_eq!(field(&e, t).is_some(), exif_on, "{t}");
+                }
+                // The structure of every block, and print resolution (dpi).
+                for t in [
+                    Tag::Orientation,
+                    Tag::ExifVersion,
+                    Tag::ColorSpace,
+                    Tag::PixelXDimension,
+                    Tag::XResolution,
+                    Tag::InteroperabilityIndex,
+                ] {
+                    assert!(field(&e, t).is_some(), "{t}");
+                }
+                assert!(out.resolution_written);
+                assert_eq!(out.gps_written, exif_on);
+                assert_eq!(out.maker_note_removed, exif_on);
+                assert_eq!(out.capture_time.is_some(), exif_on);
+                assert_eq!(out.camera.is_some(), exif_on);
+                assert!(out.warnings.is_empty());
+            }
+        }
+        // Serials are only reported where camera data is written.
+        let settings = MetadataSettings {
+            exif: false,
+            ..Default::default()
+        };
+        assert!(!build(&src, &settings, &FACTS).serials_removed);
     }
 
     #[test]

@@ -13,6 +13,7 @@ import {
   LEGACY_ENCODER,
   type Level,
   METADATA_KEYS,
+  type MetadataSettings,
   type Prefs,
   type Settings,
   sanitizePrefs,
@@ -69,6 +70,16 @@ export function levelForV1(s: Settings): Level {
   return plain ? 'simple' : 'expert';
 }
 
+/**
+ * Version 1 had no `copyright` switch: creator and copyright went wherever
+ * EXIF, XMP or IPTC went. Keeping them when any of the three is on keeps
+ * (approximately) what such a user wrote before; with all three off, there
+ * was none.
+ */
+function copyrightForV1(m: MetadataSettings): boolean {
+  return m.exif || m.xmp || m.iptc;
+}
+
 /** Bring any stored shape to the current version. */
 export function migrate(raw: unknown): Stored {
   if (typeof raw !== 'object' || raw === null) {
@@ -78,6 +89,7 @@ export function migrate(raw: unknown): Stored {
   if (r.version === 1) {
     // Missing fields meant the defaults of that time.
     const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
+    settings.metadata.copyright = copyrightForV1(settings.metadata);
     return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings) } };
   }
   // The current version, or a newer one (best effort: every field is validated on its own).

@@ -465,6 +465,23 @@ switch) and a wizard (configures once, hides what is active afterwards).
   newer version is read field by field (best effort) instead of being
   discarded. Reset restores settings and preferences but keeps the level,
   which is a view choice.
+- **Creator and copyright are a switch of their own** (`copyright`,
+  docs/metadata.md), across EXIF, XMP and IPTC: kept even when those
+  container switches are off, removed from all of them when off. Many
+  photographers keep exposure and camera data private but want their
+  copyright in every delivered file; with copyright tied to the container
+  switches that needed EXIF on (and so all capture data). The photo
+  information presets: Photography = the defaults (copyright on), Personal
+  library = Photography + location + serial numbers (a personal archive
+  wants to know which body took a photo), Minimal = ICC + copyright only.
+  The core's serde default for the field is on, so settings JSON without
+  it still parses; unknown fields stay rejected. Version-1 documents,
+  which had no such switch, get `copyright = exif || xmp || iptc`: creator
+  and copyright stay wherever a container kept them, and only users who
+  turned all three off lose nothing they had (they had none). This is the
+  one settings change the migration makes; it can add creator and
+  copyright to a container that was off (e.g. an XMP packet with only
+  `dc:rights` when XMP was off), which is the point of the switch.
 - **Hidden but active**: Simple and Photographer do not show the quality
   check or target mode, so when either is on they say so in one line with a
   "Turn off" button. Simple does not show color either: its output line

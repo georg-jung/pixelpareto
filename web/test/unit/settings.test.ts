@@ -73,6 +73,7 @@ describe('settings model', () => {
         iptc: true,
         dpi: true,
         serialNumbers: false,
+        copyright: true,
       },
       measure: 'off',
       targetSsimulacra2: null,
@@ -118,6 +119,8 @@ describe('settings model', () => {
     expect(s.color).toBe('convertToSrgb');
     expect(s.metadata.location).toBe(true);
     expect(s.metadata.exif).toBe(true);
+    expect(s.metadata.copyright).toBe(true);
+    expect(sanitizeSettings({ metadata: { copyright: false } }).metadata.copyright).toBe(false);
     expect('gps' in s.metadata).toBe(false);
     expect('unknown' in s).toBe(false);
     expect(s.measure).toBe('full');
@@ -215,12 +218,22 @@ describe('settings store', () => {
 });
 
 describe('migration from version 1', () => {
-  /** A version-1 document as the old app wrote it (every field present). */
-  const v1 = (settings: Partial<Settings>, prefs: Record<string, unknown> = {}) => ({
-    version: 1,
-    settings: { ...defaultSettings(), ...settings, metadata: { ...defaultSettings().metadata, ...settings.metadata } },
-    prefs: { workers: 'auto', existingPolicy: 'skip', recursive: false, ...prefs },
-  });
+  /** Version 1 had no `copyright` switch. */
+  const { copyright: _, ...v1Metadata } = defaultSettings().metadata;
+  /** A version-1 document as the old app wrote it (every field present, no `copyright`). */
+  const v1 = (settings: Partial<Settings>, prefs: Record<string, unknown> = {}) => {
+    const { copyright: _c, ...metadata } = { ...v1Metadata, ...settings.metadata };
+    return {
+      version: 1,
+      settings: { ...defaultSettings(), ...settings, metadata },
+      prefs: { workers: 'auto', existingPolicy: 'skip', recursive: false, ...prefs },
+    };
+  };
+  /** What a version-1 document's settings become: `copyright` from its containers. */
+  const migrated = (doc: ReturnType<typeof v1>): Settings => {
+    const m = doc.settings.metadata;
+    return { ...doc.settings, metadata: { ...m, copyright: m.exif || m.xmp || m.iptc } };
+  };
   const oldDefaults: Partial<Settings> = { quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced' };
 
   it('no stored document: Simple with defaults', () => {
@@ -233,7 +246,8 @@ describe('migration from version 1', () => {
     for (const settings of [{ quality: 87, chroma: 'auto' as const }, applyPreset(defaultSettings(), 'smaller')]) {
       const m = migrate(v1(settings));
       expect(m.prefs.level).toBe('simple');
-      expect(m.settings).toEqual(v1(settings).settings);
+      expect(m.settings).toEqual(migrated(v1(settings)));
+      expect(m.settings.metadata).toEqual(defaultSettings().metadata);
     }
   });
 
@@ -272,8 +286,29 @@ describe('migration from version 1', () => {
       const doc = v1(settings, { existingPolicy: 'replace', workers: 3, recursive: true });
       const m = migrate(JSON.parse(JSON.stringify(doc)));
       expect(m.prefs).toEqual({ workers: 3, existingPolicy: 'replace', recursive: true, level: 'expert' });
-      expect(m.settings).toEqual(doc.settings);
+      expect(m.settings).toEqual(migrated(doc));
     }
+  });
+
+  it('copyright is kept where any of EXIF, XMP or IPTC was kept', () => {
+    const meta = (exif: boolean, xmp: boolean, iptc: boolean) =>
+      migrate(v1({ metadata: { ...defaultSettings().metadata, exif, xmp, iptc } })).settings.metadata;
+    expect(meta(true, true, true).copyright).toBe(true);
+    expect(meta(true, false, false).copyright).toBe(true);
+    expect(meta(false, true, false).copyright).toBe(true);
+    expect(meta(false, false, true).copyright).toBe(true);
+    expect(meta(false, false, false)).toMatchObject({ exif: false, xmp: false, iptc: false, copyright: false });
+    // Missing metadata meant the defaults of that time: all three on.
+    expect(migrate({ version: 1, settings: {}, prefs: {} }).settings.metadata.copyright).toBe(true);
+    // Default metadata stays default (Simple), anything else opens in Expert.
+    expect(migrate(v1(oldDefaults)).prefs.level).toBe('simple');
+    expect(migrate(v1({ ...oldDefaults, metadata: meta(false, false, false) })).prefs.level).toBe('expert');
+  });
+
+  it('a version-2 document without copyright takes the default, field by field', () => {
+    const { copyright: _c, ...metadata } = { ...defaultSettings().metadata, exif: false, xmp: false, iptc: false };
+    const m = migrate({ version: 2, settings: { ...defaultSettings(), metadata }, prefs: {} });
+    expect(m.settings.metadata.copyright).toBe(true);
   });
 
   it('the migrated document is written as version 2 and reads back the same', () => {
@@ -391,16 +426,32 @@ describe('Photographer choices', () => {
 
   it('photo information presets map onto the metadata switches', () => {
     expect(metadataPreset('photography')).toEqual(defaultSettings().metadata);
-    expect(metadataPreset('personal')).toEqual({ ...defaultSettings().metadata, location: true });
-    expect(metadataPreset('minimal')).toEqual({
+    expect(metadataPreset('photography')).toEqual({
       icc: true,
       exif: true,
+      location: false,
+      xmp: true,
+      editHistory: false,
+      iptc: true,
+      dpi: true,
+      serialNumbers: false,
+      copyright: true,
+    });
+    expect(metadataPreset('personal')).toEqual({
+      ...defaultSettings().metadata,
+      location: true,
+      serialNumbers: true,
+    });
+    expect(metadataPreset('minimal')).toEqual({
+      icc: true,
+      exif: false,
       location: false,
       xmp: false,
       editHistory: false,
       iptc: false,
       dpi: false,
       serialNumbers: false,
+      copyright: true,
     });
     for (const p of METADATA_PRESETS) {
       const s = applyMetadataPreset({ ...defaultSettings(), quality: 70 }, p.id);
@@ -408,5 +459,10 @@ describe('Photographer choices', () => {
       expect(s.quality).toBe(70);
     }
     expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('custom');
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, location: true })).toBe('custom');
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, copyright: false })).toBe('custom');
+    expect(detectMetadataPreset({ ...metadataPreset('minimal'), copyright: false })).toBe('custom');
+    // The earlier Minimal (ICC and capture data) is no preset any more.
+    expect(detectMetadataPreset({ ...metadataPreset('minimal'), exif: true, copyright: false })).toBe('custom');
   });
 });
