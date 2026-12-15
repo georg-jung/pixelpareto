@@ -11,6 +11,8 @@ export interface DialogOptions {
   body: Child[];
   /** Wider layout for long content. */
   wide?: boolean;
+  /** Extra class on the <dialog>, for views with their own layout. */
+  className?: string;
   actions?: Child[];
 }
 
@@ -20,7 +22,10 @@ export function openDialog(opts: DialogOptions): HTMLDialogElement {
   const close = h('button', { type: 'button', class: 'btn btn-quiet dlg-close', 'aria-label': 'Close' }, 'Close');
   const dlg = h(
     'dialog',
-    { class: `dlg${opts.wide ? ' dlg-wide' : ''}`, 'aria-labelledby': titleId },
+    {
+      class: `dlg${opts.wide ? ' dlg-wide' : ''}${opts.className ? ` ${opts.className}` : ''}`,
+      'aria-labelledby': titleId,
+    },
     h('header', { class: 'dlg-head' }, h('h2', { id: titleId, class: 'dlg-title' }, opts.title), close),
     h('div', { class: 'dlg-body' }, ...opts.body),
     opts.actions ? h('footer', { class: 'dlg-foot' }, ...opts.actions) : null,

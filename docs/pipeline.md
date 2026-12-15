@@ -107,7 +107,8 @@ JFIF APP0 only when there is no Exif block.
 
 ## Quality measurement (`metrics.rs`)
 
-Optional (it roughly triples conversion time for 24 MP images).
+Optional (it roughly triples conversion time for 24 MP images; in the
+WASM build SSIMULACRA2 takes about 2 s per megapixel).
 
 - **Reference:** the exact code values handed to the encoder (upright, after
   the optional sRGB conversion, at source bit depth). The measurement
@@ -147,3 +148,9 @@ coefficient buffers and trellis state ~150–250 MB, 4.6 MB staging buffer.
 Measured peak WASM memory per worker: ~470 MB (scripts/bench-wasm.mjs). A
 WASM instance never returns memory to the OS, so each worker keeps its peak;
 the web app sizes the worker pool accordingly.
+
+The comparison view (`preview.rs`) keeps the prepared samples (144 MB at
+24 MP, 16-bit) and an 8-bit decode of the last JPEG (72 MB) between
+encodes, plus the encoder's working memory while encoding: about one batch
+worker. It hands the page only display pixels: an overview of at most
+2560 px and crops of the visible area.

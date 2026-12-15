@@ -503,8 +503,33 @@ pub fn apply(
     handling: ColorHandling,
     metadata: &MetadataSettings,
 ) -> Result<ColorOutcome> {
-    let channels = image.channels;
-    let source_icc = image.metadata.icc.clone();
+    let outcome = decide(
+        image.metadata.icc.as_deref(),
+        image.channels,
+        handling,
+        metadata,
+    );
+    if outcome.converted_to_srgb {
+        let icc = image
+            .metadata
+            .icc
+            .clone()
+            .expect("non-sRGB implies a profile");
+        convert_to_srgb(image, &icc)?;
+    }
+    Ok(outcome)
+}
+
+/// The decisions of [`apply`] without touching pixels: what the source is,
+/// whether its pixels are converted to sRGB (`converted_to_srgb`), and which
+/// profile the JPEG carries.
+pub fn decide(
+    source_icc: Option<&[u8]>,
+    channels: u8,
+    handling: ColorHandling,
+    metadata: &MetadataSettings,
+) -> ColorOutcome {
+    let source_icc = source_icc.map(<[u8]>::to_vec);
     let profile = match &source_icc {
         None => SourceProfile::Untagged,
         Some(icc) => identify(icc, channels),
@@ -530,10 +555,8 @@ pub fn apply(
 
     // Convert when asked and the source is not already sRGB.
     if handling == ColorHandling::ConvertToSrgb && !is_srgb {
-        let icc = source_icc.as_deref().expect("non-sRGB implies a profile");
-        convert_to_srgb(image, icc)?;
         let icc = metadata.icc.then(|| srgb_like.compact_icc().to_vec());
-        return Ok(ColorOutcome {
+        return ColorOutcome {
             source: source_label,
             output: srgb_like.name().into(),
             converted_to_srgb: true,
@@ -543,7 +566,7 @@ pub fn apply(
             icc,
             output_standard: Some(srgb_like),
             warnings,
-        });
+        };
     }
 
     // Preserve: keep code values, carry the profile.
@@ -594,7 +617,7 @@ pub fn apply(
             )
         }
     };
-    Ok(ColorOutcome {
+    ColorOutcome {
         source: source_label,
         output,
         converted_to_srgb: false,
@@ -602,7 +625,19 @@ pub fn apply(
         icc,
         output_standard,
         warnings,
-    })
+    }
+}
+
+impl ColorOutcome {
+    /// The JPEG's code values are sRGB (or gray with the sRGB curve), so a
+    /// browser shows them correctly without a profile.
+    pub fn is_srgb(&self) -> bool {
+        self.converted_to_srgb
+            || matches!(
+                self.output_standard,
+                Some(Standard::Srgb | Standard::GraySrgb)
+            )
+    }
 }
 
 /// Convert code values from the profile's space to sRGB (gray to gray),
@@ -610,41 +645,9 @@ pub fn apply(
 /// f32/f64 (relative colorimetric, per-channel clipping of out-of-gamut
 /// colors); LUT-based profiles go through moxcms (perceptual intent).
 fn convert_to_srgb(image: &mut DecodedImage, icc: &[u8]) -> Result<()> {
-    let src = ColorProfile::new_from_slice(icc).map_err(|e| {
-        Error::UnsupportedColor(format!("cannot read the ICC profile for conversion ({e})"))
-    })?;
-    let gray = image.channels == 1;
-    let shaper = Shaper::from_profile(&src);
-    let transform = match shaper {
-        Some(_) => None,
-        None => {
-            let dst = if gray {
-                Standard::GraySrgb.profile()
-            } else {
-                Standard::Srgb.profile()
-            };
-            let layout = if gray { Layout::Gray } else { Layout::Rgb };
-            let options = TransformOptions {
-                rendering_intent: RenderingIntent::Perceptual,
-                prefer_fixed_point: false,
-                ..TransformOptions::default()
-            };
-            let t: Arc<moxcms::TransformF32Executor> = src
-                .create_transform_f32(layout, dst, layout, options)
-                .map_err(|e| {
-                    Error::UnsupportedColor(format!("cannot convert this profile to sRGB ({e})"))
-                })?;
-            Some(t)
-        }
-    };
-
+    let converter = SrgbConverter::new(icc, image.channels, image.samples.bits())?;
     // Convert in place: 16-bit samples are overwritten (no second
     // full-size buffer); 8-bit ones are widened first, keeping their codes.
-    let levels: u32 = if image.samples.bits() == 16 {
-        65536
-    } else {
-        256
-    };
     let mut buf = match std::mem::replace(&mut image.samples, Samples::U16(Vec::new())) {
         Samples::U16(v) => v,
         Samples::U8(v) => {
@@ -655,61 +658,138 @@ fn convert_to_srgb(image: &mut DecodedImage, icc: &[u8]) -> Result<()> {
             w
         }
     };
+    converter.convert(&mut buf)?;
+    image.samples = Samples::U16(buf);
+    Ok(())
+}
 
-    if let Some(shaper) = shaper {
-        // Per-channel linearization tables for this bit depth.
-        let luts: Vec<Vec<f32>> = shaper
-            .curves
-            .iter()
-            .map(|c| {
-                (0..levels)
-                    .map(|i| c.eval(f64::from(i) / f64::from(levels - 1)) as f32)
-                    .collect()
-            })
-            .collect();
-        let enc = srgb_encoder();
-        match &shaper.matrix {
-            None => {
-                for v in &mut buf {
-                    *v = enc.encode(luts[0][usize::from(*v)]);
-                }
+/// The sRGB conversion of [`apply`], reusable on any number of buffers
+/// (the comparison view converts display crops with it, so the original is
+/// shown exactly as the batch would convert it).
+pub struct SrgbConverter {
+    levels: u32,
+    kind: ConverterKind,
+}
+
+enum ConverterKind {
+    /// Per-channel linearization tables for the input bit depth, and the
+    /// linear source → linear sRGB matrix (None for gray).
+    Shaper {
+        luts: Vec<Vec<f32>>,
+        matrix: Option<[[f32; 3]; 3]>,
+    },
+    Cmm(Arc<moxcms::TransformF32Executor>),
+}
+
+impl SrgbConverter {
+    /// A converter from `icc` (for `channels` = 1 or 3 samples of `bits`
+    /// = 8 or 16) to sRGB.
+    pub fn new(icc: &[u8], channels: u8, bits: u8) -> Result<SrgbConverter> {
+        let src = ColorProfile::new_from_slice(icc).map_err(|e| {
+            Error::UnsupportedColor(format!("cannot read the ICC profile for conversion ({e})"))
+        })?;
+        let gray = channels == 1;
+        let levels: u32 = if bits == 16 { 65536 } else { 256 };
+        let kind = match Shaper::from_profile(&src) {
+            Some(shaper) => {
+                let luts = shaper
+                    .curves
+                    .iter()
+                    .map(|c| {
+                        (0..levels)
+                            .map(|i| c.eval(f64::from(i) / f64::from(levels - 1)) as f32)
+                            .collect()
+                    })
+                    .collect();
+                let matrix = shaper.matrix.map(|m| {
+                    let srgb = Standard::Srgb.shaper().matrix.expect("sRGB is RGB");
+                    mul3(&invert3(&srgb), &m).map(|row| row.map(|v| v as f32))
+                });
+                ConverterKind::Shaper { luts, matrix }
             }
-            Some(m) => {
-                let srgb = Standard::Srgb.shaper().matrix.expect("sRGB is RGB");
-                let t = mul3(&invert3(&srgb), m);
-                let t: [[f32; 3]; 3] = t.map(|row| row.map(|v| v as f32));
-                for px in buf.as_chunks_mut::<3>().0 {
-                    let r = luts[0][usize::from(px[0])];
-                    let g = luts[1][usize::from(px[1])];
-                    let b = luts[2][usize::from(px[2])];
-                    for (out, row) in px.iter_mut().zip(&t) {
-                        *out = enc.encode(row[0] * r + row[1] * g + row[2] * b);
+            None => {
+                let dst = if gray {
+                    Standard::GraySrgb.profile()
+                } else {
+                    Standard::Srgb.profile()
+                };
+                let layout = if gray { Layout::Gray } else { Layout::Rgb };
+                let options = TransformOptions {
+                    rendering_intent: RenderingIntent::Perceptual,
+                    prefer_fixed_point: false,
+                    ..TransformOptions::default()
+                };
+                let t: Arc<moxcms::TransformF32Executor> = src
+                    .create_transform_f32(layout, dst, layout, options)
+                    .map_err(|e| {
+                        Error::UnsupportedColor(format!(
+                            "cannot convert this profile to sRGB ({e})"
+                        ))
+                    })?;
+                ConverterKind::Cmm(t)
+            }
+        };
+        if let ConverterKind::Shaper { matrix, .. } = &kind
+            && matrix.is_none() != gray
+        {
+            return Err(Error::UnsupportedColor(
+                "the ICC profile does not match the image's channels".into(),
+            ));
+        }
+        Ok(SrgbConverter { levels, kind })
+    }
+
+    /// Convert code values (0..2^bits, interleaved) in place to 16-bit sRGB
+    /// code values.
+    pub fn convert(&self, buf: &mut [u16]) -> Result<()> {
+        let max = (self.levels - 1) as u16;
+        match &self.kind {
+            ConverterKind::Shaper { luts, matrix } => {
+                let enc = srgb_encoder();
+                let lut = |c: usize, v: u16| luts[c][usize::from(v.min(max))];
+                match matrix {
+                    None => {
+                        for v in buf.iter_mut() {
+                            *v = enc.encode(lut(0, *v));
+                        }
+                    }
+                    Some(t) => {
+                        for px in buf.as_chunks_mut::<3>().0 {
+                            let r = lut(0, px[0]);
+                            let g = lut(1, px[1]);
+                            let b = lut(2, px[2]);
+                            for (out, row) in px.iter_mut().zip(t) {
+                                *out = enc.encode(row[0] * r + row[1] * g + row[2] * b);
+                            }
+                        }
                     }
                 }
             }
+            ConverterKind::Cmm(transform) => {
+                let scale = f32::from(max);
+                const CHUNK: usize = 3 * 65536;
+                let total = buf.len();
+                let mut fin = vec![0f32; CHUNK.min(total)];
+                let mut fout = vec![0f32; CHUNK.min(total)];
+                for part in buf.chunks_mut(CHUNK) {
+                    let n = part.len();
+                    fin[..n]
+                        .iter_mut()
+                        .zip(part.iter())
+                        .for_each(|(d, s)| *d = f32::from(*s) / scale);
+                    transform
+                        .transform(&fin[..n], &mut fout[..n])
+                        .map_err(|e| {
+                            Error::UnsupportedColor(format!("color conversion failed ({e})"))
+                        })?;
+                    part.iter_mut()
+                        .zip(&fout[..n])
+                        .for_each(|(d, v)| *d = (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
+                }
+            }
         }
-    } else if let Some(transform) = transform {
-        let scale = (levels - 1) as f32;
-        const CHUNK: usize = 3 * 65536;
-        let total = buf.len();
-        let mut fin = vec![0f32; CHUNK.min(total)];
-        let mut fout = vec![0f32; CHUNK.min(total)];
-        for part in buf.chunks_mut(CHUNK) {
-            let n = part.len();
-            fin[..n]
-                .iter_mut()
-                .zip(part.iter())
-                .for_each(|(d, s)| *d = f32::from(*s) / scale);
-            transform
-                .transform(&fin[..n], &mut fout[..n])
-                .map_err(|e| Error::UnsupportedColor(format!("color conversion failed ({e})")))?;
-            part.iter_mut()
-                .zip(&fout[..n])
-                .for_each(|(d, v)| *d = (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
-        }
+        Ok(())
     }
-    image.samples = Samples::U16(buf);
-    Ok(())
 }
 
 /// `(linear_to_srgb(lin.clamp(0, 1)) * 65535).round()`, the reference

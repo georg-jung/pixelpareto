@@ -8,13 +8,19 @@
  * 3. `pp_result_*` expose the JPEG and a JSON document (the report, or
  *    `{code, message}`); `pp_result_clear()` frees them.
  *
+ * Comparison view: `pp_preview_open` (owns the input like `pp_convert`),
+ * `pp_preview_encode`, `pp_preview_measure`, `pp_preview_render` (RGBA in
+ * the bytes slot) and `pp_preview_close`; see the module docs of the Rust
+ * crate.
+ *
  * Imports (module "env"): `pp_now()`, `pp_progress(stage, fraction)`,
  * `pp_panic(ptr, len)`. Runs anywhere WebAssembly runs (worker or Node).
  */
 
 import type { Settings } from '../settings/model';
 import { toWireSettings } from '../settings/model';
-import type { ConversionReport, WasmInfo } from './protocol';
+import type { ConversionReport, Metrics, PreviewInfo, RenderRequest, WasmInfo } from './protocol';
+import { RENDER_LAYERS } from './protocol';
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -27,7 +33,24 @@ interface Exports {
   pp_result_json_len(): number;
   pp_result_clear(): void;
   pp_info(): void;
+  pp_preview_open(input: number, inputLen: number, color: number): number;
+  pp_preview_encode(settings: number, settingsLen: number): number;
+  pp_preview_render(
+    layer: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    outW: number,
+    outH: number,
+    gain: number,
+  ): number;
+  pp_preview_measure(): number;
+  pp_preview_close(): void;
 }
+
+/** A result of the comparison calls: the value, or an error code and message. */
+export type PreviewResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 
 export interface ConverterHooks {
   now(): number;
@@ -155,7 +178,10 @@ export class Converter {
     return { ptr, len };
   }
 
-  async convert(input: Blob | ArrayBuffer | Uint8Array, settings: Settings): Promise<ConvertResult> {
+  /** Check the size limit and copy the input in, or explain why not. */
+  private async load(
+    input: Blob | ArrayBuffer | Uint8Array,
+  ): Promise<{ ok: true; buf: { ptr: number; len: number } } | { ok: false; code: string; message: string }> {
     const len = input instanceof Blob ? input.size : input.byteLength;
     // Check the core's input limit before allocating anything (and before
     // the length could exceed what a wasm32 argument can carry).
@@ -166,9 +192,8 @@ export class Converter {
         message: `Image is too large: the file is ${Math.round(len / 1048576)} MB; the limit is ${Math.round(MAX_INPUT_BYTES / 1048576)} MB.`,
       };
     }
-    let buf: { ptr: number; len: number };
     try {
-      buf = await this.copyIn(input, len);
+      return { ok: true, buf: await this.copyIn(input, len) };
     } catch (e) {
       if (e instanceof OutOfMemory) {
         return {
@@ -179,6 +204,94 @@ export class Converter {
       }
       throw e;
     }
+  }
+
+  /** Copy settings JSON into WASM memory; null when out of memory. */
+  private settingsIn(settings: Settings): { ptr: number; len: number } | null {
+    const json = encoder.encode(JSON.stringify(toWireSettings(settings)));
+    const ptr = this.guard(() => this.x.pp_alloc(json.byteLength) >>> 0);
+    if (ptr === 0) return null;
+    new Uint8Array(this.x.memory.buffer, ptr, json.byteLength).set(json);
+    return { ptr, len: json.byteLength };
+  }
+
+  /** Read the JSON result (and the bytes slot on success), then clear it. */
+  private takeResult<T>(status: number, bytes: boolean): PreviewResult<{ doc: T; bytes: ArrayBuffer | null }> {
+    return this.guard(() => {
+      try {
+        const doc = this.readJson();
+        if (status === 0) {
+          let out: ArrayBuffer | null = null;
+          if (bytes) {
+            const ptr = this.x.pp_result_jpeg_ptr() >>> 0;
+            const len = this.x.pp_result_jpeg_len() >>> 0;
+            out = this.x.memory.buffer.slice(ptr, ptr + len);
+          }
+          return { ok: true, value: { doc: doc as T, bytes: out } } as const;
+        }
+        const err = doc as { code?: string; message?: string };
+        return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'The comparison failed.' } as const;
+      } finally {
+        this.x.pp_result_clear();
+      }
+    });
+  }
+
+  /** Decode and prepare one image for the comparison view (replaces any open one). */
+  async previewOpen(
+    input: Blob | ArrayBuffer | Uint8Array,
+    color: Settings['color'],
+  ): Promise<PreviewResult<PreviewInfo>> {
+    this.previewClose();
+    const loaded = await this.load(input);
+    if (!loaded.ok) return loaded;
+    const { buf } = loaded;
+    const status = this.guard(() => this.x.pp_preview_open(buf.ptr, buf.len, color === 'convertToSrgb' ? 1 : 0));
+    const r = this.takeResult<PreviewInfo>(status, false);
+    return r.ok ? { ok: true, value: r.value.doc } : r;
+  }
+
+  /** Encode the open image; the report carries metrics only in target mode. */
+  previewEncode(settings: Settings): PreviewResult<ConversionReport> {
+    const s = this.settingsIn(settings);
+    if (!s) return { ok: false, code: 'out-of-memory', message: 'Not enough memory.' };
+    const status = this.guard(() => this.x.pp_preview_encode(s.ptr, s.len));
+    this.guard(() => this.x.pp_free(s.ptr, s.len));
+    const r = this.takeResult<ConversionReport>(status, false);
+    return r.ok ? { ok: true, value: r.value.doc } : r;
+  }
+
+  /** PSNR and SSIMULACRA2 of the last encode (slow: about 2 s per megapixel). */
+  previewMeasure(): PreviewResult<Metrics> {
+    const status = this.guard(() => this.x.pp_preview_measure());
+    const r = this.takeResult<Metrics>(status, false);
+    return r.ok ? { ok: true, value: r.value.doc } : r;
+  }
+
+  /** RGBA display pixels (sRGB, 8-bit) of a region of the open image. */
+  previewRender(req: RenderRequest): PreviewResult<ArrayBuffer> {
+    const layer = RENDER_LAYERS.indexOf(req.layer);
+    const ints = [req.x, req.y, req.w, req.h, req.outW, req.outH];
+    if (layer < 0 || !ints.every((v) => Number.isInteger(v) && v >= 0 && v <= 0xffffffff)) {
+      return { ok: false, code: 'invalid-settings', message: 'Invalid render request.' };
+    }
+    const status = this.guard(() =>
+      this.x.pp_preview_render(layer, req.x, req.y, req.w, req.h, req.outW, req.outH, req.gain),
+    );
+    const r = this.takeResult<unknown>(status, true);
+    return r.ok ? { ok: true, value: r.value.bytes ?? new ArrayBuffer(0) } : r;
+  }
+
+  /** Free the comparison image. */
+  previewClose(): void {
+    if (this.dead) return;
+    this.x.pp_preview_close();
+  }
+
+  async convert(input: Blob | ArrayBuffer | Uint8Array, settings: Settings): Promise<ConvertResult> {
+    const loaded = await this.load(input);
+    if (!loaded.ok) return loaded;
+    const { buf } = loaded;
     // From here until pp_convert takes ownership, this code owns `buf`.
     const json = encoder.encode(JSON.stringify(toWireSettings(settings)));
     // If this traps, the instance is discarded, so its allocator is not touched again.

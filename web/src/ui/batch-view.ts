@@ -27,6 +27,8 @@ export interface BatchViewDeps {
   settingsSummary(): string;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
+  /** Open the comparison view on the first planned photo. */
+  compare?(): void;
 }
 
 export interface BatchView {
@@ -163,6 +165,12 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, startLabel);
     if (replacing > 0) startBtn.classList.add('btn-danger');
     startBtn.addEventListener('click', () => deps.start());
+    const compareBtn = h(
+      'button',
+      { type: 'button', class: 'btn', id: 'compare', 'aria-haspopup': 'dialog' },
+      'Compare a photo…',
+    );
+    compareBtn.addEventListener('click', () => deps.compare?.());
     const facts: HTMLElement[] = [];
     const fact = (n: number | string, label: string, cls = '') =>
       h(
@@ -202,7 +210,13 @@ export function batchView(deps: BatchViewDeps): BatchView {
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
-      h('div', { class: 'plan-actions' }, nothing ? null : startBtn, settingsLine),
+      h(
+        'div',
+        { class: 'plan-actions' },
+        nothing ? null : startBtn,
+        deps.compare && ctrl.items.length > 0 ? compareBtn : null,
+        settingsLine,
+      ),
     );
     if (nothing) startBtn.disabled = true;
     return {
@@ -212,6 +226,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         const starting = ctrl.phase === 'starting';
         startBtn.disabled = !!nothing || starting;
         changeBtn.disabled = starting;
+        compareBtn.disabled = starting;
         setText(startBtn, starting ? 'Starting…' : startLabel);
       },
     };

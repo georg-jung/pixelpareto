@@ -12,9 +12,10 @@ directly and, where possible, with an independent implementation.
 | Pixel pipeline | `crates/pixelpareto-core/tests/pipeline.rs` | 16-bit precision reaches the encoder; gamma-encoded values are preserved; all 8 orientations; odd sizes, 8/16-bit, gray; every encoder setting changes the bitstream (SOF type, sampling factors); quality monotonicity; malformed/absurd input fails cleanly; PNG and TIFF give identical JPEGs for identical pixels |
 | Independent tools | `tests/external_tools.rs` | libtiff (`tiffcp`) writes ZIP/LZW + predictor, tiled, planar, big-endian and BigTIFF variants → identical JPEGs; libjpeg-turbo (`djpeg`) decodes our output and agrees with zenjpeg |
 | Metadata | `tests/metadata_exiftool.rs`, `tests/metadata_fixtures.rs` | ExifTool reads dates/offsets/camera/lens/exposure/copyright as expected; GPS and location names absent from EXIF, XMP and IPTC when off; storage tags rebuilt; ICC reassembles byte-identically; `exiftool -validate` clean; kamadak-exif parses our Exif |
-| WASM ABI | `crates/pixelpareto-wasm` | Success/error round trips through the C ABI (native build) |
-| Frontend unit | `web/test/unit/*.test.ts` (Vitest) | Naming port against the shared vectors, settings persistence/validation, presets, pool scheduling, fs adapter logic |
-| Browser | `web/test/e2e/` (Playwright, Chromium) | Real WASM encoding in workers on a real `FileSystemDirectoryHandle` (OPFS); outputs, collisions, skipping/resume, cancellation leaves no partial files, mixed valid/invalid input, settings persistence, keyboard operation, axe accessibility scan, no third-party network requests, fallback mode |
+| WASM ABI | `crates/pixelpareto-wasm` | Success/error round trips through the C ABI (native build), conversion and comparison calls |
+| Comparison | `src/preview.rs` tests | Same size and metrics as a batch conversion; display of a wide-gamut source equals its sRGB conversion; linear-light downscaling; difference layer; render requests never panic (proptest) |
+| Frontend unit | `web/test/unit/*.test.ts` (Vitest) | Naming port against the shared vectors, settings persistence/validation, presets, pool scheduling, fs adapter logic, comparison geometry and session (debounce, discarded results, worker restart) |
+| Browser | `web/test/e2e/` (Playwright, Chromium) | Real WASM encoding in workers on a real `FileSystemDirectoryHandle` (OPFS); outputs, collisions, skipping/resume, cancellation leaves no partial files, mixed valid/invalid input, settings persistence, keyboard operation, axe accessibility scan, no third-party network requests, fallback mode; the comparison view (live re-encoding, the batch writes the size it reported, nothing written by comparing, color-managed wide-gamut display, keyboard, axe) |
 
 ## Commands
 

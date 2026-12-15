@@ -215,7 +215,43 @@ Names are planned deterministically from the directory listing
 (docs/pipeline.md, "Naming"), so an interrupted batch re-plans to the same
 names and, with the default "skip existing" policy, resumes.
 
-## 11. Things deliberately not done
+## 11. Comparison view
+
+One photo, original vs. JPEG at the settings being tried, before a batch
+(`preview.rs`, `web/src/ui/compare-*.ts`, `web/src/worker/compare*.ts`).
+
+- **The real pipeline, split.** `pipeline::prepare` (decode, upright,
+  color) and `pipeline::finish` (encode, metadata, measure) are what
+  `convert` runs; the comparison keeps the prepared image and calls
+  `finish` per settings change. Size and metrics are therefore those of the
+  file a batch writes with the same settings (tested byte for byte). A
+  change of color handling re-reads the photo instead of keeping a second
+  copy of the pixels.
+- **Measuring is a separate step.** SSIMULACRA2 in WASM costs about 2 s per
+  megapixel, several times the encode. The size and pixels appear when the
+  encode finishes; the metrics follow.
+- **Cancellation.** A WASM call cannot be interrupted without shared
+  memory (needs cross-origin isolation, see 8). Changes are debounced; the
+  worker drops queued requests that newer ones replace; outdated results
+  are discarded. A plain encode already running finishes. A running
+  measurement or target search is abandoned by terminating the worker and
+  opening the photo in a new one, which is much faster than waiting.
+- **Bounded memory.** The page never holds the full-resolution image: the
+  worker renders a whole-image overview (fit size, ≤ 2560 px) and 1:1 crops
+  of the visible area plus a margin, as sRGB RGBA. The comparison has its
+  own worker (one prepared image plus one 8-bit decode, about a batch
+  worker's peak) and is only available while no batch runs; closing it
+  terminates the worker, the only way to give WASM memory back.
+- **Color.** The canvas assumes sRGB. A source kept in a wide-gamut space
+  is converted for display with the same `SrgbConverter` as "Convert to
+  sRGB", and the decoded JPEG with the same profile, so both sides are
+  managed alike. Downscaled views average in linear light. 100% means one
+  image pixel per device pixel.
+- **Nothing is written.** The view only calls `getFile`. "Apply to batch"
+  copies quality, target, chroma, progressive, effort and color into the
+  settings panel; metadata settings always come from the panel.
+
+## 12. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

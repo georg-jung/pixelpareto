@@ -39,6 +39,13 @@ pub const PSNR_CAP: f64 = 100.0;
 const STRIP_ROWS: usize = 512;
 
 pub fn measure(reference: &EncodeInput<'_>, jpeg: &[u8]) -> Result<Metrics> {
+    let pixels = decode_8bit(reference, jpeg)?;
+    measure_decoded(reference, &pixels)
+}
+
+/// Decode `jpeg` to 8-bit samples (gray or RGB, as `reference`), as a
+/// typical viewer does, checking that it matches the reference's size.
+pub fn decode_8bit(reference: &EncodeInput<'_>, jpeg: &[u8]) -> Result<Vec<u8>> {
     let gray = reference.channels == 1;
     // zenjpeg's default decoder cap (512 MiB) fails above ~83 MP; allow what
     // this image needs (coefficients + 8-bit output) with headroom.
@@ -61,14 +68,23 @@ pub fn measure(reference: &EncodeInput<'_>, jpeg: &[u8]) -> Result<Metrics> {
         ));
     }
     let pixels = decoded
-        .pixels_u8()
+        .into_pixels_u8()
         .ok_or_else(|| Error::Encoder("decoder returned no 8-bit pixels".into()))?;
     if pixels.len() != reference.samples.len() {
         return Err(Error::Encoder(
             "decoded sample count differs from the source".into(),
         ));
     }
+    Ok(pixels)
+}
 
+/// Measure an 8-bit decode (from [`decode_8bit`]) against the reference.
+pub fn measure_decoded(reference: &EncodeInput<'_>, pixels: &[u8]) -> Result<Metrics> {
+    if pixels.len() != reference.samples.len() {
+        return Err(Error::Encoder(
+            "decoded sample count differs from the source".into(),
+        ));
+    }
     Ok(Metrics {
         psnr: psnr(reference.samples, pixels),
         ssimulacra2: ssimulacra2(reference, pixels)?,
