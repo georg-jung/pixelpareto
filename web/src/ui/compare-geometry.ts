@@ -39,6 +39,8 @@ export interface View {
 
 /** Longest side of the overview render, in device pixels (bounds its memory). */
 export const MAX_OVERVIEW_SIDE = 2560;
+/** Largest render the core accepts (`MAX_RENDER_PIXELS` in preview.rs). */
+export const MAX_RENDER_PIXELS = 4096 * 4096;
 /** Crops extend this fraction of the visible size beyond each edge, so small pans need no new crop. */
 export const CROP_MARGIN = 0.25;
 
@@ -114,6 +116,16 @@ export function visibleRect(v: View, img: Size, vp: Viewport): Rect {
 /** The region to render 1:1 for a zoomed view: the visible part plus a margin. */
 export function cropRect(v: View, img: Size, vp: Viewport, margin = CROP_MARGIN): Rect {
   const r = visibleRect(v, img, vp);
+  if (margin > 0 && r.w * (1 + 2 * margin) * r.h * (1 + 2 * margin) > MAX_RENDER_PIXELS) {
+    return cropRect(v, img, vp, 0);
+  }
+  if (r.w * r.h > MAX_RENDER_PIXELS) {
+    // Very large screens: the centre of the visible area, within the limit.
+    const f = Math.sqrt(MAX_RENDER_PIXELS / (r.w * r.h));
+    const w = Math.floor(r.w * f);
+    const h = Math.floor(r.h * f);
+    return { x: r.x + Math.floor((r.w - w) / 2), y: r.y + Math.floor((r.h - h) / 2), w, h };
+  }
   const mx = Math.ceil(r.w * margin);
   const my = Math.ceil(r.h * margin);
   const x0 = Math.max(0, r.x - mx);

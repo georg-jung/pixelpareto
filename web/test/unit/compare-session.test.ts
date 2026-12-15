@@ -164,7 +164,7 @@ describe('comparison session', () => {
     expect(backends).toHaveLength(1);
   });
 
-  it('discards a result for older settings and lets a plain encode finish', async () => {
+  it('shows but does not measure an encode for older settings, and lets a plain encode finish', async () => {
     await openAndFinish();
     session.update(settings(80));
     vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
@@ -176,9 +176,14 @@ describe('comparison session', () => {
     // No restart for a plain encode; the new request queues behind it.
     expect(backends).toHaveLength(1);
     expect(session.state.restarts).toBe(0);
+    const gen = session.state.jpegGeneration;
     old.resolve({ ok: true, value: { report: report(80) } });
     await flush();
-    expect(session.state.report?.output.encode.quality).toBe(90);
+    // The worker's pixels are now Q80: report and generation follow them.
+    expect(session.state.report?.output.encode.quality).toBe(80);
+    expect(session.state.encodedSettings?.quality).toBe(80);
+    expect(session.state.jpegGeneration).toBe(gen + 1);
+    expect(session.state.phase).toBe('encoding');
     expect(latest().pending('measure')).toBe(0);
     latest()
       .take('encode')
@@ -230,6 +235,41 @@ describe('comparison session', () => {
     await flush();
     expect(session.state.phase).toBe('ready');
     expect(latest().pending('measure')).toBe(0);
+  });
+
+  it('an older request finishing does not hide a newer target search from the restart rule', async () => {
+    await openAndFinish();
+    session.update(settings(80));
+    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await flush();
+    const plain = latest().take('encode');
+    session.update(settings(80, { targetSsimulacra2: 80 }));
+    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await flush();
+    plain.resolve({ ok: true, value: { report: report(80) } });
+    await flush();
+    // The target search is queued/running; a change must abandon it.
+    session.update(settings(80, { targetSsimulacra2: 85 }));
+    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await flush();
+    expect(backends).toHaveLength(2);
+  });
+
+  it('replaces a worker that failed as a whole on the next change', async () => {
+    await openAndFinish();
+    session.update(settings(80));
+    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await flush();
+    latest().take('encode').resolve({ ok: false, cancelled: false, code: 'worker-failed', message: 'gone' });
+    await flush();
+    expect(session.state.phase).toBe('error');
+    session.update(settings(70));
+    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await flush();
+    expect(backends).toHaveLength(2);
+    latest().take('open').resolve({ ok: true, value: info });
+    await flush();
+    expect((latest().take('encode').arg as Settings).quality).toBe(70);
   });
 
   it('reports failures, and ignores cancellations', async () => {

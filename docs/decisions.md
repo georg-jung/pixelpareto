@@ -224,7 +224,8 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   color) and `pipeline::finish` (encode, metadata, measure) are what
   `convert` runs; the comparison keeps the prepared image and calls
   `finish` per settings change. Size and metrics are therefore those of the
-  file a batch writes with the same settings (tested byte for byte). A
+  file a batch writes with the same settings (the size is tested to match
+  exactly). A
   change of color handling re-reads the photo instead of keeping a second
   copy of the pixels.
 - **Measuring is a separate step.** SSIMULACRA2 in WASM costs about 2 s per
@@ -233,14 +234,19 @@ One photo, original vs. JPEG at the settings being tried, before a batch
 - **Cancellation.** A WASM call cannot be interrupted without shared
   memory (needs cross-origin isolation, see 8). Changes are debounced; the
   worker drops queued requests that newer ones replace; outdated results
-  are discarded. A plain encode already running finishes. A running
+  are not measured (an outdated encode that finishes is shown, labelled,
+  because the worker's pixels now are that JPEG). A plain encode already
+  running finishes. A running
   measurement or target search is abandoned by terminating the worker and
   opening the photo in a new one, which is much faster than waiting.
 - **Bounded memory.** The page never holds the full-resolution image: the
   worker renders a whole-image overview (fit size, ≤ 2560 px) and 1:1 crops
-  of the visible area plus a margin, as sRGB RGBA. The comparison has its
-  own worker (one prepared image plus one 8-bit decode, about a batch
-  worker's peak) and is only available while no batch runs; closing it
+  of the visible area plus a margin (≤ 16 MP), as sRGB RGBA. The comparison
+  has its own worker (one prepared image plus one 8-bit decode) and is only
+  available while no batch runs. It keeps the pixels during encoding, which
+  a batch without measurement releases, so its peak is somewhat above a
+  batch worker's: a photo at the edge of the memory limit can convert in a
+  batch but fail in the comparison. closing it
   terminates the worker, the only way to give WASM memory back.
 - **Color.** The canvas assumes sRGB. A source kept in a wide-gamut space
   is converted for display with the same `SrgbConverter` as "Convert to

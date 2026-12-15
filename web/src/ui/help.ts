@@ -260,7 +260,7 @@ export const HELP: Record<string, HelpTopic> = {
         'The comparison encodes one photo exactly as the batch would, with the settings on the right, and shows it next to the original. Size, SSIMULACRA2 and PSNR are those of the JPEG the batch would write with these settings, metadata included.',
       ),
       p(
-        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (about 2 seconds per megapixel). Until then the previous result stays on screen. Results for settings you have already changed are discarded. A measurement or target search still running for old settings is abandoned: the photo is opened again, which is faster than waiting.',
+        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (about 2 seconds per megapixel). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. A measurement or target search still running for old settings is abandoned: the photo is opened again, which is faster than waiting.',
       ),
       h(
         'ul',
@@ -272,7 +272,7 @@ export const HELP: Record<string, HelpTopic> = {
         li(b('Original'), ' / ', b('JPEG'), ' — one image alone; switch with O and J to flip between them.'),
         li(
           b('Difference'),
-          ' — how far each pixel of the JPEG is from the original, per color channel and amplified (×4 to ×32). Black means identical. It shows where the encoder spent its loss, not how visible it is: SSIMULACRA2 judges visibility.',
+          ' — how far each pixel of the JPEG is from the original, per color channel and amplified (×4 to ×32). Black means identical apart from rounding to 8 bits (a 16-bit original never turns fully black at high amplification). It shows where the encoder spent its loss, not how visible it is: SSIMULACRA2 judges visibility.',
         ),
         li(
           b('Fit, 100%, 200%'),

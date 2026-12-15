@@ -7,8 +7,10 @@
  * Measuring is slow in WebAssembly (about 2 s per megapixel), so it is a
  * separate step.
  *
- * Cancellation: a result for older settings is always discarded, and the
- * worker drops queued requests that newer ones replace. A WASM call cannot
+ * Cancellation: the worker drops queued requests that newer ones replace.
+ * An encode for older settings that finishes anyway is shown (labelled
+ * with its settings, because the worker's pixels are now that JPEG) but not
+ * measured. A WASM call cannot
  * be interrupted, though. A plain encode that is already running is left to
  * finish. A running measurement or target search (many encodes and
  * measurements) is abandoned by terminating the worker and opening the
@@ -89,9 +91,11 @@ export class CompareSession {
   private backend: CompareBackend;
   private file: Blob | null = null;
   private timer: unknown = null;
-  /** Number of the newest request; results of older ones are discarded. */
+  /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
   private busy: Busy | null = null;
+  /** The worker failed as a whole; the next run replaces it. */
+  private broken = false;
   private closed = false;
   readonly state: SessionState = {
     phase: 'opening',
@@ -172,34 +176,45 @@ export class CompareSession {
     if (!file) return;
     const stale = () => n !== this.request || this.closed;
 
-    if (this.busy && (this.busy.kind === 'measure' || this.busy.slow)) {
-      // Abandon slow, outdated work: a new worker is faster than waiting.
+    if (this.broken || (this.busy && (this.busy.kind === 'measure' || this.busy.slow))) {
+      // Abandon slow, outdated work (a new worker is faster than waiting),
+      // or replace a worker that failed.
       this.backend.terminate();
       this.backend = this.deps.backend();
       this.busy = null;
+      this.broken = false;
       this.state.restarts += 1;
       reopen = true;
     }
     const backend = this.backend;
+    const current = () => backend === this.backend && file === this.file && !this.closed;
+    /** Mark the worker busy with `b` until the returned function is called. */
+    const working = (b: Busy) => {
+      this.busy = b;
+      return () => {
+        if (this.busy === b) this.busy = null;
+      };
+    };
+    const failed = (r: { cancelled: boolean; code: string; message: string }) => {
+      if (r.code === 'worker-failed' && current()) this.broken = true;
+      if (!stale() && !r.cancelled) this.fail(r);
+    };
 
     if (reopen) {
       this.state.phase = this.state.info ? 'encoding' : 'opening';
       this.state.progress = 0;
       this.state.error = null;
       this.emit();
-      this.busy = { kind: 'open', slow: false };
+      const done = working({ kind: 'open', slow: false });
       const r = await backend.open(file, this.settings.color);
-      if (backend === this.backend) this.busy = null;
-      if (r.ok && file === this.file && backend === this.backend && !this.closed) {
+      done();
+      if (r.ok && current()) {
         // Prepared, even if this request is outdated: renders use it.
         this.state.info = r.value;
         this.state.sourceGeneration += 1;
       }
+      if (!r.ok) return failed(r);
       if (stale()) return;
-      if (!r.ok) {
-        if (!r.cancelled) this.fail(r);
-        return;
-      }
     }
 
     const settings = this.settings;
@@ -207,7 +222,7 @@ export class CompareSession {
     this.state.progress = 0;
     this.state.error = null;
     this.emit();
-    this.busy = { kind: 'encode', slow: settings.targetSsimulacra2 !== null };
+    const encoded = working({ kind: 'encode', slow: settings.targetSsimulacra2 !== null });
     const e = await backend.encode(settings, (stage, fraction) => {
       if (stale()) return;
       // Decode and color run only when the color handling changed.
@@ -216,12 +231,12 @@ export class CompareSession {
       this.state.progress = Math.min(1, before + (weights[stage] ?? 0) * fraction);
       this.emit();
     });
-    if (backend === this.backend) this.busy = null;
-    if (stale()) return;
-    if (!e.ok) {
-      if (!e.cancelled) this.fail(e);
-      return;
-    }
+    encoded();
+    if (!e.ok) return failed(e);
+    if (!current()) return;
+    // The worker now holds this JPEG (and, after a color change, this
+    // preparation), so renders show it: take its report even when newer
+    // settings are pending, labelled with the settings it was made with.
     if (e.value.info) {
       this.state.info = e.value.info;
       this.state.sourceGeneration += 1;
@@ -229,6 +244,11 @@ export class CompareSession {
     this.state.report = e.value.report;
     this.state.encodedSettings = settings;
     this.state.jpegGeneration += 1;
+    if (stale()) {
+      // Not measured: a newer encode follows.
+      this.emit();
+      return;
+    }
     this.state.progress = 1;
     if (e.value.report.metrics) {
       this.state.phase = 'ready';
@@ -238,14 +258,11 @@ export class CompareSession {
 
     this.state.phase = 'measuring';
     this.emit();
-    this.busy = { kind: 'measure', slow: true };
+    const measured = working({ kind: 'measure', slow: true });
     const m = await backend.measure();
-    if (backend === this.backend) this.busy = null;
+    measured();
+    if (!m.ok) return failed(m);
     if (stale()) return;
-    if (!m.ok) {
-      if (!m.cancelled) this.fail(m);
-      return;
-    }
     this.state.report = { ...e.value.report, metrics: m.value };
     this.state.phase = 'ready';
     this.emit();
@@ -258,8 +275,17 @@ export class CompareSession {
   }
 
   /** Render pixels; the caller checks the generations it rendered for. */
-  render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>> {
-    return this.backend.render(slot, request);
+  async render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>> {
+    const r = await this.backend.render(slot, request);
+    if (!r.ok && r.code === 'worker-failed') this.broken = true;
+    return r;
+  }
+
+  /** Prepare and encode again (after the worker lost its image, e.g. a crash). */
+  retry(): void {
+    if (this.closed || this.file === null) return;
+    this.request += 1;
+    void this.run(true);
   }
 
   private cancelTimer(): void {

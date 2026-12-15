@@ -9,6 +9,7 @@ import {
   deviceScale,
   imageOrigin,
   MAX_OVERVIEW_SIDE,
+  MAX_RENDER_PIXELS,
   overviewSize,
   pan,
   stepZoom,
@@ -83,6 +84,19 @@ describe('comparison geometry', () => {
     expect(corner.x).toBe(0);
     expect(corner.y).toBe(0);
     expect(contains(crop, { x: 1000, y: 1400, w: 10, h: 10 })).toBe(false);
+  });
+
+  it('keeps crops within the render limit on very large screens', () => {
+    const big = { w: 12000, h: 9000 };
+    const portrait = { w: 1440, h: 2560, dpr: 2 }; // 2880 × 5120 device pixels at 100%
+    const v = clampView({ zoom: 1, cx: 6000, cy: 4500 }, big, portrait);
+    const crop = cropRect(v, big, portrait);
+    expect(crop.w * crop.h).toBeLessThanOrEqual(MAX_RENDER_PIXELS);
+    expect(contains(crop, visibleRect(v, big, portrait))).toBe(true);
+    const huge = { w: 3000, h: 3000, dpr: 2 }; // 36 MP visible
+    const c2 = cropRect(clampView({ zoom: 1, cx: 6000, cy: 4500 }, big, huge), big, huge);
+    expect(c2.w * c2.h).toBeLessThanOrEqual(MAX_RENDER_PIXELS);
+    expect(c2.w).toBeGreaterThan(3000);
   });
 
   it('bounds the overview by the screen, the image and a fixed maximum', () => {

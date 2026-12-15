@@ -2159,3 +2159,14 @@ fieldset {
   grid-template-columns: 108px minmax(0, 1fr);
   font-size: 13px;
 }
+
+.cmp-status-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmp-percent {
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -397,6 +397,8 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
 
   // ------------------------------------------------------------ results
   const status = h('p', { class: 'cmp-status', role: 'status', 'aria-live': 'polite' });
+  // The percentage changes every 100 ms: shown, but not announced.
+  const percent = h('span', { class: 'cmp-percent mono', 'aria-hidden': 'true' });
   const errorBox = h('p', { class: 'cmp-error', role: 'alert', hidden: true });
   const out = {
     size: h('dd', { class: 'mono', dataset: { result: 'size' } }),
@@ -446,7 +448,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     effortField,
     colorField,
     h('div', { class: 'sec-head' }, h('h3', { class: 'label' }, 'Result')),
-    status,
+    h('div', { class: 'cmp-status-row' }, status, percent),
     errorBox,
     results,
     h('div', { class: 'cmp-actions' }, applyBtn, resetBtn),
@@ -472,9 +474,29 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     onChange: (s) => onState(s),
   });
 
+  function showError(message: string | null): void {
+    errorBox.hidden = message === null;
+    setText(errorBox, message ?? '');
+  }
+
+  /** A render failed for a reason other than being replaced. */
+  function renderFailed(r: { cancelled: boolean; code: string; message: string }): void {
+    if (r.cancelled || closed) return;
+    showError(`The view could not be drawn: ${r.message}`);
+    // The worker lost its image (crash): prepare it again, once per photo.
+    if ((r.code === 'crashed' || r.code === 'not-open') && !retried) {
+      retried = true;
+      session.retry();
+    }
+  }
+  let retried = false;
+
+  let loading = false;
   let lastSourceGen = 0;
   let lastJpegGen = 0;
   function onState(s: SessionState): void {
+    // Late news about the previous photo while the next one is being read.
+    if (loading) return;
     state = s;
     dlg.dataset.state = s.phase;
     const encoding = s.phase === 'encoding' || s.phase === 'opening';
@@ -482,7 +504,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     busy.style.setProperty('--p', String(s.progress));
     stage.setAttribute('aria-busy', encoding ? 'true' : 'false');
     if (s.phase === 'opening') setText(status, 'Opening the photo…');
-    else if (s.phase === 'encoding') setText(status, `Encoding… ${Math.round(s.progress * 100)}%`);
+    else if (s.phase === 'encoding') setText(status, 'Encoding…');
     else if (s.phase === 'measuring') setText(status, 'Measuring SSIMULACRA2 and PSNR…');
     else if (s.phase === 'ready' && s.report) {
       const m = s.report.metrics;
@@ -491,8 +513,8 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
         `JPEG ${fmt.bytes(s.report.output.bytes)}${m ? `, SSIMULACRA2 ${fmt.fixed(m.ssimulacra2, 1)}` : ''}.`,
       );
     } else setText(status, '');
-    errorBox.hidden = s.error === null;
-    setText(errorBox, s.error ? s.error.message : '');
+    setText(percent, s.phase === 'encoding' ? `${Math.round(s.progress * 100)}%` : '');
+    showError(s.error ? s.error.message : null);
 
     const r = s.report;
     setText(out.size, r ? fmt.bytes(r.output.bytes) : '—');
@@ -536,9 +558,12 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     }
     setAttr(stage, 'aria-label', `Original and JPEG of ${p.label}`);
     let file: File;
+    retried = false;
+    loading = true;
     try {
       file = await p.file();
     } catch (e) {
+      loading = false;
       onState({
         ...session.state,
         phase: 'error',
@@ -546,6 +571,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       });
       return;
     }
+    loading = false;
     if (closed) return;
     await session.open(file);
   }
@@ -631,7 +657,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     const r = await session.render(`ov-${layer}`, req);
     if (closed || l.ovWant !== want) return;
     l.ovWant = '';
-    if (!r.ok) return;
+    if (!r.ok) return renderFailed(r);
     if (keyFor(layer) !== key) {
       refresh();
       return;
@@ -654,7 +680,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     const r = await session.render(`det-${layer}`, req);
     if (closed || l.detWant?.rect !== rect) return;
     l.detWant = null;
-    if (!r.ok) return;
+    if (!r.ok) return renderFailed(r);
     if (keyFor(layer) !== key) {
       refresh();
       return;

@@ -113,8 +113,8 @@ batch runs.
   PSNR, about 2 s per megapixel in WASM). Settings not shown in the dialog
   (metadata) come from the settings panel, so the size is the size of the
   file the batch would write.
-- Cancellation: queued requests are replaced by newer ones and outdated
-  results discarded. A running encode finishes. A running measurement or
+- Cancellation: queued requests are replaced by newer ones; an outdated
+  encode that still finishes is shown with its settings but not measured. A running encode finishes. A running measurement or
   target search is abandoned by terminating the worker and opening the
   photo again in a new one.
 - Display: the worker renders sRGB RGBA, a whole-image overview (fit size,
@@ -206,7 +206,7 @@ accepts handles that page script already holds.
   during Cancel, permission loss, disk full, vanished inputs, appearing
   outputs, empty leftovers, worker transport failures, download names); the
   comparison geometry (fit, 100% = device pixel, clamping, zoom anchor,
-  crops) and session (debounce, discarded outdated results, worker restart
+  crops) and session (debounce, outdated encodes shown but not measured, worker restart
   for outdated measurements and target searches, Apply to batch); the
   FSA adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
