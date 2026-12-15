@@ -6,6 +6,38 @@ import { type Child, h } from './dom';
 export const PRESET_URL = './pixelpareto-tiff.lrtemplate';
 export const PRESET_FILE_NAME = 'PixelPareto 16-bit TIFF.lrtemplate';
 
+function saveAs(href: string, name: string): void {
+  const a = h('a', { href, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+/**
+ * Chromium does not route `<a download>` through the service worker, so
+ * offline the plain link would fail: fetch the preset (served from the cache
+ * when offline) and save it from memory instead.
+ */
+function presetLink(): HTMLAnchorElement {
+  const link = h(
+    'a',
+    { href: PRESET_URL, download: PRESET_FILE_NAME, class: 'preset-download' },
+    'download the export preset',
+  );
+  link.addEventListener('click', (e) => {
+    e.preventDefault();
+    void fetch(PRESET_URL)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        saveAs(url, PRESET_FILE_NAME);
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      })
+      .catch(() => saveAs(PRESET_URL, PRESET_FILE_NAME));
+  });
+  return link;
+}
+
 export function lightroomSteps(): HTMLOListElement {
   const step = (title: string, ...body: Child[]) => h('li', null, h('p', null, h('strong', null, title), ' ', ...body));
   const k = (t: string) => h('span', { class: 'mono kbd' }, t);
@@ -16,7 +48,7 @@ export function lightroomSteps(): HTMLOListElement {
     step('Export to a dedicated folder,', 'for example a new subfolder per shoot.'),
     step(
       'Shortcut:',
-      h('a', { href: PRESET_URL, download: PRESET_FILE_NAME, class: 'preset-download' }, 'download the export preset'),
+      presetLink(),
       ' with the settings below. In Lightroom’s Export dialog, right-click ',
       k('User Presets'),
       ', choose ',

@@ -41,13 +41,27 @@ Tauri app. Parallelism lives in the callers (CLI threads, web worker pool).
 ## Offline web app
 
 On secure origins, production and test builds register `./sw.js` for the
-app's own directory. Vite hashes the worker source and static output and
-lists the files to cache, including the encoder, worker, licenses and
-Lightroom preset. Source maps are excluded. Only installation writes to
-the cache. The worker serves same-origin GETs for the app shell and listed
-assets. User files never pass through it. Updates wait for a user-requested
-reload or for the old tabs to close. Both the update button and the reload
-wait until the batch is idle, including cancellation cleanup.
+app's own directory (`web/sw.js`; the build prepends the version and the
+precache list from `web/precache.ts`). The list holds every shipped file
+(encoder, worker, licenses, Lightroom preset, icons) with its SHA-256;
+source maps and hidden files are excluded.
+
+- **Install** fetches each file bypassing the HTTP cache, rejects any whose
+  bytes do not match the build (a deployment in progress), and stores
+  redirected responses as plain ones (some hosts redirect `/index.html` to
+  `/`, and a redirected response cannot answer a navigation). A failed
+  install leaves the previous version in charge.
+- **Fetch** answers only same-origin GETs: the shell for the app's entry
+  URLs and shipped files (query ignored) from this version's cache, else
+  the network. Other navigations, such as nested paths, are not touched. User
+  files never pass through it, and only installation writes to the cache.
+- **Activate** deletes older versions' caches. Cache names encode the
+  scope, so installations under different paths of one origin never delete
+  each other's caches.
+- **Updates** wait. The notice offers a new version only while no batch
+  runs; the page reloads only on the user's click while idle. If the worker
+  changes during a batch or from another tab, the tab says so and waits for
+  the user to reload.
 
 ## Contracts that span languages
 

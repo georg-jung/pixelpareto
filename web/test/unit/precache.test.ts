@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildPrecache } from '../../precache';
 
@@ -8,6 +9,8 @@ const files = {
   'third-party-licenses.html': Buffer.from('licenses'),
   'pixelpareto-tiff.lrtemplate': Buffer.from('preset'),
   'assets/convert.worker.js.map': Buffer.from('map'),
+  '.DS_Store': Buffer.from('finder'),
+  'icons/.DS_Store': Buffer.from('finder'),
 };
 
 describe('offline build', () => {
@@ -33,5 +36,12 @@ describe('offline build', () => {
     const { 'index.html': html, ...rest } = files;
     expect(buildPrecache({ ...rest, 'renamed.html': html }, 'worker').version).not.toBe(version);
     expect(buildPrecache(files, 'new worker').version).not.toBe(version);
+  });
+
+  it('records the SHA-256 of each file for integrity checks', () => {
+    const { entries } = buildPrecache(files, 'worker');
+    const html = createHash('sha256').update('<html>').digest('hex');
+    expect(entries.find(([url]) => url === './index.html')?.[1]).toBe(html);
+    for (const [, sha] of entries) expect(sha).toMatch(/^[0-9a-f]{64}$/);
   });
 });

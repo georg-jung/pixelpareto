@@ -45,8 +45,8 @@ const serviceWorker: Plugin = {
       files[relative(dir, path).split(sep).join('/')] = readFileSync(path);
     }
     const worker = readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
-    const { version, urls } = buildPrecache(files, worker);
-    const header = `const VERSION = "${version}";\nconst PRECACHE = ${JSON.stringify(urls)};\n`;
+    const { version, entries } = buildPrecache(files, worker);
+    const header = `const VERSION = "${version}";\nconst PRECACHE = ${JSON.stringify(entries)};\n`;
     writeFileSync(join(dir, 'sw.js'), header + worker);
   },
 };
