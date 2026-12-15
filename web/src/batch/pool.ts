@@ -31,7 +31,10 @@ export interface PoolOptions<J> {
   next: () => J | undefined;
   /** Run one job on a worker. Must not throw for ordinary failures. */
   run: (job: J, worker: ConvertWorker, signal: AbortSignal) => Promise<void>;
-  /** Called whenever nothing is in flight any more (after a job or an empty pump). */
+  /**
+   * Called whenever nothing is in flight any more (after a job or an empty
+   * pump). A job may still be waiting (`hasWaiting`) while paused.
+   */
   onDrain?: () => void;
   /**
    * A job could not run: the worker could not be created, or `run` threw
@@ -80,6 +83,11 @@ export class WorkerPool<J> {
 
   get inFlight(): number {
     return this.running.size;
+  }
+
+  /** A job was taken from `next` but has not started (waiting for memory, or paused). */
+  get hasWaiting(): boolean {
+    return this.head !== null;
   }
 
   /** Memory the live workers hold or may grow to (running jobs at their reservation). */

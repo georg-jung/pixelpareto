@@ -562,7 +562,8 @@ export class BatchController {
 
   private onDrain(): void {
     if (this.phase === 'paused') this.stopClock();
-    if (this.phase === 'running' && this.queue.length === 0) {
+    // A file the pool took but has not started (waiting for memory) is no longer in the queue.
+    if (this.phase === 'running' && this.queue.length === 0 && !this.pool?.hasWaiting) {
       this.phase = 'finished';
       this.stopClock();
       this.pool?.releaseIdle();

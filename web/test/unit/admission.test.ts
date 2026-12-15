@@ -160,6 +160,28 @@ describe('memory-budgeted admission', () => {
     expect(farm.concurrent.filter((n) => n.includes('b.tif'))).toEqual([['b.tif']]);
   });
 
+  it('a file waiting for memory keeps the batch running across pause and resume', async () => {
+    const files = [input('a.tif', tiff(6000, 4000)), input('b.tif', tiff(6000, 4000))];
+    const { farm, ctrl } = setup(2, estimateJobBytes(24e6, 'plain'));
+    await ctrl.open(folder(files), prefs);
+    ctrl.start(defaultSettings(), prefs);
+    for (let i = 0; i < 50 && farm.pending.length === 0; i++) await flush();
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['a.tif']); // b waits for memory
+    ctrl.pause();
+    farm.finish();
+    await flush();
+    expect(ctrl.phase).toBe('paused');
+    await ctrl.resume();
+    expect(ctrl.phase).toBe('running');
+    await flush();
+    expect(farm.pending.map((p) => p.job.name)).toEqual(['b.tif']);
+    expect(ctrl.phase).toBe('running');
+    farm.finish();
+    await flush();
+    expect(ctrl.phase).toBe('finished');
+    expect(ctrl.stats().done).toBe(2);
+  });
+
   it('the worker count is an upper bound even with memory to spare', async () => {
     const files = Array.from({ length: 8 }, (_, i) => input(`${i}.png`, tiff(100, 100)));
     const { farm, ctrl } = setup(2, Number.POSITIVE_INFINITY);
