@@ -50,10 +50,15 @@ src/
   settings/            Settings model (mirrors settings.rs), presets, localStorage
   worker/
     convert.worker.ts  module worker: one WASM instance, one image at a time
+    compare.worker.ts  comparison worker: one prepared image, request queue
     wasm.ts            wrapper around the C ABI of crates/pixelpareto-wasm
     client.ts          main-thread side of a worker
+    compare-client.ts  main-thread side of the comparison worker
     protocol.ts        messages and the ConversionReport type
   ui/                  views (h() builder + explicit update functions), styles.css
+    compare-view.ts    the comparison dialog (stage, controls, results)
+    compare-session.ts what is open, debounce, outdated results, worker restarts
+    compare-geometry.ts zoom, pan, visible region, crop requests (no DOM)
 test/
   unit/                Vitest
   e2e/                 Playwright
@@ -77,7 +82,7 @@ test/
    `too-large` before anything is allocated. Each file's header is read
    shortly before dispatch, and the pool starts it only while the estimated
    memory of all workers fits a budget; the worker count is the upper bound
-   (docs/decisions.md #11).
+   (docs/decisions.md #12).
 4. Revoked permission and full disks pause the batch (the file goes back to
    the queue) with an explanation and, for permission, a "Grant access again"
    button that receives focus. A vanished file fails only that file.
@@ -96,6 +101,37 @@ Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
 about files or folders is stored. (The native folder picker remembers its
 last location by itself, keyed by the id `pixelpareto`; that is browser
 state, not app storage, and Reset does not clear it.)
+
+### Comparison view
+
+"Compare a photo…" (plan) or "Compare original and JPEG…" (a file's
+details) opens one photo of the plan in a dialog. Not available while a
+batch runs.
+
+- A separate worker (`compare.worker.ts`) reads the photo (`getFile` only,
+  nothing is ever written) and keeps it decoded and color-processed in
+  WASM (`pp_preview_*`, `crates/pixelpareto-core/src/preview.rs`).
+- Each settings change is debounced (300 ms), then encoded with the batch's
+  own pipeline (size and pixels appear), then measured (SSIMULACRA2 and
+  PSNR, about 2 s per megapixel in WASM). Settings not shown in the dialog
+  (metadata) come from the settings panel, so the size is the size of the
+  file the batch would write.
+- Cancellation: queued requests are replaced by newer ones; an outdated
+  encode that still finishes is shown with its settings but not measured. A running encode finishes. A running measurement or
+  target search is abandoned by terminating the worker and opening the
+  photo again in a new one.
+- Display: the worker renders sRGB RGBA, a whole-image overview (fit size,
+  ≤ 2560 px) and 1:1 crops of the visible area plus 25%, so memory depends
+  on the screen, not the photo. Wide-gamut sources kept in their space are
+  converted for display with the core's sRGB conversion (both sides).
+  Downscaling averages in linear light. 100% = one photo pixel per device
+  pixel.
+- Views: split (draggable divider, a `role="slider"`), original, JPEG,
+  amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
+  sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.
+- "Apply to batch" writes quality, target, chroma, progressive, effort and
+  color into the settings panel and closes. Closing terminates the worker,
+  which frees its memory.
 
 ## File safety
 
@@ -172,6 +208,9 @@ accepts handles that page script already holds.
   overlapping Start, the batch lock, Continue without rescan, publication
   during Cancel, permission loss, disk full, vanished inputs, appearing
   outputs, empty leftovers, worker transport failures, download names); the
+  comparison geometry (fit, 100% = device pixel, clamping, zoom anchor,
+  crops) and session (debounce, outdated encodes shown but not measured, worker restart
+  for outdated measurements and target searches, Apply to batch); the
   FSA adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
   each awaited step, missing or failing `move()`, empty reservations, long
@@ -191,7 +230,11 @@ accepts handles that page script already holds.
   resume; keyboard-only primary flow, dialogs and Tab across the virtualized
   table; axe-core (no serious or critical violations); no foreign network
   requests; download fallback without `showDirectoryPicker` (unique names
-  across subfolders); the no-SIMD message.
+  across subfolders); the no-SIMD message; the comparison view (live
+  re-encoding, the batch then writes exactly the reported size, comparing
+  writes nothing, file-row entry and photo switching, a ProPhoto RGB source
+  displayed like its sRGB conversion, keyboard zoom/pan/split/modes, axe in
+  split and difference views at all three sizes).
 
 ## Manual checks (not automatable)
 
@@ -229,3 +272,9 @@ Run `npm run dev` (or serve `dist/`) and use Chrome or Edge on a desktop.
 9. **Memory.** With 100 MP files and many workers, a worker may run out of
    memory: the file fails with an explanation and the batch continues; fewer
    workers fix it.
+10. **Comparison on real exports.** Open "Compare a photo…" on a folder of
+   24 MP 16-bit TIFFs. Expect the JPEG and its size within a few seconds of
+   a change and the metrics later; pan at 100% and 200% stays smooth; the
+   tab's memory (Chrome Task Manager) drops after closing the dialog. For an
+   Adobe RGB or ProPhoto export, the original looks the same with "Keep
+   color space" and "Convert to sRGB".

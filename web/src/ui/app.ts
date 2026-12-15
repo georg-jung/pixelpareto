@@ -23,6 +23,8 @@ import { detectPreset, PRESETS } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
+import { applyCompare } from './compare-session';
+import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h } from './dom';
 import { fileTable } from './file-table';
@@ -160,6 +162,31 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     return `${name} · ${q} · ${chroma} · ${settings.effort} effort${measuring}`;
   }
 
+  /** The comparison view for the planned photos, starting at item `id`. */
+  function compare(id?: number): void {
+    const adapter = controller.adapter;
+    if (controller.isBusy || !adapter || controller.items.length === 0 || engineFailed) return;
+    const items = controller.items;
+    openCompare({
+      photos: items.map((i) => ({
+        label: i.dir.length ? `${i.dir.join('/')}/${i.input}` : i.input,
+        file: () => adapter.getFile(i.dir, i.input),
+      })),
+      start: Math.max(
+        0,
+        items.findIndex((i) => i.id === id),
+      ),
+      settings,
+      apply(choices) {
+        settings = applyCompare(settings, choices);
+        persist();
+        panel.sync();
+        schedule(true);
+        controller.setNotice(`Settings from the comparison applied: ${settingsSummary()}.`);
+      },
+    });
+  }
+
   // ------------------------------------------------------------ views
   const panel = settingsPanel({
     get: () => ({ settings, prefs }),
@@ -202,8 +229,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     continueRun: () => controller.continueRun(),
     settingsSummary,
     fallbackInput,
+    compare: () => compare(),
   });
-  const table = fileTable(controller);
+  const table = fileTable(controller, { compare });
 
   const engine = h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
   const guideBtn = h(

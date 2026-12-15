@@ -93,6 +93,59 @@ describe.skipIf(!have)('wasm converter', () => {
   );
 });
 
+describe.skipIf(!have)('wasm comparison (preview) calls', () => {
+  const load = async () =>
+    Converter.create(new WebAssembly.Module(readFileSync(wasmPath)), {
+      now: () => performance.now(),
+      progress: () => undefined,
+    });
+
+  it('encodes exactly what a batch writes and measures the same', async () => {
+    const c = await load();
+    const tiff = makeTiff({ width: 96, height: 64, seed: 3 });
+    const settings = { ...defaultSettings(), quality: 70 };
+    const info = await c.previewOpen(new Blob([tiff]), 'preserve');
+    expect(info).toMatchObject({
+      ok: true,
+      value: { width: 96, height: 64, bitsPerSample: 16, displayConverted: false },
+    });
+    const e = c.previewEncode(settings);
+    expect(e.ok).toBe(true);
+    if (!e.ok) return;
+    expect(e.value.metrics).toBeNull();
+    const m = c.previewMeasure();
+    expect(m.ok).toBe(true);
+    const batch = await c.convert(tiff, { ...settings, measure: 'full' });
+    expect(batch.ok).toBe(true);
+    if (!batch.ok || !m.ok) return;
+    expect(e.value.output.bytes).toBe(batch.jpeg.byteLength);
+    expect(m.value).toEqual(batch.report.metrics);
+  });
+
+  it('returns RGBA of the requested size, and refuses requests the ABI cannot carry', async () => {
+    // Render behaviour itself is tested in preview.rs; this covers the wrapper.
+    const c = await load();
+    await c.previewOpen(makeTiff({ width: 40, height: 30 }), 'preserve');
+    const full = c.previewRender({ layer: 'source', x: 0, y: 0, w: 40, h: 30, outW: 20, outH: 15, gain: 1 });
+    expect(full.ok && full.value.byteLength).toBe(20 * 15 * 4);
+    for (const bad of [{ outW: -1 }, { outW: 1.5 }, { x: 2 ** 32 }]) {
+      const r = c.previewRender({ layer: 'source', x: 0, y: 0, w: 40, h: 30, outW: 4, outH: 4, gain: 1, ...bad });
+      expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, code: 'invalid-settings' });
+    }
+    c.previewClose();
+    expect(c.previewMeasure().ok).toBe(false);
+    expect(c.usable).toBe(true);
+  });
+
+  it('reports bad files like a conversion does', async () => {
+    const c = await load();
+    expect(await c.previewOpen(notAnImage(), 'preserve')).toMatchObject({ ok: false, code: 'unsupported-format' });
+    const huge = new Blob([new Uint8Array(8)]);
+    Object.defineProperty(huge, 'size', { value: 2_000_000_001 });
+    expect(await c.previewOpen(huge, 'preserve')).toMatchObject({ ok: false, code: 'too-large' });
+  });
+});
+
 describe('wasm wrapper ownership (fake exports)', () => {
   it('frees the input when the settings allocation fails', async () => {
     const memory = new WebAssembly.Memory({ initial: 1 });

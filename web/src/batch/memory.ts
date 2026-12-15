@@ -5,7 +5,7 @@
  * Calibrated with scripts/measure-wasm-memory.mjs (V8) against the memory a
  * *reused* worker settles at, which is higher than a fresh instance's peak
  * (allocator fragmentation). Measurements and reasoning: docs/decisions.md
- * #11 ("Worker memory budget"). The estimates stay a little above them.
+ * #12 ("Worker memory budget"). The estimates stay a little above them.
  */
 
 import type { Settings } from '../settings/model';

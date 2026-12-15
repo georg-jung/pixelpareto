@@ -107,7 +107,8 @@ JFIF APP0 only when there is no Exif block.
 
 ## Quality measurement (`metrics.rs`)
 
-Optional (it roughly triples conversion time for 24 MP images).
+Optional (it roughly triples conversion time for 24 MP images; in the
+WASM build SSIMULACRA2 takes about 2 s per megapixel).
 
 - **Reference:** the exact code values handed to the encoder (upright, after
   the optional sRGB conversion, at source bit depth). The measurement
@@ -150,4 +151,11 @@ Measurement and target search need ~650–700 MB. A WASM instance never
 returns memory to the OS, so each worker keeps its peak. The web app reads
 every file's dimensions shortly before dispatch and starts it only while the
 estimated total fits a memory budget (scripts/measure-wasm-memory.mjs;
-decisions.md #11).
+decisions.md #12).
+
+The comparison view (`preview.rs`) keeps the prepared samples (144 MB at
+24 MP, 16-bit) and an 8-bit decode of the last JPEG (72 MB) between
+encodes, plus the encoder's working memory while encoding. Unlike a batch
+without measurement it keeps the pixels during the encode, so its peak is
+somewhat above a batch worker's. It hands the page only display pixels: an overview of at most
+2560 px and crops of the visible area.

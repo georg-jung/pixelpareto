@@ -65,7 +65,12 @@ export interface FileTable {
   render(force?: boolean): void;
 }
 
-export function fileTable(ctrl: BatchController): FileTable {
+export interface FileTableOptions {
+  /** Open the comparison view on this item. */
+  compare?(id: number): void;
+}
+
+export function fileTable(ctrl: BatchController, options: FileTableOptions = {}): FileTable {
   let filter: Filter = 'all';
   let expanded: number | null = null;
   let detailHeight = 0;
@@ -401,6 +406,16 @@ export function fileTable(ctrl: BatchController): FileTable {
       const verb = ctrl.adapter?.writesInPlace === false ? 'downloaded' : 'written';
       blocks.push(h('div', { class: 'dblock' }, h('p', { class: 'muted' }, `Will be ${verb} as ${outputName(i)}.`)));
     }
+    const compare = options.compare;
+    if (compare && !ctrl.isBusy) {
+      const btn = h(
+        'button',
+        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog' },
+        'Compare original and JPEG…',
+      );
+      btn.addEventListener('click', () => compare(i.id));
+      blocks.push(h('div', { class: 'dblock dblock-actions' }, btn));
+    }
     replace(detailCell, h('div', { class: 'dgrid' }, ...blocks));
     setAttr(detailCell, 'aria-label', `Details for ${displayPath(i, i.input)}`);
   }
@@ -523,7 +538,7 @@ export function fileTable(ctrl: BatchController): FileTable {
 
     if (expIndex >= 0) {
       const item = filtered[expIndex] as BatchItem;
-      const dkey = `${item.id}|${item.status}|${item.outputBytes}`;
+      const dkey = `${item.id}|${item.status}|${item.outputBytes}|${ctrl.isBusy}`;
       if (detail.dataset.key !== dkey) {
         detail.dataset.key = dkey;
         renderDetail(item);

@@ -16,7 +16,7 @@
 │                           bench; native threads across files           │
 │ crates/pixelpareto-core   everything that touches pixels or metadata    │
 │   decode · orientation · color · encode · metadata/ · metrics ·        │
-│   pipeline · naming · settings · synth                                 │
+│   pipeline · preview · naming · settings · synth                       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -31,6 +31,7 @@
 | `metadata` | Read TIFF/Exif structures, decide what to keep, write segments | touch pixels |
 | `metrics` | Optional PSNR/SSIMULACRA2 | influence the output |
 | `pipeline` | Order the stages, timings, report | contain format logic |
+| `preview` | Comparison view: encode one prepared image repeatedly, display pixels | influence the output |
 | `naming` | Output names for a directory listing | do I/O |
 | `settings` | The JSON contract with the UI | — |
 | `synth` | Deterministic test images, TIFF writers | be used in production paths |
@@ -69,8 +70,11 @@ source maps and hidden files are excluded.
 - **Settings JSON** (`settings.rs`): camelCase, unknown fields rejected,
   missing fields default. Mirrored in `web/src/settings/`.
 - **WASM ABI** (`crates/pixelpareto-wasm/src/lib.rs`): `pp_alloc`,
-  `pp_convert`, `pp_result_*`, `pp_free`, `pp_info`; imports `pp_now`,
-  `pp_progress`, `pp_panic`. Mirrored in `web/src/worker/`.
+  `pp_convert`, `pp_result_*`, `pp_free`, `pp_info`, and for the comparison
+  view `pp_preview_open`, `pp_preview_encode`, `pp_preview_measure`,
+  `pp_preview_render`, `pp_preview_close`; imports `pp_now`,
+  `pp_progress`, `pp_panic`. Mirrored in `web/src/worker/` (`wasm.ts`,
+  `protocol.ts`).
 - **Conversion report JSON** (`pipeline.rs::ConversionReport`), consumed by
   the UI and written by `pixelpareto convert --report`.
 - **Error codes** (`error.rs::Error::code`), stable strings the UI groups by.

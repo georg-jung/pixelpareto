@@ -15,7 +15,7 @@
  * starts alone, even if it exceeds the budget on its own (with a finite
  * budget, a cost of Infinity, for unknown dimensions, always runs alone). Workers that grew
  * far beyond what recent jobs needed are recycled after their job.
- * docs/decisions.md #11 ("Worker memory budget") has the reasoning.
+ * docs/decisions.md #12 ("Worker memory budget") has the reasoning.
  */
 
 import type { ConvertWorker } from '../worker/client';

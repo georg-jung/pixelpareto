@@ -215,7 +215,49 @@ Names are planned deterministically from the directory listing
 (docs/pipeline.md, "Naming"), so an interrupted batch re-plans to the same
 names and, with the default "skip existing" policy, resumes.
 
-## 11. Worker memory budget: admission per file, not pool size
+## 11. Comparison view
+
+One photo, original vs. JPEG at the settings being tried, before a batch
+(`preview.rs`, `web/src/ui/compare-*.ts`, `web/src/worker/compare*.ts`).
+
+- **The real pipeline, split.** `pipeline::prepare` (decode, upright,
+  color) and `pipeline::finish` (encode, metadata, measure) are what
+  `convert` runs; the comparison keeps the prepared image and calls
+  `finish` per settings change. Size and metrics are therefore those of the
+  file a batch writes with the same settings (the size is tested to match
+  exactly). A
+  change of color handling re-reads the photo instead of keeping a second
+  copy of the pixels.
+- **Measuring is a separate step.** SSIMULACRA2 in WASM costs about 2 s per
+  megapixel, several times the encode. The size and pixels appear when the
+  encode finishes; the metrics follow.
+- **Cancellation.** A WASM call cannot be interrupted without shared
+  memory (needs cross-origin isolation, see 8). Changes are debounced; the
+  worker drops queued requests that newer ones replace; outdated results
+  are not measured (an outdated encode that finishes is shown, labelled,
+  because the worker's pixels now are that JPEG). A plain encode already
+  running finishes. A running
+  measurement or target search is abandoned by terminating the worker and
+  opening the photo in a new one, which is much faster than waiting.
+- **Bounded memory.** The page never holds the full-resolution image: the
+  worker renders a whole-image overview (fit size, ≤ 2560 px) and 1:1 crops
+  of the visible area plus a margin (≤ 16 MP), as sRGB RGBA. The comparison
+  has its own worker (one prepared image plus one 8-bit decode) and is only
+  available while no batch runs. It keeps the pixels during encoding, which
+  a batch without measurement releases, so its peak is somewhat above a
+  batch worker's: a photo at the edge of the memory limit can convert in a
+  batch but fail in the comparison. Closing it
+  terminates the worker, the only way to give WASM memory back.
+- **Color.** The canvas assumes sRGB. A source kept in a wide-gamut space
+  is converted for display with the same `SrgbConverter` as "Convert to
+  sRGB", and the decoded JPEG with the same profile, so both sides are
+  managed alike. Downscaled views average in linear light. 100% means one
+  image pixel per device pixel.
+- **Nothing is written.** The view only calls `getFile`. "Apply to batch"
+  copies quality, target, chroma, progressive, effort and color into the
+  settings panel; metadata settings always come from the panel.
+
+## 12. Worker memory budget: admission per file, not pool size
 
 **Decision.** The web app does not size its worker pool up front. Shortly
 before a file is dispatched, its header is read for the pixel count
@@ -301,7 +343,7 @@ Progressive mode, effort, quality 99 and conversion to sRGB left the 24 MP
 peak at 322 MiB; forced 4:2:0 lowers it to 289 MiB. `web/test/unit/wasm.test.ts` checks with the real module
 that reused conversions stay within the estimate in every mode.
 
-## 12. Things deliberately not done
+## 13. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

@@ -83,19 +83,26 @@ export function wasmModule(): Promise<WebAssembly.Module> {
   return modulePromise;
 }
 
-let blobUrlPromise: Promise<string> | null = null;
+const blobUrls = new Map<string, Promise<string>>();
 
-/** The worker script as a blob: URL (production), so the page CSP governs it. */
-function workerScriptUrl(): Promise<string> {
-  if (!import.meta.env.PROD) return Promise.resolve(workerUrl);
-  blobUrlPromise ??= fetch(new URL(workerUrl, document.baseURI))
-    .then((r) => {
-      if (!r.ok) throw new Error(`Could not load the worker (${r.status}).`);
-      return r.blob();
-    })
-    .then((b) => URL.createObjectURL(new Blob([b], { type: 'text/javascript' })))
-    .catch(() => new URL(workerUrl, document.baseURI).href);
-  return blobUrlPromise;
+/**
+ * A worker script as a blob: URL (production), so the page CSP governs it.
+ * `scriptUrl` is a `?worker&url` import.
+ */
+export function workerScriptUrl(scriptUrl: string = workerUrl): Promise<string> {
+  if (!import.meta.env.PROD) return Promise.resolve(scriptUrl);
+  let p = blobUrls.get(scriptUrl);
+  if (!p) {
+    p = fetch(new URL(scriptUrl, document.baseURI))
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not load the worker (${r.status}).`);
+        return r.blob();
+      })
+      .then((b) => URL.createObjectURL(new Blob([b], { type: 'text/javascript' })))
+      .catch(() => new URL(scriptUrl, document.baseURI).href);
+    blobUrls.set(scriptUrl, p);
+  }
+  return p;
 }
 
 export class WorkerClient implements ConvertWorker {
