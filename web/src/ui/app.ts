@@ -426,7 +426,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     const probe = WorkerClient.spawn();
     probe.ready.then(
       (info) => {
-        engine.textContent = `${info.encoder}${info.simd128 ? ' · SIMD' : ''}`;
+        engine.textContent = `${info.encoder}${info.relaxedSimd ? ' · relaxed SIMD' : info.simd128 ? ' · SIMD' : ''}`;
         engine.dataset.state = 'ready';
         document.body.dataset.engine = 'ready';
         probe.terminate();

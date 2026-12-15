@@ -25,7 +25,8 @@ test('@layout starts, initializes the WASM engine and stays on its own origin', 
   await expect(page.getByRole('heading', { name: 'Drop a folder of photos here' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
   await expect(page.locator('.engine')).toContainText('zenjpeg');
-  await expect(page.locator('.engine')).toContainText('SIMD');
+  // Chromium has relaxed SIMD, so it gets that build (web/src/worker/client.ts).
+  await expect(page.locator('.engine')).toContainText('relaxed SIMD');
   await expect(page.getByText('Everything happens on this computer. No image ever leaves it.')).toBeVisible();
   await noHorizontalOverflow(page);
   // The worker script is fetched and started from a blob: URL, so the page CSP applies to it.

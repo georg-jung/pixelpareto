@@ -20,6 +20,8 @@ export interface WasmInfo {
   version: string;
   encoder: string;
   simd128: boolean;
+  /** Built with relaxed SIMD (scripts/build-wasm.sh builds both variants). */
+  relaxedSimd: boolean;
 }
 
 export interface SourceInfo {

@@ -158,7 +158,7 @@ export function hiddenNote(k: Kit): HTMLElement {
       text,
       t !== null
         ? `Target quality is on (SSIMULACRA2 ${t}): 5–10× slower.`
-        : 'Quality check (SSIMULACRA2 & PSNR) is on: about 45 s per 24 MP photo.',
+        : 'Quality check (SSIMULACRA2 & PSNR) is on: it roughly triples conversion time (much more in Safari).',
     );
   });
   return el;

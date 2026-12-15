@@ -44,7 +44,7 @@ export interface Preset {
 
 /**
  * Values and typical sizes from the preset benchmark on 12 real 24 MP
- * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #16). Chroma is
+ * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #17). Chroma is
  * `auto` everywhere (Q78 → 4:2:0, Q87/Q95 → 4:4:4). Balanced is the
  * default, so its values come from model.ts.
  */

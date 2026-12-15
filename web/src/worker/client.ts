@@ -2,14 +2,19 @@
  * Main-thread side of a conversion worker: one job at a time, promise-based.
  *
  * The WASM module is compiled once on the main thread and handed to every
- * worker, so workers never fetch anything. In production builds the worker
+ * worker, so workers never fetch anything. Engines with relaxed SIMD get the
+ * build that uses it (hardware fused multiply-add: same results as native,
+ * and quality measurement several times faster; docs/decisions.md); others,
+ * such as Safari, get the plain SIMD128 build. In production builds the worker
  * script itself is started from a blob: URL, which makes the page's Content
  * Security Policy apply to it (a same-origin worker URL would need its own
  * CSP response header, which static hosts like GitHub Pages cannot send).
  */
 
+import { hasRelaxedSimd } from '../capabilities';
 import type { Settings } from '../settings/model';
 import wasmUrl from '../wasm/pixelpareto.wasm?url';
+import relaxedWasmUrl from '../wasm/pixelpareto-relaxed.wasm?url';
 import workerUrl from './convert.worker.ts?worker&url';
 import type { ConversionReport, FromWorker, ToWorker, WasmInfo } from './protocol';
 
@@ -54,21 +59,30 @@ export const READY_TIMEOUT_MS = 30_000;
 
 let modulePromise: Promise<WebAssembly.Module> | null = null;
 
+async function compileWasm(path: string): Promise<WebAssembly.Module> {
+  const url = new URL(path, document.baseURI);
+  if (typeof WebAssembly.compileStreaming === 'function') {
+    try {
+      return await WebAssembly.compileStreaming(fetch(url));
+    } catch (e) {
+      if (e instanceof WebAssembly.CompileError) throw e;
+      // Wrong MIME type on some static hosts: fall back to a buffer.
+    }
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load the encoder (${res.status}).`);
+  return WebAssembly.compile(await res.arrayBuffer());
+}
+
 /** Compile the encoder once per page. */
 export function wasmModule(): Promise<WebAssembly.Module> {
-  modulePromise ??= (async () => {
-    const url = new URL(wasmUrl, document.baseURI);
-    if (typeof WebAssembly.compileStreaming === 'function') {
-      try {
-        return await WebAssembly.compileStreaming(fetch(url));
-      } catch {
-        // Wrong MIME type on some static hosts: fall back to a buffer.
-      }
-    }
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Could not load the encoder (${res.status}).`);
-    return WebAssembly.compile(await res.arrayBuffer());
-  })();
+  // An engine that passes the probe but rejects the relaxed build still gets the plain one.
+  modulePromise ??= hasRelaxedSimd()
+    ? compileWasm(relaxedWasmUrl).catch((e: unknown) => {
+        console.warn('Relaxed-SIMD build failed to load; using the plain build.', e);
+        return compileWasm(wasmUrl);
+      })
+    : compileWasm(wasmUrl);
   modulePromise.catch(() => {
     modulePromise = null;
   });

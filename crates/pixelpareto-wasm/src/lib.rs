@@ -328,6 +328,7 @@ pub extern "C" fn pp_info() {
         "version": env!("CARGO_PKG_VERSION"),
         "encoder": "zenjpeg 0.9",
         "simd128": cfg!(target_feature = "simd128"),
+        "relaxedSimd": cfg!(target_feature = "relaxed-simd"),
     }))
     .unwrap_or_default();
     *OUTPUT.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {

@@ -16,6 +16,7 @@ import {
   openFolder,
   setLevel,
   startAndFinish,
+  withoutRelaxedSimd,
   writeFolder,
 } from './helpers';
 
@@ -239,8 +240,10 @@ test('a wide-gamut source is shown color-managed, the same as its sRGB conversio
 });
 
 test('views switch and draw while the slow measurement runs', async ({ page }) => {
-  // SSIMULACRA2 takes about 2 s per megapixel in WASM: measuring this photo
-  // takes several seconds, drawing a view a fraction of one.
+  // The plain SIMD128 build (Safari's) measures SSIMULACRA2 at about 2 s per
+  // megapixel: measuring this photo takes several seconds, drawing a view a
+  // fraction of one. (The relaxed-SIMD build could finish before the checks.)
+  await withoutRelaxedSimd(page);
   await gotoApp(page);
   await writeFolder(page, 'slow', [{ path: 's.tif', tiff: { width: 2400, height: 1800, seed: 6 } }]);
   await openFolder(page, 'slow');

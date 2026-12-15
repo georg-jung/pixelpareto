@@ -105,7 +105,7 @@ export function defaultMetadata(): MetadataSettings {
 /**
  * The encoder part of the defaults: the Balanced preset (presets.ts uses
  * these values). Same as `Settings::default()` in settings.rs; the shared
- * vector is testdata/default-settings.json (docs/decisions.md #16).
+ * vector is testdata/default-settings.json (docs/decisions.md #17).
  */
 export const DEFAULT_ENCODER = { quality: 87, chroma: 'auto', progressive: 'standard', effort: 'balanced' } as const;
 

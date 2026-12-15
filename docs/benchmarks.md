@@ -95,7 +95,7 @@ scratch copy of this repository (the patch rewrites `Cargo.lock`) and pass
 it as an extra encoder:
 
 ```bash
-git clone --depth 1 --branch perf/ac-trellis-simd https://github.com/georg-jung/zenjpeg /tmp/zenjpeg-simd
+git clone --depth 1 --branch perf/ac-trellis-simd-v2 https://github.com/georg-jung/zenjpeg /tmp/zenjpeg-simd
 mkdir -p /tmp/pp-simd && cp -R Cargo.toml Cargo.lock rust-toolchain.toml crates assets /tmp/pp-simd/
 (cd /tmp/pp-simd && cargo build --release -p pixelpareto-cli \
   --config 'patch.crates-io.zenjpeg.path="/tmp/zenjpeg-simd/zenjpeg"')
@@ -213,7 +213,7 @@ compared", not this table.
 ## Presets: operating points on real 24 MP exports
 
 Measured 2026-12-15 to choose the web app's presets (docs/ux.md,
-decisions.md #16). Twelve of the maintainer's own Lightroom Classic exports
+decisions.md #17). Twelve of the maintainer's own Lightroom Classic exports
 (24 MP, 16-bit sRGB TIFF; private, aggregates only) and the 65-image public
 corpus. Progressive "standard", AQ on; SSIMULACRA2 against the 16-bit
 source. The machine was loaded (load average 7–50): read times as ratios.
@@ -246,11 +246,10 @@ Bold: the chosen presets (Smaller files, Balanced, Higher quality).
   2.5× the encode time.
 - **Browser time per photo** (WASM, Node 26, fresh instance, loaded
   machine): Q78 4:2:0 balanced ≈ 2 s, Q87 4:4:4 fast ≈ 1.3 s, Q85–87 4:4:4
-  balanced ≈ 3–4 s, Q95 4:4:4 balanced ≈ 4–5 s. **Quality measurement adds
-  about 45 s per 24 MP photo** in WASM (≈ 95 % of a measured batch; natively
-  ≈ 1.7 s on a quiet machine). Most of it is in fast-ssim2's blur and XYB
-  conversion; why WASM is ~25× slower than native there is not yet
-  investigated.
+  balanced ≈ 3–4 s, Q95 4:4:4 balanced ≈ 4–5 s. Quality measurement then
+  added about 45 s per 24 MP photo in the plain SIMD128 build (≈ 95 % of a
+  measured batch); the relaxed-SIMD build now takes about 8 s ("Quality
+  measurement in WASM" below; Safari still gets the slow build).
 
 ## Real Lightroom exports (earlier method)
 
@@ -337,16 +336,17 @@ metadata (2 ms) adds little. Throughput scales with Web Workers (one photo
 each): on 10 cores, 4 workers delivered 3.5× the single-worker rate
 (1.69 photos/s). With 5–6 workers a batch of 300 photos at default
 settings takes roughly 2–3 minutes. Quality measurement adds ~1.7 s native
-per 24 MP photo.
+per 24 MP photo; in WASM see below.
 
 Headroom (analysis with Gemini 4 Neon, verified where noted): ~70 % of
 balanced WASM time is zenjpeg's scalar AC trellis. On 24 MP 4:4:4 its
 faster rate-distortion trellis is skipped (raw-DCT cap 128 MiB) and an older
 implementation runs, which recomputes per-block constants and uses a dense
-O(n²) lookback. Measured with prototypes on a fork (scalar cleanup plus
-exact SIMD, byte-identical output): the whole balanced 4:4:4 encode gets
-1.55–1.69× faster natively (q90–q95; 1.46× at q85) and up to 1.57× in
-WASM; details in `docs/upstream.md`. Also upstream: adaptive quantization is computed and
+O(n²) lookback. Measured with the fork branch `perf/ac-trellis-simd-v2`
+(exact SIMD on zenjpeg v0.9.1, byte-identical output): the whole balanced
+4:4:4 encode gets ~1.5× (q85) to ~2.0× (q95) faster natively (1.39–2.19×
+on three 24 MP images) and 1.42–1.98× in WASM, 1.2× faster than the
+earlier prototype `perf/ac-trellis-simd`; details in `docs/upstream.md`. Also upstream: adaptive quantization is computed and
 then discarded in that path (verified: byte-identical output with AQ off).
 
 The cap is on raw DCT data (128 bytes per block): it is exceeded above
@@ -419,6 +419,27 @@ Conclusions:
 - Four photos is a small sample, and the newer trellis was not timed in
   WASM. The SIMD gain did carry over to WASM (up to 1.57× vs stock; see the
   headroom paragraph above).
+
+## Quality measurement in WASM
+
+Decode + PSNR + SSIMULACRA2 of one 24 MP 16-bit synthetic image
+(`gen-fixture`, q90), single thread, Node 26 (V8), runs of the two builds
+interleaved (decisions.md #16). The machine was loaded (load average 8–18):
+compare within the table.
+
+| build | measurement | SSIMULACRA2 |
+|---|---:|---:|
+| native arm64 CLI (same load; 1.7 s on a quiet machine) | 5.3 s | 81.72769 |
+| WASM SIMD128 (before; the build Safari gets) | 46–54 s | 81.76242 |
+| WASM SIMD128 + relaxed SIMD (Chrome, Edge, Firefox) | 7.4–9.4 s | 81.72769 |
+
+The SIMD128 build spends ~85 % of this in magetypes' software emulation of
+fused multiply-add inside fast-ssim2's recursive Gaussian and XYB
+conversion. The relaxed build uses the hardware instruction: 5–6× faster,
+and its scores, PSNR and JPEG bytes are identical to native (8 images;
+decisions.md #16). Encoding speed is the same in both builds (2.5–3.6 s
+here). Multiplying and adding without fusing would be as fast but lowers
+SSIMULACRA2 by 0.1–0.9 points.
 
 ## TIFF decode
 

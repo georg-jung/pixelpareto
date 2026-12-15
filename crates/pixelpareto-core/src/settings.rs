@@ -31,7 +31,7 @@ pub struct Settings {
 }
 
 /// The defaults are the web app's Balanced preset (web/src/settings/presets.ts;
-/// docs/decisions.md #16): quality 87 with automatic chroma (4:4:4 there).
+/// docs/decisions.md #17): quality 87 with automatic chroma (4:4:4 there).
 /// Shared vector: testdata/default-settings.json.
 impl Default for Settings {
     fn default() -> Self {

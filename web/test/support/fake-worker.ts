@@ -89,7 +89,12 @@ export function okOutcome(job: ConvertJob): ConvertOutcome {
 }
 
 export class FakeWorker implements ConvertWorker {
-  readonly ready: Promise<WasmInfo> = Promise.resolve({ version: 'fake', encoder: 'fake', simd128: true });
+  readonly ready: Promise<WasmInfo> = Promise.resolve({
+    version: 'fake',
+    encoder: 'fake',
+    simd128: true,
+    relaxedSimd: true,
+  });
   dead = false;
   private current: Pending | null = null;
 

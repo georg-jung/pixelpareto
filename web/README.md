@@ -12,12 +12,12 @@ Run in `web/` (Node version in `.nvmrc`):
 | Command | What it does |
 | --- | --- |
 | `npm ci` | Install the pinned dev dependencies |
-| `npm run build:wasm` | Build the WASM module (`../scripts/build-wasm.sh`) into `src/wasm/pixelpareto.wasm` (gitignored). Needed before `dev`, `build` and the browser tests |
+| `npm run build:wasm` | Build the WASM modules (`../scripts/build-wasm.sh`) into `src/wasm/pixelpareto.wasm` and `src/wasm/pixelpareto-relaxed.wasm` (relaxed SIMD; gitignored). Needed before `dev`, `build` and the browser tests |
 | `npm run dev` | Vite dev server (the test hook is enabled in dev) |
 | `npm run build` | Type check, then production build into `dist/` |
 | `npm run typecheck` | `tsc` for app and test code |
 | `npm run lint` / `npm run format` | Biome |
-| `npm test` | Vitest unit tests (the WASM test is skipped if the module is not built) |
+| `npm test` | Vitest unit tests (the WASM tests are skipped if the modules are not built) |
 | `npm run test:e2e` | Playwright (Chromium). Builds `--mode test` into `dist-test/` and serves it |
 | `SCREENSHOTS=1 npx playwright test screenshots` | Regenerate `screenshots/` (`SCREENSHOTS=all` for every state and size) |
 
@@ -103,7 +103,7 @@ Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
 validated field by field on load (a newer version too, best effort);
 version-1 documents are migrated with their settings unchanged, missing
 fields taking the defaults of that time (`settings/store.ts`,
-docs/decisions.md #16). The default settings are shared with the Rust core
+docs/decisions.md #17). The default settings are shared with the Rust core
 as `testdata/default-settings.json`. Nothing
 about files or folders is stored. (The native folder picker remembers its
 last location by itself, keyed by the id `pixelpareto`; that is browser
@@ -121,7 +121,7 @@ batch runs.
   WASM (`pp_preview_*`, `crates/pixelpareto-core/src/preview.rs`).
 - Each settings change is debounced (300 ms), then encoded with the batch's
   own pipeline (size and pixels appear), then measured (SSIMULACRA2 and
-  PSNR, about 2 s per megapixel in WASM) in a second, short-lived worker
+  PSNR, several times the encode in WASM) in a second, short-lived worker
   that gets the JPEG, so drawing never waits for a measurement. Settings not shown in the dialog
   (metadata) come from the settings panel, so the size is the size of the
   file the batch would write.
