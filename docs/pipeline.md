@@ -25,7 +25,7 @@ file bytes ─► decode ─► orientation ─► color ─► encode ─► me
   white in the stored space (JPEG has no transparency) and reported. An
   extra channel without that declaration is ignored, never composited.
 - **WhiteIsZero** grayscale is inverted once (by the `tiff` crate).
-- **ZIP fast path:** striped Deflate TIFFs (the Lightroom/Photoshop layout)
+- **ZIP fast path:** striped Deflate TIFFs (the Lightroom layout)
   are decoded by `decode/strips.rs` straight into the sample buffer, with
   byte order and predictor fixed in one pass; other layouts use the `tiff`
   crate. Same output either way (decisions.md #12).

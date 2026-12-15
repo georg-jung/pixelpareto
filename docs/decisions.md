@@ -228,8 +228,8 @@ benchmark.
 ## 12. ZIP TIFFs: own strip decoder in front of the `tiff` crate
 
 **Decision.** Striped Deflate ("ZIP") TIFFs with 8/16-bit unsigned samples,
-predictor none or horizontal, BlackIsZero or RGB and consistent strip
-tables, which is what Lightroom and Photoshop write, are decoded by
+predictor none or horizontal, BlackIsZero or RGB, at most one extra
+sample and consistent strip tables (what Lightroom writes) are decoded by
 `decode/strips.rs`. It inflates each strip with fdeflate in one call
 straight into its place in the final sample buffer, then fixes byte order
 and undoes the predictor in one pass while the strip is in cache.

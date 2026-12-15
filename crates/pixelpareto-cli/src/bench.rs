@@ -192,7 +192,6 @@ fn decode_speed(width: u32, height: u32, runs: usize) -> Result<String, String> 
     for (name, compression, predictor) in [
         ("none", TiffCompression::None, false),
         ("ZIP + predictor", TiffCompression::Deflate, true),
-        ("LZW + predictor", TiffCompression::Lzw, true),
     ] {
         let opts = TiffOptions {
             compression,

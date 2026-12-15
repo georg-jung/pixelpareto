@@ -499,3 +499,57 @@ fn damaged_zip_tiffs_never_panic() {
     // Flipped bits in compressed data are caught by inflate or Adler-32.
     assert!(failures > good.len() / 3 / 2, "{failures} failures");
 }
+
+/// RGB + alpha + one more extra sample (SamplesPerPixel 5, ExtraSamples
+/// [2, 0], as Photoshop can save): the tiff crate reports RGBA, but the
+/// pixel stride is 5. Must not take the ZIP fast path with stride 4.
+#[test]
+fn zip_with_more_extra_samples_than_reported_decodes_correctly() {
+    use std::io::Write as _;
+    let (w, h, spp) = (4u32, 2u32, 5usize);
+    let mut px = Vec::new();
+    let mut rgb = Vec::new();
+    for i in 0..(w * h) as u16 {
+        let p = [1000 + i * 7, 20000 + i * 3, 40000 - i * 11, 65535, 1234 + i];
+        px.extend(p);
+        rgb.extend(&p[..3]);
+    }
+    let raw: Vec<u8> = px.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    z.write_all(&raw).unwrap();
+    let strip = z.finish().unwrap();
+
+    // Little-endian TIFF: header, IFD (10 entries), BitsPerSample array, strip.
+    let ifd_len = 2 + 10 * 12 + 4;
+    let bps_at = 8 + ifd_len as u32;
+    let strip_at = bps_at + 2 * spp as u32;
+    let mut f = b"II*\0".to_vec();
+    f.extend(8u32.to_le_bytes());
+    f.extend(10u16.to_le_bytes());
+    for (tag, typ, count, value) in [
+        (256u16, 4u16, 1u32, w),
+        (257, 4, 1, h),
+        (258, 3, spp as u32, bps_at),
+        (259, 3, 1, 8),
+        (262, 3, 1, 2),
+        (273, 4, 1, strip_at),
+        (277, 3, 1, spp as u32),
+        (278, 4, 1, h),
+        (279, 4, 1, strip.len() as u32),
+        (338, 3, 2, 2), // ExtraSamples [2, 0], inline
+    ] {
+        f.extend(tag.to_le_bytes());
+        f.extend(typ.to_le_bytes());
+        f.extend(count.to_le_bytes());
+        f.extend(value.to_le_bytes());
+    }
+    f.extend(0u32.to_le_bytes());
+    for _ in 0..spp {
+        f.extend(16u16.to_le_bytes());
+    }
+    f.extend(&strip);
+
+    let d = decode(&f).unwrap();
+    assert_eq!(d.channels, 3);
+    assert!(d.samples == Samples::U16(rgb));
+}

@@ -440,6 +440,16 @@ fn strip_layout(
     {
         return Ok(None);
     }
+    // The tiff crate reports RGB plus two or more extra samples as RGBA;
+    // its own decoder then drops the surplus samples. Only take files whose
+    // pixel stride is exactly the stored channels.
+    let stored = dec
+        .find_tag_unsigned::<u16>(Tag::SamplesPerPixel)
+        .map_err(tiff_err)?
+        .unwrap_or(1);
+    if usize::from(stored) != samples_per_pixel {
+        return Ok(None);
+    }
     let predictor = match dec
         .find_tag_unsigned::<u16>(Tag::Predictor)
         .map_err(tiff_err)?

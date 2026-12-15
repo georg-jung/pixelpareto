@@ -1,5 +1,5 @@
-//! Fast path for striped Deflate ("ZIP") TIFFs, the layout Lightroom and
-//! Photoshop write.
+//! Fast path for striped Deflate ("ZIP") TIFFs, the layout Lightroom
+//! writes.
 //!
 //! The `tiff` crate decodes each strip through a streaming reader
 //! (flate2/miniz_oxide with a 32 KB ring window, copied out afterwards),
@@ -13,10 +13,11 @@
 //!
 //! Only plain cases take this path: Deflate, strips, 8/16-bit unsigned
 //! samples, predictor none or horizontal, BlackIsZero or RGB, consistent
-//! strip tables. Everything else returns `None` and goes through the `tiff`
-//! crate as before, which also produces its own error messages for broken
-//! files. The output is bit-identical to the `tiff` crate's (and to
-//! libtiff's; see tests/external_tools.rs).
+//! strip tables, a pixel stride of exactly the color channels plus at most
+//! one alpha or extra channel. Everything else returns `None` and goes
+//! through the `tiff` crate as before. The output is bit-identical to the
+//! `tiff` crate's and libtiff's (tests/external_tools.rs,
+//! tests/decode_edge_cases.rs).
 
 use super::Samples;
 use crate::{Error, Result};
@@ -61,7 +62,12 @@ impl StripLayout {
         if self.offsets.len() != n || self.byte_counts.len() != n {
             return None;
         }
-        let row_samples = (self.width as usize).checked_mul(self.samples_per_pixel / planes)?;
+        // Samples per pixel within one strip: the predictor's lookback.
+        let lookback = self.samples_per_pixel / planes;
+        if lookback > 4 {
+            return None;
+        }
+        let row_samples = (self.width as usize).checked_mul(lookback)?;
         let plane_samples = row_samples.checked_mul(self.height as usize)?;
         let total = plane_samples.checked_mul(planes)?;
         Some(Geometry {
@@ -70,8 +76,7 @@ impl StripLayout {
             row_samples,
             plane_samples,
             total,
-            // Samples per pixel within one strip: the predictor's lookback.
-            lookback: self.samples_per_pixel / planes,
+            lookback,
         })
     }
 }
@@ -202,17 +207,7 @@ fn fix_rows<T: Sample>(
         1 => undo_predictor::<T, 1>(strip, row_samples, big_endian),
         2 => undo_predictor::<T, 2>(strip, row_samples, big_endian),
         3 => undo_predictor::<T, 3>(strip, row_samples, big_endian),
-        4 => undo_predictor::<T, 4>(strip, row_samples, big_endian),
-        n => {
-            for row in strip.chunks_exact_mut(row_samples) {
-                for s in row.iter_mut() {
-                    *s = s.to_native(big_endian);
-                }
-                for i in n..row.len() {
-                    row[i] = row[i].wrapping_add(row[i - n]);
-                }
-            }
-        }
+        _ => undo_predictor::<T, 4>(strip, row_samples, big_endian), // check(): 1..=4
     }
 }
 
@@ -235,8 +230,9 @@ fn undo_predictor<T: Sample, const N: usize>(
 
 /// Inflate one zlib stream (TIFF compression 8 and 32946) to fill `dst`.
 /// Data past what the strip needs is ignored, as by libtiff and the `tiff`
-/// crate. The Adler-32 checksum is verified whenever the stream ends within
-/// the strip.
+/// crate; the Adler-32 checksum is then not reached, otherwise it is
+/// verified. Unlike the `tiff` crate (which reads past StripByteCounts until
+/// the stream ends), a strip gets only its declared bytes, as in libtiff.
 fn inflate(src: &[u8], dst: &mut [u8]) -> std::result::Result<(), String> {
     let mut d = fdeflate::Decompressor::new();
     let (mut read, mut written) = (0, 0);
@@ -305,9 +301,8 @@ mod tests {
         let mut l = layout(16, 3, true, false);
         l.rows_per_strip = 0;
         assert!(l.check().is_none());
-        let mut l = layout(12, 3, true, false);
-        l.bits = 12;
-        assert!(l.check().is_none());
+        assert!(layout(12, 3, true, false).check().is_none());
+        assert!(layout(16, 5, true, false).check().is_none());
     }
 
     #[test]

@@ -192,6 +192,12 @@ with `pixelpareto bench --suite decode` (native) and
 | native arm64, single thread | 1.08–1.11 s | 0.77–0.78 s |
 | WASM SIMD128 in V8 (Node 26) | 1.35–1.45 s | 1.03–1.23 s |
 
+Real photos: four of the maintainer's own 24 MP Lightroom exports (16-bit,
+uncompressed), re-saved by libtiff as ZIP + predictor (`tiffcp -c zip:2`,
+default, 32-row and single-strip layouts; 109–126 MB): all twelve decode
+to exactly the samples of the uncompressed originals, in 0.70–0.86 s
+native against 0.93–1.27 s for the `tiff` crate's `read_image` alone.
+
 For comparison: uncompressed 8–12 ms native, 20 ms WASM; LZW + predictor
 (unchanged, still the `tiff` crate) ~1.75 s native, ~2.2 s WASM. A whole
 WASM conversion at fast effort went from 2.6–2.8 s to 2.3–2.65 s per
