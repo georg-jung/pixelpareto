@@ -126,7 +126,8 @@ batch runs.
   Downscaling averages in linear light. 100% = one photo pixel per device
   pixel. Overviews of all three views, and crops of the original and the
   JPEG, are kept drawn even when hidden, so flipping between them is
-  instant (no gap, no blurry frame).
+  instant; right after a pan, the hidden crop follows once the view is at
+  rest.
 - Views: split (draggable divider, a `role="slider"`), original, JPEG,
   amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
   sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.

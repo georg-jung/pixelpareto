@@ -85,8 +85,8 @@ export class CompareSession {
   private timer: ReturnType<typeof setTimeout> | null = null;
   /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
-  /** Marks a target search (many encodes and measurements) running in the view worker. */
-  private search: object | null = null;
+  /** A target search (many encodes and measurements) runs in the view worker. */
+  private search = false;
   /** The worker measuring the last encode, if any. */
   private measurer: CompareBackend | null = null;
   /** The worker failed as a whole; the next run replaces it. */
@@ -164,15 +164,13 @@ export class CompareSession {
     const file = this.file;
     if (!file) return;
     const stale = () => n !== this.request || this.closed;
-    // Its photo copy would only compete for memory with what follows.
-    this.stopMeasuring();
 
     if (this.broken || this.search) {
       // Abandon an outdated target search (a new worker is faster than
       // waiting), or replace a worker that failed.
       this.backend.terminate();
       this.backend = this.deps.backend();
-      this.search = null;
+      this.search = false;
       this.broken = false;
       reopen = true;
     }
@@ -205,8 +203,9 @@ export class CompareSession {
     this.state.progress = 0;
     this.state.error = null;
     this.emit();
-    const search = settings.targetSsimulacra2 !== null ? {} : null;
-    if (search) this.search = search;
+    const search = settings.targetSsimulacra2 !== null;
+    // A newer search on this worker would have replaced it first.
+    if (search) this.search = true;
     const e = await backend.encode(settings, (stage, fraction) => {
       if (stale()) return;
       // Encode (stage 2) is nearly all the work; decode and color run only
@@ -214,7 +213,7 @@ export class CompareSession {
       this.state.progress = stage < 2 ? 0 : stage === 2 ? 0.9 * fraction : 0.9 + 0.1 * fraction;
       this.emit();
     });
-    if (search && this.search === search) this.search = null;
+    if (search && backend === this.backend) this.search = false;
     if (!e.ok) return failed(e);
     if (!current()) return;
     // The worker now holds this JPEG (and, after a color change, this
@@ -248,12 +247,15 @@ export class CompareSession {
     const m = opened.ok ? await measurer.measure(e.value.jpeg) : opened;
     measurer.terminate();
     if (this.measurer === measurer) this.measurer = null;
-    if (stale()) return;
-    if (!m.ok) {
-      if (!m.cancelled) this.fail(m);
-      return;
-    }
-    this.state.report = { ...e.value.report, metrics: m.value };
+    if (stale() || (!m.ok && m.cancelled)) return;
+    // A failed measurement (e.g. out of memory for the second copy) leaves
+    // the JPEG, its size and its pixels valid: say so, don't fail the view.
+    this.state.report = m.ok
+      ? { ...e.value.report, metrics: m.value }
+      : {
+          ...e.value.report,
+          warnings: [...e.value.report.warnings, `SSIMULACRA2 and PSNR could not be measured: ${m.message}`],
+        };
     this.state.phase = 'ready';
     this.emit();
   }
@@ -282,6 +284,8 @@ export class CompareSession {
   retry(): void {
     if (this.closed || this.file === null) return;
     this.request += 1;
+    // Its photo copy would only compete for memory with the reopen.
+    this.stopMeasuring();
     void this.run(true);
   }
 

@@ -258,7 +258,7 @@ export class Converter {
     const status = this.guard(() => this.x.pp_preview_encode(s.ptr, s.len));
     this.guard(() => this.x.pp_free(s.ptr, s.len));
     const r = this.takeResult<ConversionReport>(status, true);
-    return r.ok ? { ok: true, value: { report: r.value.doc, jpeg: r.value.bytes ?? new ArrayBuffer(0) } } : r;
+    return r.ok ? { ok: true, value: { report: r.value.doc, jpeg: r.value.bytes as ArrayBuffer } } : r;
   }
 
   /** PSNR and SSIMULACRA2 of a JPEG of the open image (slow: about 2 s per megapixel). */

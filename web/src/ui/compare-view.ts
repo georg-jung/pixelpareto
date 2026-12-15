@@ -571,13 +571,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     // Forget the previous photo first, so nothing re-encodes it under this name.
     session.clear();
     img = null;
-    for (const l of Object.values(layers)) {
-      clearCanvas(l.ov);
-      clearCanvas(l.det);
-      l.ovKey = l.detKey = l.ovWant = '';
-      l.detRect = null;
-      l.detWant = null;
-    }
+    for (const l of Object.values(layers)) forget(l, true);
     setAttr(stage, 'aria-label', `Original and JPEG of ${p.label}`);
     let file: File;
     retried = false;
@@ -712,11 +706,22 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       return;
     }
     draw(l.det, r.value.pixels, r.value.width, r.value.height);
-    l.det.dataset.rect = `${rect.x},${rect.y},${rect.w},${rect.h}`;
+    l.det.dataset.rect = `${rect.x},${rect.y},${rect.w},${rect.h}`; // read by the e2e tests
     drew();
     l.detKey = key;
     l.detRect = rect;
     layout();
+  }
+
+  /** Drop a layer's crop (and its overview) with any render still on its way. */
+  function forget(l: LayerEl, overview: boolean): void {
+    clearCanvas(l.det);
+    l.detKey = '';
+    l.detRect = null;
+    l.detWant = null;
+    if (!overview) return;
+    clearCanvas(l.ov);
+    l.ovKey = l.ovWant = '';
   }
 
   /**
@@ -733,14 +738,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     const shown = visibleLayers();
     // A hidden difference layer gives back its crop, which only fits this view.
     const diff = layers.difference;
-    if (!shown.includes('difference')) {
-      diff.detWant = null; // a crop still on its way is dropped
-      if (diff.detKey) {
-        clearCanvas(diff.det);
-        diff.detKey = '';
-        diff.detRect = null;
-      }
-    }
+    if (!shown.includes('difference')) forget(diff, false);
     const round = ++detailRound; // outdates any earlier round still waiting
     const each = (list: readonly RenderLayer[], request: (l: RenderLayer, key: string) => Promise<void>) =>
       Promise.all(
@@ -751,23 +749,22 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       );
     const hidden = () => {
       if (round !== detailRound || drag !== null || closed) return;
-      void each(
-        RENDER_LAYERS.filter((l) => !shown.includes(l)),
-        requestOverview,
-      );
-      if (view.zoom !== 'fit') {
-        void each(
-          (['source', 'jpeg'] as const).filter((l) => !shown.includes(l)),
-          requestDetail,
-        );
+      for (const l of RENDER_LAYERS.filter((x) => !shown.includes(x))) {
+        const key = keyFor(l);
+        if (key !== null) void requestOverview(l, key);
+      }
+      if (view.zoom === 'fit') return;
+      for (const l of (['source', 'jpeg'] as const).filter((x) => !shown.includes(x))) {
+        const key = keyFor(l);
+        if (key !== null) void requestDetail(l, key);
       }
     };
     // An overview of an older key stays visible until the new one arrives.
-    void each(shown, requestOverview);
+    const overviews = each(shown, requestOverview);
     if (detailTimer !== null) clearTimeout(detailTimer);
     detailTimer = null;
     if (view.zoom === 'fit') {
-      hidden();
+      void overviews.then(hidden);
       return;
     }
     detailTimer = setTimeout(() => {
@@ -895,10 +892,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     if (detailTimer !== null) clearTimeout(detailTimer);
     if (resizeTimer !== null) clearTimeout(resizeTimer);
     session.close();
-    for (const l of Object.values(layers)) {
-      clearCanvas(l.ov);
-      clearCanvas(l.det);
-    }
+    for (const l of Object.values(layers)) forget(l, true);
   });
 
   modeGroup.sync();

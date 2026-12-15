@@ -95,7 +95,7 @@ describe.skipIf(!have)('wasm comparison (preview) calls', () => {
     expect(new Uint8Array(e.value.jpeg)).toEqual(new Uint8Array(batch.jpeg));
     // Measured in another instance, as the view does.
     const measurer = await load();
-    await measurer.previewOpen(new Blob([tiff]), 'preserve');
+    expect((await measurer.previewOpen(new Blob([tiff]), 'preserve')).ok).toBe(true);
     const m = measurer.previewMeasure(e.value.jpeg);
     expect(m).toEqual({ ok: true, value: batch.report.metrics });
   });

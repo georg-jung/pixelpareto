@@ -62,6 +62,7 @@ function report(quality: number, metrics: Metrics | null = null): ConversionRepo
     output: { bytes: 1000 + quality, encode: { quality } },
     input: { bytes: 99999 },
     metrics,
+    warnings: [],
   } as unknown as ConversionReport;
 }
 
@@ -279,7 +280,7 @@ describe('comparison session', () => {
     expect((view.take('encode').arg as Settings).quality).toBe(70);
   });
 
-  it('reports failures of either worker, and ignores cancellations', async () => {
+  it('reports encode failures, ignores cancellations, and keeps the JPEG when measuring fails', async () => {
     await openAndFinish();
     session.update(settings(80));
     await later();
@@ -298,7 +299,11 @@ describe('comparison session', () => {
     await flush();
     latest().take('open').resolve({ ok: false, cancelled: false, code: 'out-of-memory', message: 'full' });
     await flush();
-    expect(session.state.error).toEqual({ code: 'out-of-memory', message: 'full' });
+    // A failed measurement keeps the JPEG and says so.
+    expect(session.state.phase).toBe('ready');
+    expect(session.state.error).toBeNull();
+    expect(session.state.report?.output.encode.quality).toBe(60);
+    expect(session.state.report?.warnings.at(-1)).toMatch(/could not be measured: full/);
   });
 
   it('takes new image info when the color handling changed', async () => {
