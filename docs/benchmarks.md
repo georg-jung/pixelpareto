@@ -101,8 +101,8 @@ faster rate-distortion trellis is skipped (raw-DCT cap 128 MiB) and an older
 implementation runs, which recomputes per-block constants and uses a dense
 O(n²) lookback. Measured with prototypes on a fork (scalar cleanup plus
 exact SIMD, byte-identical output): the whole balanced 4:4:4 encode gets
-1.55–1.69× faster natively (q90–q95; 1.46× at q85) and up to 1.57× in WASM; details in
-`docs/upstream.md`. Also upstream: adaptive quantization is computed and
+1.55–1.69× faster natively (q90–q95; 1.46× at q85) and up to 1.57× in
+WASM; details in `docs/upstream.md`. Also upstream: adaptive quantization is computed and
 then discarded in that path (verified: byte-identical output with AQ off).
 
 The cap is on raw DCT data (128 bytes per block): it is exceeded above
@@ -170,8 +170,8 @@ Conclusions:
   option needs a fork, since the cap is a constant. (The newer trellis is
   itself 1.07–1.38× as fast as stock at 4:4:4.)
 - At 4:2:0, forcing the legacy SIMD trellis is 1.12–1.22× as fast
-  (11–18 % less time) for about 0.8 % larger files at equal quality. Compression ranks above speed in
-  this project, so keep the newer trellis there.
+  (11–18 % less time) for about 0.8 % larger files at equal quality.
+  Compression ranks first, so keep the newer trellis there.
 - Four photos is a small sample, and the newer trellis was not timed in
   WASM. The SIMD gain did carry over to WASM (up to 1.57× vs stock; see the
   headroom paragraph above).
