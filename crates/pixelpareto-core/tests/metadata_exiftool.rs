@@ -442,7 +442,7 @@ impl Converted {
 }
 
 /// Exif tags that every written Exif block has (rebuilt, not copied).
-const EXIF_STRUCTURE: [&str; 12] = [
+const EXIF_STRUCTURE: [&str; 13] = [
     "IFD0:Orientation",
     "IFD0:YCbCrPositioning",
     "ExifIFD:ExifVersion",
@@ -455,6 +455,7 @@ const EXIF_STRUCTURE: [&str; 12] = [
     "InteropIFD:InteropVersion",
     "IFD0:XResolution",
     "IFD0:YResolution",
+    "IFD0:ResolutionUnit",
 ];
 
 #[test]
@@ -615,7 +616,7 @@ fn minimal_keeps_profile_and_copyright_but_no_capture_data() {
     // Nothing else: an allowlist of what may appear at all.
     let allowed = |k: &str| {
         RIGHTS.iter().any(|(r, _)| *r == k)
-            || EXIF_STRUCTURE.contains(&k) && !k.contains("Resolution")
+            || EXIF_STRUCTURE.contains(&k)
             || matches!(
                 k,
                 "IPTC:Source"
@@ -631,6 +632,10 @@ fn minimal_keeps_profile_and_copyright_but_no_capture_data() {
             || k.starts_with("JFIF:") && !k.contains("Resolution")
     };
     assert_absent(&m, |k| !allowed(k), "anything but profile and copyright");
+    // dpi is off: Exif's mandatory resolution holds its default, not the
+    // source's print resolution.
+    assert_eq!(s(&m, "IFD0:XResolution"), "72");
+    assert_eq!(s(&m, "IFD0:YResolution"), "72");
     for k in [
         "ExifIFD:DateTimeOriginal",
         "XMP-exif:DateTimeOriginal",

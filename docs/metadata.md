@@ -108,7 +108,7 @@ overrides the TIFF byte order and is omitted from the output.
 
 | Directory | Written |
 |-----------|---------|
-| IFD0 | ImageDescription, Make, Model, Software, DateTime (copied, with `exif`), Artist, Copyright (copied, with `copyright`); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs; not written for grayscale). Everything else is dropped. |
+| IFD0 | ImageDescription, Make, Model, Software, DateTime (copied, with `exif`), Artist, Copyright (copied, with `copyright`); Orientation = 1; X/YResolution + ResolutionUnit (the source values with `dpi`, else Exif's default 72 dpi, since Exif 2.32 makes them mandatory); YCbCrPositioning = 1 (centered, true for our JPEGs; not written for grayscale). Everything else is dropped. |
 | Exif IFD | Allowlisted photographic fields with compatible types and counts. No baseline TIFF tags, DNG tags, private extensions, MakerNote, CompressedBitsPerPixel or Gamma (the written profile defines the transfer curve). Every Exif block gets an Exif IFD with ExifVersion (default "0232"), FlashpixVersion (default "0100"), rebuilt ComponentsConfiguration, ColorSpace and upright PixelX/YDimension as LONG. |
 | Interop IFD | Rebuilt InteroperabilityIndex (0x0001) where applicable, version (0x0002) and related image fields (0x1000–0x1002) only. |
 | GPS IFD | Only standard entries 0x0000–0x001F with compatible field types, and only with `location`. |

@@ -221,6 +221,16 @@ impl OutEntry {
             value: v.to_le_bytes().to_vec(),
         }
     }
+    fn rational(tag: u16, num: u32, den: u32) -> Self {
+        let mut value = num.to_le_bytes().to_vec();
+        value.extend_from_slice(&den.to_le_bytes());
+        Self {
+            tag,
+            field_type: TYPE_RATIONAL,
+            count: 1,
+            value,
+        }
+    }
     fn long(tag: u16, v: u32) -> Self {
         Self {
             tag,
@@ -457,6 +467,12 @@ pub fn build(
         };
         ifd0.push(OutEntry::short(TAG_RESOLUTION_UNIT, unit));
         out.resolution_written = true;
+    } else {
+        // Exif 2.32 makes these mandatory in IFD0; without a print
+        // resolution to carry, write Exif's default (72 dpi, "unspecified").
+        ifd0.push(OutEntry::rational(TAG_X_RESOLUTION, 72, 1));
+        ifd0.push(OutEntry::rational(TAG_Y_RESOLUTION, 72, 1));
+        ifd0.push(OutEntry::short(TAG_RESOLUTION_UNIT, 2));
     }
     // JPEG chroma samples are centered (JFIF convention). Meaningless for a
     // single-component JPEG.
@@ -1098,7 +1114,11 @@ mod tests {
         };
         let out = build(&src, &settings, &FACTS);
         let e = parse_out(out.tiff.as_ref().unwrap());
-        assert!(field(&e, exif::Tag::XResolution).is_none());
+        // Exif's default, not the source's 300 dpi.
+        assert_eq!(
+            field(&e, exif::Tag::XResolution).map(|f| f.display_value().to_string()),
+            Some("72".to_string())
+        );
         assert!(field(&e, exif::Tag::PixelXDimension).is_some());
         assert!(field(&e, exif::Tag::ColorSpace).is_some());
         assert!(!out.resolution_written);
