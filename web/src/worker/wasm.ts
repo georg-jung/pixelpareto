@@ -48,6 +48,9 @@ export class WasmCrash extends Error {
   }
 }
 
+/** Same limit as `MAX_FILE_BYTES` in crates/pixelpareto-core/src/decode.rs. */
+export const MAX_INPUT_BYTES = 2_000_000_000;
+
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
@@ -56,6 +59,11 @@ export class Converter {
   private dead = false;
 
   private constructor(private readonly x: Exports) {}
+
+  /** Wrap already instantiated exports (tests use fakes). */
+  static fromExports(exports: unknown): Converter {
+    return new Converter(exports as Exports);
+  }
 
   static async create(module: WebAssembly.Module, hooks: ConverterHooks): Promise<Converter> {
     let self: Converter | null = null;
@@ -77,11 +85,6 @@ export class Converter {
 
   get usable(): boolean {
     return !this.dead;
-  }
-
-  /** Bytes of linear memory currently reserved by this instance. */
-  get memoryBytes(): number {
-    return this.x.memory.buffer.byteLength;
   }
 
   private readJson(): unknown {
@@ -114,8 +117,7 @@ export class Converter {
   }
 
   /** Copy the input into a fresh WASM allocation; returns the pointer. */
-  private async copyIn(input: Blob | ArrayBuffer | Uint8Array): Promise<{ ptr: number; len: number }> {
-    const len = input instanceof Blob ? input.size : input.byteLength;
+  private async copyIn(input: Blob | ArrayBuffer | Uint8Array, len: number): Promise<{ ptr: number; len: number }> {
     const ptr = this.guard(() => this.x.pp_alloc(len) >>> 0);
     if (ptr === 0 && len > 0) {
       throw new OutOfMemory(len);
@@ -123,32 +125,50 @@ export class Converter {
     try {
       if (input instanceof Blob) {
         const reader = input.stream().getReader();
-        let off = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (off + value.byteLength > len)
-            throw new DOMException('The file changed while it was read.', 'NotReadableError');
-          // Re-create the view each time: nothing grows memory here, but be safe.
-          new Uint8Array(this.x.memory.buffer, ptr + off, value.byteLength).set(value);
-          off += value.byteLength;
+        try {
+          let off = 0;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (off + value.byteLength > len) {
+              throw new DOMException('The file changed while it was read.', 'NotReadableError');
+            }
+            // Re-create the view each time: nothing grows memory here, but be safe.
+            new Uint8Array(this.x.memory.buffer, ptr + off, value.byteLength).set(value);
+            off += value.byteLength;
+          }
+          if (off !== len) throw new DOMException('The file changed while it was read.', 'NotReadableError');
+        } catch (e) {
+          await reader.cancel().catch(() => undefined);
+          throw e;
+        } finally {
+          reader.releaseLock();
         }
-        if (off !== len) throw new DOMException('The file changed while it was read.', 'NotReadableError');
       } else {
         const src = input instanceof Uint8Array ? input : new Uint8Array(input);
         new Uint8Array(this.x.memory.buffer, ptr, len).set(src);
       }
     } catch (e) {
-      this.x.pp_free(ptr, len);
+      if (!this.dead) this.x.pp_free(ptr, len);
       throw e;
     }
     return { ptr, len };
   }
 
   async convert(input: Blob | ArrayBuffer | Uint8Array, settings: Settings): Promise<ConvertResult> {
+    const len = input instanceof Blob ? input.size : input.byteLength;
+    // Check the core's input limit before allocating anything (and before
+    // the length could exceed what a wasm32 argument can carry).
+    if (len > MAX_INPUT_BYTES) {
+      return {
+        ok: false,
+        code: 'too-large',
+        message: `Image is too large: the file is ${Math.round(len / 1048576)} MB; the limit is ${Math.round(MAX_INPUT_BYTES / 1048576)} MB.`,
+      };
+    }
     let buf: { ptr: number; len: number };
     try {
-      buf = await this.copyIn(input);
+      buf = await this.copyIn(input, len);
     } catch (e) {
       if (e instanceof OutOfMemory) {
         return {
@@ -159,28 +179,33 @@ export class Converter {
       }
       throw e;
     }
+    // From here until pp_convert takes ownership, this code owns `buf`.
     const json = encoder.encode(JSON.stringify(toWireSettings(settings)));
+    // If this traps, the instance is discarded, so its allocator is not touched again.
     const sptr = this.guard(() => this.x.pp_alloc(json.byteLength) >>> 0);
     if (sptr === 0) {
+      this.x.pp_free(buf.ptr, buf.len);
       return { ok: false, code: 'out-of-memory', message: 'Not enough memory. Try fewer parallel workers.' };
     }
     new Uint8Array(this.x.memory.buffer, sptr, json.byteLength).set(json);
 
     const status = this.guard(() => this.x.pp_convert(buf.ptr, buf.len, sptr, json.byteLength));
-    this.x.pp_free(sptr, json.byteLength);
-    try {
-      const doc = this.readJson();
-      if (status === 0) {
-        const ptr = this.x.pp_result_jpeg_ptr() >>> 0;
-        const len = this.x.pp_result_jpeg_len() >>> 0;
-        const jpeg = this.x.memory.buffer.slice(ptr, ptr + len);
-        return { ok: true, jpeg, report: doc as ConversionReport };
+    return this.guard(() => {
+      this.x.pp_free(sptr, json.byteLength);
+      try {
+        const doc = this.readJson();
+        if (status === 0) {
+          const ptr = this.x.pp_result_jpeg_ptr() >>> 0;
+          const jlen = this.x.pp_result_jpeg_len() >>> 0;
+          const jpeg = this.x.memory.buffer.slice(ptr, ptr + jlen);
+          return { ok: true, jpeg, report: doc as ConversionReport } as const;
+        }
+        const err = doc as { code?: string; message?: string };
+        return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'Conversion failed.' } as const;
+      } finally {
+        this.x.pp_result_clear();
       }
-      const err = doc as { code?: string; message?: string };
-      return { ok: false, code: err.code ?? 'unknown', message: err.message ?? 'Conversion failed.' };
-    } finally {
-      this.x.pp_result_clear();
-    }
+    });
   }
 }
 

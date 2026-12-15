@@ -20,8 +20,10 @@ export interface BatchViewDeps {
   /** Called synchronously from the drop event. */
   handleDrop(dt: DataTransfer): void;
   start(): void;
-  startAgain(): void;
-  closeFolder(): void;
+  /** Re-scan the folder into a new plan (the user starts it explicitly). */
+  checkAgain(): void;
+  /** Continue a cancelled run with its original plan and settings. */
+  continueRun(): void;
   settingsSummary(): string;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
@@ -47,7 +49,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
   const { ctrl } = deps;
   const live = h('div', { class: 'sr-only', 'aria-live': 'polite', role: 'status' });
   const alert = h('div', { class: 'sr-only', 'aria-live': 'assertive', role: 'alert' });
-  const notice = h('div', { class: 'notice', hidden: true, role: 'note' });
+  const notice = h('div', { class: 'notice', hidden: true, role: 'status', 'aria-live': 'polite' });
   const slot = h('div', { class: 'phase-slot' });
   const el = h('div', { class: 'batch' }, notice, slot, live, alert);
   let current: { key: string; view: PhaseView } | null = null;
@@ -96,6 +98,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
     });
     zone.addEventListener('drop', (e) => {
       e.preventDefault();
+      // One handler per drop: the window-level fallback must not see it too.
+      e.stopPropagation();
       depth = 0;
       zone.classList.remove('is-over');
       if (e.dataTransfer && !scanning) deps.handleDrop(e.dataTransfer);
@@ -144,8 +148,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
       'p',
       { class: 'dest' },
       'This browser cannot write into folders, so each JPEG is ',
-      h('strong', null, 'downloaded'),
-      ' as soon as it is ready (to your downloads folder). Originals are never modified. Chrome and Edge write directly into the folder instead.',
+      h('strong', null, 'offered as a download'),
+      ' as soon as it is ready. Your browser decides where it is saved and may ask first. Originals are never modified. Chrome and Edge write directly into the folder instead.',
     );
   }
 
@@ -167,6 +171,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       facts.push(fact(fmt.count(s.toConvert), s.toConvert === 1 ? 'TIFF to convert' : 'TIFFs to convert', 'fact-main'));
       if (s.alreadyConverted) facts.push(fact(fmt.count(s.alreadyConverted), 'already converted → skipped'));
       if (s.replacing) facts.push(fact(fmt.count(s.replacing), 'existing JPEGs replaced'));
+      if (s.emptyLeftovers) {
+        facts.push(fact(fmt.count(s.emptyLeftovers), 'empty leftover JPEGs → will be replaced', 'fact-warn'));
+      }
       if (s.renamed) facts.push(fact(fmt.count(s.renamed), 'renamed to avoid a name collision'));
       facts.push(fact(fmt.bytes(s.totalInputBytes), 'to read'));
       if (s.directories > 1) facts.push(fact(fmt.count(s.directories), 'folders'));
@@ -196,6 +203,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
       el,
       update() {
         setText(settingsLine, deps.settingsSummary());
+        const starting = ctrl.phase === 'starting';
+        startBtn.disabled = !!nothing || starting;
+        changeBtn.disabled = starting;
+        setText(startBtn, starting ? 'Starting…' : 'Start');
       },
     };
   }
@@ -286,9 +297,18 @@ export function batchView(deps: BatchViewDeps): BatchView {
         const key = `${phase}|${ctrl.pauseReason}`;
         if (key !== pausedKey) {
           pausedKey = key;
+          const hadFocus = el.contains(document.activeElement) || document.activeElement === document.body;
           if (phase === 'paused' && ctrl.pauseReason === 'permission') {
             const grant = h('button', { type: 'button', class: 'btn btn-primary' }, 'Grant access again');
-            grant.addEventListener('click', () => void ctrl.resume());
+            grant.addEventListener('click', () => {
+              void ctrl.resume().then(() => {
+                if (ctrl.phase === 'running') pauseBtn.focus();
+              });
+            });
+            queueMicrotask(() => {
+              if (hadFocus) grant.focus();
+            });
+            announce('Paused: access to the folder was lost. Use Grant access again to continue.');
             replace(
               pausedBox,
               h(
@@ -302,6 +322,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             pausedBox.hidden = false;
             pausedBox.className = 'paused-box is-error';
           } else if (phase === 'paused' && ctrl.pauseReason === 'disk-full') {
+            announce('Paused: the disk is full. Free some space, then resume.');
             replace(
               pausedBox,
               h(
@@ -314,6 +335,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             pausedBox.hidden = false;
             pausedBox.className = 'paused-box is-error';
           } else if (phase === 'paused') {
+            announce('Paused.');
             replace(
               pausedBox,
               h('p', null, 'Paused. Files that were already converting finish; nothing new starts until you resume.'),
@@ -376,26 +398,30 @@ export function batchView(deps: BatchViewDeps): BatchView {
   // ------------------------------------------------------------ summary
   function summaryView(cancelled: boolean): PhaseView {
     const st = ctrl.stats();
+    const downloads = ctrl.adapter?.writesInPlace === false;
     const another = h('button', { type: 'button', class: 'btn' }, 'Convert another folder');
     another.addEventListener('click', () => deps.chooseFolder());
-    const again = h(
-      'button',
-      { type: 'button', class: `btn${cancelled ? ' btn-primary' : ''}` },
-      cancelled ? 'Continue' : 'Check folder again',
-    );
-    again.addEventListener('click', () => deps.startAgain());
+    const again = h('button', { type: 'button', class: 'btn' }, 'Check folder again');
+    again.addEventListener('click', () => deps.checkAgain());
+    const remaining = ctrl.items.filter((i) => i.status === 'queued').length;
+    const cont = h('button', { type: 'button', class: 'btn btn-primary' }, `Continue (${fmt.count(remaining)} left)`);
+    cont.addEventListener('click', () => deps.continueRun());
     const retry = h(
       'button',
       { type: 'button', class: 'btn btn-primary' },
       `Retry ${fmt.plural(st.failed, 'failed file')}`,
     );
     retry.addEventListener('click', () => ctrl.retryFailed());
+    const buttons = [cont, again, another, retry];
 
+    const verb = downloads ? 'offered for download' : 'written';
     const headline = cancelled
-      ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} written.`
+      ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${verb}.`
       : st.done === 0 && st.failed === 0
         ? 'Nothing to convert.'
-        : `Converted ${fmt.plural(st.done, 'photo')}${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`;
+        : downloads
+          ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`
+          : `Converted ${fmt.plural(st.done, 'photo')}${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`;
     const lines: HTMLElement[] = [];
     if (st.done) {
       lines.push(
@@ -422,7 +448,28 @@ export function batchView(deps: BatchViewDeps): BatchView {
         h(
           'p',
           null,
-          'Files that were converting were discarded and temporary files removed. Continue to convert the rest; finished JPEGs are skipped.',
+          remaining > 0
+            ? `Unfinished conversions were discarded. Continue converts the remaining ${fmt.plural(remaining, 'file')} with the same settings and plan. Check folder again makes a new plan.`
+            : 'Unfinished conversions were discarded.',
+        ),
+      );
+    }
+    if (downloads && st.done) {
+      lines.push(
+        h(
+          'p',
+          { class: 'small' },
+          'Check your downloads: the browser may have asked before saving, blocked repeated downloads, or renamed files that already existed there.',
+        ),
+      );
+    }
+    if (ctrl.cleanupProblems.length) {
+      lines.push(
+        h(
+          'div',
+          { class: 'failed-box', role: 'note' },
+          h('p', null, h('strong', null, 'Cleanup problems. '), 'Remove these files by hand:'),
+          h('ul', { class: 'mono small' }, ...ctrl.cleanupProblems.map((c) => h('li', null, c))),
         ),
       );
     }
@@ -460,14 +507,23 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const el = h(
       'section',
       { class: `phase panel summary${cancelled ? ' is-cancelled' : ''}`, 'aria-labelledby': 'sum-h' },
-      folderHead(cancelled ? 'Cancelled' : 'Done', h('div', { class: 'btn-row' }, again, another)),
+      folderHead(
+        cancelled ? 'Cancelled' : 'Done',
+        h('div', { class: 'btn-row' }, cancelled && remaining > 0 ? cont : null, again, another),
+      ),
       h('h1', { class: 'sum-title', id: 'sum-h' }, headline),
       ...lines,
       failedBox,
       verify,
       sizeNote,
     );
-    return { el, update() {} };
+    return {
+      el,
+      update() {
+        const starting = ctrl.phase === 'starting';
+        for (const b of buttons) b.disabled = starting;
+      },
+    };
   }
 
   function group(phase: Phase): { key: string; make: () => PhaseView } {
@@ -478,6 +534,11 @@ export function batchView(deps: BatchViewDeps): BatchView {
         return { key: 'scanning', make: () => dropView(true) };
       case 'ready':
         return { key: 'ready', make: planView };
+      case 'starting':
+        // Keep whatever view started the run (plan, or summary for Continue/Retry).
+        return current
+          ? { key: current.key, make: () => (current as { view: PhaseView }).view }
+          : { key: 'ready', make: planView };
       case 'running':
       case 'paused':
       case 'cancelling':
@@ -495,7 +556,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const phase = ctrl.phase;
     const g = group(phase);
     // A new plan (rescan) rebuilds the plan view; otherwise views persist within their group.
-    if (!current || current.key !== g.key || (g.key === 'ready' && ctrl.summary !== lastSummary)) {
+    if (!current || current.key !== g.key || (phase === 'ready' && ctrl.summary !== lastSummary)) {
       lastSummary = ctrl.summary;
       const view = g.make();
       const hadFocus = slot.contains(document.activeElement) || document.activeElement === document.body;
@@ -513,7 +574,6 @@ export function batchView(deps: BatchViewDeps): BatchView {
       const st = ctrl.stats();
       if (phase === 'ready' && ctrl.summary) announce(`${fmt.plural(ctrl.summary.toConvert, 'TIFF')} to convert.`);
       if (phase === 'running' && lastPhase !== 'paused') announce('Conversion started.');
-      if (phase === 'paused') announce('Paused.');
       if (phase === 'finished') announce(`Finished. ${st.done} converted, ${st.failed} failed, ${st.skipped} skipped.`);
       if (phase === 'cancelled') announce('Cancelled.');
       lastPhase = phase;

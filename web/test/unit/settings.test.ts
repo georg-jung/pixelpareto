@@ -83,6 +83,7 @@ describe('settings model', () => {
     expect(s.progressive).toBe('search');
     expect(s.effort).toBe('balanced');
     expect(s.adaptiveQuantization).toBe(true);
+    expect(sanitizeSettings({ adaptiveQuantization: false }).adaptiveQuantization).toBe(true);
     expect(s.color).toBe('convertToSrgb');
     expect(s.metadata.location).toBe(true);
     expect(s.metadata.exif).toBe(true);
@@ -186,7 +187,6 @@ describe('presets', () => {
     expect(detectPreset({ ...b, chroma: '420' })).toBe('custom');
     expect(detectPreset({ ...b, progressive: 'standard' })).toBe('custom');
     expect(detectPreset({ ...b, effort: 'fast' })).toBe('custom');
-    expect(detectPreset({ ...b, adaptiveQuantization: false })).toBe('custom');
     expect(detectPreset({ ...b, measure: 'full', targetSsimulacra2: 85 })).toBe('fineDetail');
   });
 

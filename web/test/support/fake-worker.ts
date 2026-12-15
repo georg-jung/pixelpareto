@@ -19,8 +19,15 @@ export class FakeWorkerFarm {
   pending: Pending[] = [];
   /** When set, jobs complete immediately with this function's result. */
   auto: ((job: ConvertJob) => ConvertOutcome) | null = null;
+  /** The worker factory throws (e.g. Worker constructor blocked). */
+  throwOnCreate = false;
+  /** convert() rejects with this error (transport failure). */
+  rejectWith: Error | null = null;
+  /** Settings of every job, for assertions. */
+  settingsSeen: unknown[] = [];
 
   create = (): FakeWorker => {
+    if (this.throwOnCreate) throw new Error('Worker construction failed');
     this.created += 1;
     return new FakeWorker(this);
   };
@@ -86,6 +93,8 @@ export class FakeWorker implements ConvertWorker {
 
   convert(job: ConvertJob, progress?: ProgressFn): Promise<ConvertOutcome> {
     if (this.dead) return Promise.reject(new WorkerTerminated());
+    this.farm.settingsSeen.push(job.settings);
+    if (this.farm.rejectWith) return Promise.reject(this.farm.rejectWith);
     if (this.farm.auto) return Promise.resolve(this.farm.auto(job));
     return new Promise((resolve, reject) => {
       this.farm.active += 1;

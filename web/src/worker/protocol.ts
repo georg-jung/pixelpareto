@@ -88,7 +88,13 @@ export interface ConvertRequest {
   settings: Settings;
 }
 
-export type ToWorker = ConvertRequest;
+/** First message: the compiled encoder (compiled once on the main thread). */
+export interface InitRequest {
+  type: 'init';
+  module: WebAssembly.Module;
+}
+
+export type ToWorker = InitRequest | ConvertRequest;
 
 export type FromWorker =
   | { type: 'ready'; info: WasmInfo }

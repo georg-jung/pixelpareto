@@ -12,7 +12,6 @@ export interface PresetValues {
   chroma: Chroma;
   progressive: Progressive;
   effort: Effort;
-  adaptiveQuantization: boolean;
 }
 
 export interface Preset {
@@ -33,7 +32,6 @@ export const PRESETS: readonly Preset[] = [
       chroma: 'auto',
       progressive: 'standard',
       effort: 'balanced',
-      adaptiveQuantization: true,
     },
   },
   {
@@ -45,7 +43,6 @@ export const PRESETS: readonly Preset[] = [
       chroma: '444',
       progressive: 'standard',
       effort: 'balanced',
-      adaptiveQuantization: true,
     },
   },
   {
@@ -57,7 +54,6 @@ export const PRESETS: readonly Preset[] = [
       chroma: '444',
       progressive: 'search',
       effort: 'balanced',
-      adaptiveQuantization: true,
     },
   },
   {
@@ -69,20 +65,13 @@ export const PRESETS: readonly Preset[] = [
       chroma: '420',
       progressive: 'search',
       effort: 'balanced',
-      adaptiveQuantization: true,
     },
   },
 ];
 
 export const DEFAULT_PRESET: PresetId = 'balanced';
 
-export const PRESET_KEYS: readonly (keyof PresetValues)[] = [
-  'quality',
-  'chroma',
-  'progressive',
-  'effort',
-  'adaptiveQuantization',
-];
+export const PRESET_KEYS: readonly (keyof PresetValues)[] = ['quality', 'chroma', 'progressive', 'effort'];
 
 /** The preset the settings match exactly, or `'custom'`. */
 export function detectPreset(s: Settings): PresetId | 'custom' {

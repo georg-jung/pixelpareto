@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoPoolSize, WorkerPool } from '../../src/batch/pool';
+import { autoPoolSize, estimateWorkerBytes, WorkerPool } from '../../src/batch/pool';
 import { FakeWorkerFarm, flush } from '../support/fake-worker';
 
 function setup(size: number, jobs: string[]) {
@@ -90,6 +90,33 @@ describe('WorkerPool', () => {
     expect(t.pool.inFlight).toBe(1);
   });
 
+  it('a job whose worker cannot be created is reported, and the pool goes on', async () => {
+    const t = setup(1, ['a', 'b']);
+    const errors: string[] = [];
+    let fail = true;
+    const create = t.farm.create;
+    const pool = new WorkerPool<string>({
+      size: 1,
+      createWorker: () => {
+        if (fail) {
+          fail = false;
+          throw new Error('blocked');
+        }
+        return create();
+      },
+      next: () => t.queue.shift(),
+      run: async (job, worker) => {
+        t.started.push(job);
+        await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
+      },
+      onError: (job) => errors.push(job),
+    });
+    pool.pump();
+    await flush();
+    expect(errors).toEqual(['a']);
+    expect(t.started).toEqual(['b']);
+  });
+
   it('a retried job runs again', async () => {
     const t = setup(1, ['a']);
     t.pool.pump();
@@ -107,14 +134,23 @@ describe('WorkerPool', () => {
 });
 
 describe('autoPoolSize', () => {
-  it('leaves a core, respects memory, caps at 6, at least 1', () => {
-    expect(autoPoolSize(8, undefined)).toBe(6);
-    expect(autoPoolSize(4, undefined)).toBe(3);
-    expect(autoPoolSize(1, undefined)).toBe(1);
-    expect(autoPoolSize(16, 8)).toBe(6);
-    expect(autoPoolSize(16, 4)).toBe(3);
-    expect(autoPoolSize(16, 2)).toBe(1);
-    expect(autoPoolSize(16, 0.5)).toBe(1);
+  it('leaves a core free, caps at 6, at least 1', () => {
+    expect(autoPoolSize(8, 8)).toBe(6);
+    expect(autoPoolSize(4, 8)).toBe(3);
+    expect(autoPoolSize(1, 8)).toBe(1);
     expect(autoPoolSize(undefined, undefined)).toBe(3);
+  });
+
+  it('fits workers × estimated peak into max(1 GB, half the device memory)', () => {
+    const mp24 = 144_000_000; // 24 MP 16-bit RGB, ~0.5 GB per worker
+    expect(estimateWorkerBytes(mp24)).toBeGreaterThan(450 * 2 ** 20);
+    expect(autoPoolSize(16, 8, mp24)).toBe(6); // 4 GB budget → 8, capped at 6
+    expect(autoPoolSize(16, 4, mp24)).toBe(4); // 2 GB → 4
+    expect(autoPoolSize(16, 2, mp24)).toBe(2); // 1 GB minimum budget → 2
+    expect(autoPoolSize(16, 0.5, mp24)).toBe(2);
+    const mp100 = 600_000_000; // 100 MP, ~1.7 GB per worker
+    expect(autoPoolSize(16, 8, mp100)).toBe(2);
+    expect(autoPoolSize(16, 2, mp100)).toBe(1);
+    expect(autoPoolSize(16, undefined, mp100)).toBe(2); // 8 assumed
   });
 });

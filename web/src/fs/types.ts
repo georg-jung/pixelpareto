@@ -10,17 +10,32 @@ export type DirPath = readonly string[];
 
 export interface DirListing {
   path: DirPath;
-  /** All entry names (files only) in this directory at scan time. */
+  /** All file names in this directory at scan time. */
   names: string[];
-  /** Sizes of entries we may convert, by name. */
+  /** All subdirectory names (they occupy output names). */
+  dirs: string[];
+  /** Sizes of inputs and of existing JPEGs, by name (missing when unreadable). */
   sizes: Map<string, number>;
 }
 
 export interface WriteOptions {
   /** The planned action is `replace`: overwriting the existing file is intended. */
   replace: boolean;
-  /** Abort before the output is committed. */
+  /**
+   * Replacing an empty leftover: only proceed while the existing file is
+   * still 0 bytes, otherwise treat it as a file that appeared.
+   */
+  expectEmpty?: boolean;
+  /** Abort before the output is committed. Once publication started, the write completes. */
   signal?: AbortSignal;
+  /** Download mode: the suggested file name. */
+  downloadName?: string;
+}
+
+export interface CleanupResult {
+  removed: number;
+  /** Human-readable problems (names of files that could not be removed). */
+  failed: string[];
 }
 
 export interface DirectoryAdapter {
@@ -34,15 +49,24 @@ export interface DirectoryAdapter {
   enumerate(recursive: boolean): Promise<DirListing[]>;
   /** The input file. Throws a `NotFoundError` DOMException when it vanished. */
   getFile(dir: DirPath, name: string): Promise<File>;
-  /** Does the entry exist now? */
+  /** Does an entry (file or directory) of this name exist now? */
   exists(dir: DirPath, name: string): Promise<boolean>;
   /** Write an output so that a partial file never has the final name. */
   writeOutput(dir: DirPath, name: string, bytes: ArrayBuffer, options: WriteOptions): Promise<void>;
-  /** Remove our leftover `.*.pixelpareto-partial` files (and nothing else). Returns how many. */
-  removePartials(dirs: readonly DirPath[]): Promise<number>;
+  /**
+   * Remove leftover partial files of *other* writers that are older than
+   * STALE_PARTIAL_MS (an interrupted earlier run). Fresh ones may belong to
+   * a run in progress and are kept. Never touches anything else.
+   */
+  removeStalePartials(dirs: readonly DirPath[], now?: number): Promise<CleanupResult>;
+  /** Remove partial files this adapter created and has not published. */
+  removeOwnPartials(): Promise<CleanupResult>;
   /** Ask the browser again for read/write access (must run in a user gesture). */
   requestAccess(): Promise<boolean>;
 }
+
+/** Partials of other writers younger than this are left alone (same rule as the CLI). */
+export const STALE_PARTIAL_MS = 15 * 60 * 1000;
 
 /** Why a write could not complete, as the batch needs to react. */
 export type FsErrorKind = 'permission' | 'disk-full' | 'not-found' | 'exists' | 'other';
@@ -62,6 +86,10 @@ export class TargetExistsError extends FsError {
   constructor(name: string) {
     super('exists', `"${name}" appeared after the folder was scanned; it was left untouched.`);
   }
+}
+
+export function isAbort(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === 'AbortError';
 }
 
 /** Map browser errors to what the batch should do about them. */

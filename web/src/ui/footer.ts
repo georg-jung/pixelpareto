@@ -105,7 +105,13 @@ export function openLicenses(): void {
 }
 
 export function footer(engine: HTMLElement): HTMLElement {
-  const commit = __GIT_COMMIT__ ? __GIT_COMMIT__.slice(0, 7) : 'dev';
+  const build = __GIT_COMMIT__
+    ? h(
+        'a',
+        { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer', title: `Built ${__BUILD_DATE__}` },
+        __GIT_COMMIT__.slice(0, 7),
+      )
+    : h('span', { title: `Built ${__BUILD_DATE__}` }, __GIT_MODIFIED__ ? 'local build (modified)' : 'local build');
   const licensesBtn = h('button', { type: 'button', class: 'linkbtn' }, 'Licenses');
   licensesBtn.addEventListener('click', openLicenses);
   const thirdParty = h(
@@ -124,11 +130,7 @@ export function footer(engine: HTMLElement): HTMLElement {
       'p',
       { class: 'footer-meta mono' },
       h('span', null, `v${__APP_VERSION__}`),
-      h(
-        'a',
-        { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer', title: `Built ${__BUILD_DATE__}` },
-        commit,
-      ),
+      build,
       engine,
       h('a', { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer' }, 'Source code (AGPL-3.0)'),
       licensesBtn,

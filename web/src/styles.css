@@ -1831,3 +1831,7 @@ fieldset:disabled .field {
     animation: none !important;
   }
 }
+
+.fact-warn .fact-n {
+  color: var(--warn);
+}

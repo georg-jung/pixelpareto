@@ -9,6 +9,7 @@ import {
   type Planned,
   partialName,
   plan,
+  writerPartialName,
 } from '../../src/batch/naming';
 
 interface Case {
@@ -69,5 +70,30 @@ describe('naming: properties', () => {
   it('is deterministic regardless of listing order', () => {
     const shuffled = [...names].reverse();
     expect(plan(shuffled, 'keepBoth')).toEqual(plan(names, 'keepBoth'));
+  });
+});
+
+describe('naming: web extensions', () => {
+  it('directories occupy output names but are never skipped or replaced', () => {
+    const files = ['print.tif', 'print (2).jpg'];
+    const dirs = ['print.jpg', 'PRINT (3).JPG'];
+    // A numbered name that exists as a file behaves like any existing output
+    // (an earlier run produced it), so re-runs resume.
+    expect(plan(files, 'skip', dirs)).toEqual([{ action: 'skip', input: 'print.tif', output: 'print (2).jpg' }]);
+    expect(plan(files, 'replace', dirs)).toEqual([{ action: 'replace', input: 'print.tif', output: 'print (2).jpg' }]);
+    expect(plan(files, 'keepBoth', dirs)).toEqual([{ action: 'write', input: 'print.tif', output: 'print (4).jpg' }]);
+    expect(plan(['x.tif'], 'replace', ['x.jpg'])).toEqual([{ action: 'write', input: 'x.tif', output: 'x (2).jpg' }]);
+    // Without directories the result equals naming.rs.
+    expect(plan(['a.tif'], 'skip', [])).toEqual(plan(['a.tif'], 'skip'));
+  });
+
+  it('per-writer partial names are recognized as partials and stay short', () => {
+    const p = writerPartialName('a.jpg', 'ab12', 3);
+    expect(p).toBe('.a.jpg.ab12-3.pixelpareto-partial');
+    expect(isPartial(p) && !isInput(p)).toBe(true);
+    const long = writerPartialName(`${'é'.repeat(120)}.jpg`, 'ab12', 1);
+    expect(isPartial(long)).toBe(true);
+    expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(240);
+    expect(writerPartialName(`${'é'.repeat(120)}.jpg`, 'ab12', 1)).toBe(long);
   });
 });

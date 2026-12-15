@@ -166,7 +166,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     chroma: oneOf(CHROMA_VALUES, raw.chroma, d.chroma),
     progressive: oneOf(PROGRESSIVE_VALUES, raw.progressive, d.progressive),
     effort: oneOf(EFFORT_VALUES, raw.effort, d.effort),
-    adaptiveQuantization: bool(raw.adaptiveQuantization, d.adaptiveQuantization),
+    // No UI control (it changes output by <0.1 % at balanced effort; trellis
+    // supersedes it): always on in the web app.
+    adaptiveQuantization: true,
     color: oneOf(COLOR_VALUES, raw.color, d.color),
     metadata,
     measure: oneOf(MEASURE_VALUES, raw.measure, d.measure),

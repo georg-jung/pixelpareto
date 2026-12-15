@@ -1,11 +1,13 @@
 /**
  * Fallback for browsers without `showDirectoryPicker` (Firefox, Safari):
  * inputs come from `<input type=file webkitdirectory>` or a drop, and each
- * JPEG is offered as a download as soon as it is ready. Never zipped: a
- * batch can be many gigabytes.
+ * JPEG is *offered* as a download as soon as it is ready. Whether and where
+ * it is saved is up to the browser (it may ask, block repeated downloads or
+ * rename on conflicts), so the app never counts it as written. Never zipped:
+ * a batch can be many gigabytes.
  */
 
-import type { DirectoryAdapter, DirListing, DirPath, WriteOptions } from './types';
+import type { CleanupResult, DirectoryAdapter, DirListing, DirPath, WriteOptions } from './types';
 
 export interface RelativeFile {
   /** Path segments below the chosen folder, the last one being the file name. */
@@ -14,6 +16,18 @@ export interface RelativeFile {
 }
 
 export type Downloader = (name: string, bytes: ArrayBuffer) => void;
+
+/** At most this many object URLs stay alive; older ones are revoked early. */
+const MAX_LIVE_URLS = 16;
+const URL_LIFETIME_MS = 60_000;
+const live: { url: string; timer: ReturnType<typeof setTimeout> }[] = [];
+
+function revokeOldest(): void {
+  const e = live.shift();
+  if (!e) return;
+  clearTimeout(e.timer);
+  URL.revokeObjectURL(e.url);
+}
 
 export function browserDownload(name: string, bytes: ArrayBuffer): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
@@ -25,8 +39,14 @@ export function browserDownload(name: string, bytes: ArrayBuffer): void {
   document.body.append(a);
   a.click();
   a.remove();
-  // Revoking immediately can cancel the download in some browsers.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  // Revoking immediately can cancel the download; keep a bounded number alive.
+  const timer = setTimeout(() => {
+    const i = live.findIndex((x) => x.url === url);
+    if (i >= 0) live.splice(i, 1);
+    URL.revokeObjectURL(url);
+  }, URL_LIFETIME_MS);
+  live.push({ url, timer });
+  while (live.length > MAX_LIVE_URLS) revokeOldest();
 }
 
 /** Group files of `<input webkitdirectory>` by their relative path. */
@@ -50,7 +70,7 @@ export class FallbackAdapter implements DirectoryAdapter {
   readonly kind = 'fallback' as const;
   readonly writesInPlace = false;
   private readonly byDir = new Map<string, Map<string, File>>();
-  private readonly written = new Set<string>();
+  private readonly subdirs = new Map<string, Set<string>>();
 
   constructor(
     readonly displayName: string,
@@ -68,6 +88,15 @@ export class FallbackAdapter implements DirectoryAdapter {
         this.byDir.set(k, m);
       }
       m.set(name, f.file);
+      for (let i = 0; i < dir.length; i++) {
+        const parent = dir.slice(0, i).join('/');
+        let s = this.subdirs.get(parent);
+        if (!s) {
+          s = new Set();
+          this.subdirs.set(parent, s);
+        }
+        s.add(dir[i] as string);
+      }
     }
     if (!this.byDir.has('')) this.byDir.set('', new Map());
   }
@@ -78,7 +107,12 @@ export class FallbackAdapter implements DirectoryAdapter {
       const m = this.byDir.get(k) as Map<string, File>;
       const sizes = new Map<string, number>();
       for (const [n, f] of m) sizes.set(n, f.size);
-      return { path: k === '' ? [] : k.split('/'), names: [...m.keys()], sizes };
+      return {
+        path: k === '' ? [] : k.split('/'),
+        names: [...m.keys()],
+        dirs: [...(this.subdirs.get(k) ?? [])],
+        sizes,
+      };
     });
   }
 
@@ -88,20 +122,23 @@ export class FallbackAdapter implements DirectoryAdapter {
     return f;
   }
 
+  /** Only the selected folder's snapshot is known; downloads land elsewhere. */
   async exists(dir: DirPath, name: string): Promise<boolean> {
-    const k = `${dir.join('/')}/${name}`;
-    return this.written.has(k) || (this.byDir.get(dir.join('/'))?.has(name) ?? false);
+    return this.byDir.get(dir.join('/'))?.has(name) ?? false;
   }
 
-  async writeOutput(dir: DirPath, name: string, bytes: ArrayBuffer, options: WriteOptions): Promise<void> {
+  async writeOutput(_dir: DirPath, name: string, bytes: ArrayBuffer, options: WriteOptions): Promise<void> {
     options.signal?.throwIfAborted();
-    this.download(name, bytes);
-    this.written.add(`${dir.join('/')}/${name}`);
+    this.download(options.downloadName ?? name, bytes);
   }
 
-  async removePartials(_dirs: readonly DirPath[]): Promise<number> {
+  async removeStalePartials(): Promise<CleanupResult> {
     // Nothing is ever written into the folder.
-    return 0;
+    return { removed: 0, failed: [] };
+  }
+
+  async removeOwnPartials(): Promise<CleanupResult> {
+    return { removed: 0, failed: [] };
   }
 
   async requestAccess(): Promise<boolean> {

@@ -13,7 +13,7 @@ import * as fmt from './format';
 const ROW_H = 40;
 const OVERSCAN = 8;
 
-type Filter = 'all' | 'active' | 'failed' | 'done' | 'skipped';
+type Filter = 'all' | 'queued' | 'active' | 'failed' | 'done' | 'skipped';
 
 const STATUS_LABEL: Record<ItemStatus, string> = {
   queued: 'Queued',
@@ -77,6 +77,7 @@ export function fileTable(ctrl: BatchController): FileTable {
   const filterBtns = new Map<Filter, HTMLButtonElement>();
   const filterLabels: [Filter, string][] = [
     ['all', 'All'],
+    ['queued', 'Queued'],
     ['active', 'In progress'],
     ['done', 'Converted'],
     ['skipped', 'Skipped'],
@@ -117,7 +118,9 @@ export function fileTable(ctrl: BatchController): FileTable {
   );
   const spacer = h('div', { class: 'tspacer', 'aria-hidden': 'true' });
   const detailCell = h('div', { role: 'cell', 'aria-colspan': '9', class: 'tdetail-cell' });
-  const detail = h('div', { class: 'tdetail', role: 'row', hidden: true }, detailCell);
+  const detailId = 'file-details';
+  const detail = h('div', { class: 'tdetail', role: 'row', hidden: true, id: detailId }, detailCell);
+  let lastPlanId = -1;
   const empty = h('p', { class: 'tempty', hidden: true }, 'No files in this view.');
   const viewport = h('div', { class: 'tviewport', role: 'rowgroup', tabindex: '-1' }, spacer, detail);
   const table = h(
@@ -129,14 +132,28 @@ export function fileTable(ctrl: BatchController): FileTable {
   const el = h('section', { class: 'files', 'aria-label': 'Files' }, filters, table, empty);
 
   viewport.addEventListener('scroll', () => render(true), { passive: true });
+  // Keyboard: keep the focused row inside the rendered window, so Tab and
+  // Shift+Tab always find the neighbouring row in the DOM.
+  viewport.addEventListener('focusin', (e) => {
+    const row = (e.target as Element).closest<HTMLElement>('.tr');
+    if (!row?.dataset.y) return;
+    const y = Number(row.dataset.y);
+    if (y < viewport.scrollTop) viewport.scrollTop = y;
+    else if (y + ROW_H > viewport.scrollTop + viewport.clientHeight) {
+      viewport.scrollTop = y + ROW_H - viewport.clientHeight;
+    }
+    render(true);
+  });
   if (typeof ResizeObserver === 'function') new ResizeObserver(() => render(true)).observe(viewport);
 
   function matches(i: BatchItem): boolean {
     switch (filter) {
       case 'all':
         return true;
+      case 'queued':
+        return i.status === 'queued';
       case 'active':
-        return i.status === 'reading' || i.status === 'converting' || i.status === 'writing' || i.status === 'queued';
+        return i.status === 'reading' || i.status === 'converting' || i.status === 'writing';
       case 'done':
         return i.status === 'done';
       case 'skipped':
@@ -197,7 +214,7 @@ export function fileTable(ctrl: BatchController): FileTable {
 
   function updateRow(r: RowEl, i: BatchItem, index: number): void {
     const warnings = warningCount(i);
-    const key = `${i.status}|${i.stage}|${i.fraction.toFixed(2)}|${i.outputBytes}|${expanded === i.id}|${warnings}|${index}`;
+    const key = `${i.status}|${i.stage}|${i.fraction.toFixed(2)}|${i.outputBytes}|${expanded === i.id}|${warnings}|${index}|${i.input}|${i.output}|${i.inputBytes}`;
     if (r.key === key) return;
     r.key = key;
     r.root.dataset.status = i.status;
@@ -209,6 +226,7 @@ export function fileTable(ctrl: BatchController): FileTable {
     setText(r.name, displayPath(i, i.input));
     setText(r.out, `→ ${i.output}`);
     setAttr(r.toggle, 'aria-expanded', expanded === i.id ? 'true' : 'false');
+    setAttr(r.toggle, 'aria-controls', expanded === i.id ? detailId : null);
     setText(r.srStatus, `, ${STATUS_LABEL[i.status]}`);
     setText(r.inSize, i.inputBytes ? fmt.bytes(i.inputBytes) : '—');
     setText(r.outSize, i.status === 'done' ? fmt.bytes(i.outputBytes) : '');
@@ -350,13 +368,14 @@ export function fileTable(ctrl: BatchController): FileTable {
           ),
         ),
       );
-      if (r.warnings.length) {
+      const warnings = reportWarnings(r);
+      if (warnings.length) {
         blocks.push(
           h(
             'div',
             { class: 'dblock dblock-warn' },
             h('h4', { class: 'label' }, 'Warnings'),
-            h('ul', null, ...r.warnings.map((w) => h('li', null, w))),
+            h('ul', null, ...warnings.map((w) => h('li', null, w))),
           ),
         );
       }
@@ -368,12 +387,28 @@ export function fileTable(ctrl: BatchController): FileTable {
     setAttr(detailCell, 'aria-label', `Details for ${displayPath(i, i.input)}`);
   }
 
+  /** A new plan: nothing from the previous one may survive in the DOM. */
+  function resetForPlan(): void {
+    for (const r of rows.values()) r.root.remove();
+    rows.clear();
+    expanded = null;
+    detail.dataset.key = '';
+    detail.hidden = true;
+    detailHeight = 0;
+    filter = 'all';
+    viewport.scrollTop = 0;
+  }
+
   function render(force = false): void {
     const versionChanged = ctrl.version !== lastVersion;
     if (!force && !versionChanged) return;
+    if (ctrl.planId !== lastPlanId) {
+      lastPlanId = ctrl.planId;
+      resetForPlan();
+    }
     if (versionChanged) {
       lastVersion = ctrl.version;
-      const counts: Record<Filter, number> = { all: 0, active: 0, done: 0, skipped: 0, failed: 0 };
+      const counts: Record<Filter, number> = { all: 0, queued: 0, active: 0, done: 0, skipped: 0, failed: 0 };
       filtered = [];
       measured = false;
       for (const i of ctrl.items) {
@@ -381,6 +416,7 @@ export function fileTable(ctrl: BatchController): FileTable {
         if (i.status === 'done') counts.done += 1;
         else if (i.status === 'skipped') counts.skipped += 1;
         else if (i.status === 'failed') counts.failed += 1;
+        else if (i.status === 'queued') counts.queued += 1;
         else counts.active += 1;
         if (i.report?.metrics) measured = true;
         if (matches(i)) filtered.push(i);
@@ -417,6 +453,7 @@ export function fileTable(ctrl: BatchController): FileTable {
     while (last < filtered.length && yOf(last) < top + height + OVERSCAN * ROW_H) last += 1;
 
     const keep = new Set<number>();
+    const placed: { pos: number; node: HTMLElement }[] = [];
     for (let idx = first; idx < last; idx++) {
       const item = filtered[idx];
       if (!item) continue;
@@ -430,19 +467,41 @@ export function fileTable(ctrl: BatchController): FileTable {
           render(true);
         });
         rows.set(item.id, r);
-        viewport.append(r.root);
       }
+      placed.push({ pos: idx, node: r.root });
+      if (idx === expIndex) placed.push({ pos: idx + 0.5, node: detail });
       r.root.style.transform = `translateY(${yOf(idx)}px)`;
+      r.root.dataset.y = String(yOf(idx));
       updateRow(r, item, idx + (expIndex >= 0 && idx > expIndex ? 1 : 0));
     }
+    let lostFocus = false;
     for (const [id, r] of rows) {
-      if (!keep.has(id)) {
-        // Keep a focused row alive so keyboard focus is not lost while scrolling.
-        if (r.root.contains(document.activeElement)) continue;
-        r.root.remove();
-        rows.delete(id);
+      if (keep.has(id)) continue;
+      const focused = r.root.contains(document.activeElement);
+      // Keep a focused row that is merely scrolled out (still in this view) so
+      // keyboard focus is not lost; drop rows that left the view entirely.
+      const pos = focused ? filtered.findIndex((i) => i.id === id) : -1;
+      if (pos >= 0) {
+        placed.push({ pos, node: r.root });
+        continue;
+      }
+      if (focused) lostFocus = true;
+      r.root.remove();
+      rows.delete(id);
+    }
+    // DOM order = visual order (Tab and screen readers follow the DOM); the
+    // details row sits right after its row. Insert around nodes already in
+    // place, so a focused row is not moved needlessly.
+    placed.sort((a, b) => a.pos - b.pos);
+    let ref: ChildNode | null = spacer.nextSibling;
+    for (const { node } of placed) {
+      if (node === ref) {
+        ref = ref.nextSibling;
+      } else {
+        viewport.insertBefore(node, ref);
       }
     }
+    if (lostFocus) viewport.focus();
 
     if (expIndex >= 0) {
       const item = filtered[expIndex] as BatchItem;
@@ -463,6 +522,7 @@ export function fileTable(ctrl: BatchController): FileTable {
       detail.hidden = true;
       detail.dataset.key = '';
       detailHeight = 0;
+      if (viewport.lastChild !== detail) viewport.append(detail);
     }
   }
 

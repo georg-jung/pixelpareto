@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../../src/settings/model';
-import { Converter } from '../../src/worker/wasm';
+import { Converter, WasmCrash } from '../../src/worker/wasm';
 import { makeTiff, notAnImage, truncatedTiff } from '../support/tiff';
 
 const wasmPath = fileURLToPath(new URL('../../src/wasm/pixelpareto.wasm', import.meta.url));
@@ -46,7 +46,18 @@ describe.skipIf(!have)('wasm converter', () => {
     expect(progress.some(([s]) => s === 2)).toBe(true);
   });
 
-  it('returns error codes for bad input and settings', async () => {
+  it('rejects oversized input before allocating, and invalid settings documents', async () => {
+    const c = await load();
+    const huge = new Blob([new Uint8Array(8)]);
+    Object.defineProperty(huge, 'size', { value: 2_000_000_001 });
+    expect(await c.convert(huge, defaultSettings())).toMatchObject({ ok: false, code: 'too-large' });
+    const bad = await c.convert(makeTiff({ width: 8, height: 8 }), { ...defaultSettings(), quality: 0 });
+    expect(bad).toMatchObject({ ok: false, code: 'invalid-settings' });
+    // The instance stays usable afterwards.
+    expect((await c.convert(makeTiff({ width: 8, height: 8 }), defaultSettings())).ok).toBe(true);
+  });
+
+  it('returns error codes for bad input', async () => {
     const c = await load();
     const bad = await c.convert(notAnImage(), defaultSettings());
     expect(bad).toMatchObject({ ok: false, code: 'unsupported-format' });
@@ -55,5 +66,50 @@ describe.skipIf(!have)('wasm converter', () => {
     const ok = await c.convert(makeTiff({ width: 16, height: 16, bits: 8, channels: 1 }), defaultSettings());
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.report.output.encode.chroma).toBeNull();
+  });
+});
+
+describe('wasm wrapper ownership (fake exports)', () => {
+  it('frees the input when the settings allocation fails', async () => {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const freed: [number, number][] = [];
+    let allocs = 0;
+    const c = Converter.fromExports({
+      memory,
+      pp_alloc: (len: number) => (++allocs === 1 ? 1024 + 0 * len : 0),
+      pp_free: (ptr: number, len: number) => freed.push([ptr, len]),
+      pp_convert: () => {
+        throw new Error('must not be called');
+      },
+      pp_result_jpeg_ptr: () => 0,
+      pp_result_jpeg_len: () => 0,
+      pp_result_json_ptr: () => 0,
+      pp_result_json_len: () => 0,
+      pp_result_clear: () => undefined,
+      pp_info: () => undefined,
+    });
+    const r = await c.convert(new Uint8Array([1, 2, 3, 4]), defaultSettings());
+    expect(r).toMatchObject({ ok: false, code: 'out-of-memory' });
+    expect(freed).toEqual([[1024, 4]]);
+  });
+
+  it('a trap retires the instance and reports the panic message', async () => {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const c = Converter.fromExports({
+      memory,
+      pp_alloc: () => 2048,
+      pp_free: () => undefined,
+      pp_convert: () => {
+        throw new WebAssembly.RuntimeError('unreachable');
+      },
+      pp_result_jpeg_ptr: () => 0,
+      pp_result_jpeg_len: () => 0,
+      pp_result_json_ptr: () => 0,
+      pp_result_json_len: () => 0,
+      pp_result_clear: () => undefined,
+      pp_info: () => undefined,
+    });
+    await expect(c.convert(new Uint8Array([1]), defaultSettings())).rejects.toBeInstanceOf(WasmCrash);
+    expect(c.usable).toBe(false);
   });
 });

@@ -115,7 +115,7 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await page.evaluate((k) => {
     localStorage.setItem(
       k,
-      JSON.stringify({ version: 1, settings: { effort: 'max', measure: 'full' }, prefs: { workers: 1 } }),
+      JSON.stringify({ version: 1, settings: { progressive: 'search', measure: 'full' }, prefs: { workers: 1 } }),
     );
   }, KEY);
   await page.reload();

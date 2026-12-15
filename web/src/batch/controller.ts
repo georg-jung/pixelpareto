@@ -4,20 +4,27 @@
  *   queued → reading → converting(stage, fraction) → writing → done
  *                                                            ↘ skipped | failed(code, message)
  *
- * and batch-level pause/resume/cancel/retry. UI-agnostic: the view
- * subscribes and renders from `snapshot()`.
+ * and batch-level start/pause/resume/cancel/continue/retry. UI-agnostic: the
+ * view subscribes and renders from the public fields and `stats()`.
  *
- * Snapshot semantics: the folder is enumerated once when it is opened (or
- * re-planned before starting); JPEGs created during the run are never
- * ingested.
+ * Rules:
+ * - Snapshot: the folder is enumerated once per plan; JPEGs created during a
+ *   run are never inputs.
+ * - A plan records the options it was made with; Start refuses a stale plan.
+ * - Every run has an ID, set synchronously when it starts. Continuations of
+ *   an older run (after an await) have no authority and are ignored.
+ * - One batch at a time across tabs (Web Lock), so two tabs of this app
+ *   never write into the same folder concurrently.
+ * - Once a JPEG's publication started, a success is recorded even if the
+ *   user cancels meanwhile; Cancel waits for it.
  */
 
-import { classifyFsError, type DirectoryAdapter, type DirPath, type FsError } from '../fs/types';
-import type { Prefs, Settings } from '../settings/model';
+import { classifyFsError, type DirectoryAdapter, type DirPath, type FsError, isAbort } from '../fs/types';
+import type { Settings } from '../settings/model';
 import { toWireSettings } from '../settings/model';
-import type { ConvertWorker } from '../worker/client';
+import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
-import { type ExistingPolicy, isInput, plan } from './naming';
+import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
 export type ItemStatus = 'queued' | 'reading' | 'converting' | 'writing' | 'done' | 'skipped' | 'failed';
@@ -28,6 +35,11 @@ export interface BatchItem {
   readonly input: string;
   readonly output: string;
   readonly action: 'write' | 'replace' | 'skip';
+  /** The existing output is an empty (0-byte) leftover that will be replaced. */
+  readonly emptyLeftover: boolean;
+  /** Download mode: the suggested file name (unique across subfolders). */
+  readonly downloadName: string;
+  /** Size at scan time (0 when unknown). */
   readonly inputBytes: number;
   status: ItemStatus;
   /** Pipeline stage index while converting (see STAGES), -1 otherwise. */
@@ -43,8 +55,14 @@ export interface BatchItem {
   finishedAt: number;
 }
 
-export type Phase = 'empty' | 'scanning' | 'ready' | 'running' | 'paused' | 'cancelling' | 'finished' | 'cancelled';
+export type Phase =
+  'empty' | 'scanning' | 'ready' | 'starting' | 'running' | 'paused' | 'cancelling' | 'finished' | 'cancelled';
 export type PauseReason = 'user' | 'permission' | 'disk-full';
+
+export interface PlanOptions {
+  existingPolicy: ExistingPolicy;
+  recursive: boolean;
+}
 
 export interface PlanSummary {
   directories: number;
@@ -54,11 +72,14 @@ export interface PlanSummary {
   alreadyConverted: number;
   /** Inputs whose existing JPEG will be overwritten. */
   replacing: number;
+  /** Existing 0-byte JPEGs (interrupted writes) that will be replaced. */
+  emptyLeftovers: number;
   /** Outputs that got a disambiguated name (collisions, keep-both). */
   renamed: number;
   /** Other files in the folder(s) (existing JPEGs, sidecars, ...). */
   ignored: number;
   totalInputBytes: number;
+  largestInputBytes: number;
 }
 
 export interface Stats {
@@ -76,7 +97,7 @@ export interface Stats {
   etaSeconds: number | null;
   inputBytesDone: number;
   outputBytesDone: number;
-  /** Input bytes of everything still to do. */
+  /** Input bytes of everything still to do (scan-time sizes). */
   inputBytesRemaining: number;
   /** Fraction 0–1 of work (by input bytes) finished. */
   progress: number;
@@ -87,10 +108,34 @@ export interface Stats {
   elapsedMs: number;
 }
 
+/** Resolves with a release function, or null when another tab holds the lock. */
+export type LockFn = () => Promise<(() => void) | null>;
+
 export interface ControllerDeps {
   createWorker: () => ConvertWorker;
-  poolSize: () => number;
+  /** Pool size; receives the largest input of the plan (bytes) for memory estimates. */
+  poolSize: (largestInputBytes: number) => number;
   now?: () => number;
+  acquireLock?: LockFn;
+}
+
+export const LOCK_NAME = 'pixelpareto-batch';
+
+/** One active batch per origin, via the Web Locks API (if available). */
+export function webLock(): Promise<(() => void) | null> {
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks;
+  if (!locks) return Promise.resolve(() => undefined);
+  return new Promise((resolve) => {
+    locks
+      .request(LOCK_NAME, { ifAvailable: true }, (lock) => {
+        if (!lock) {
+          resolve(null);
+          return undefined;
+        }
+        return new Promise<void>((release) => resolve(() => release()));
+      })
+      .catch(() => resolve(() => undefined));
+  });
 }
 
 interface Completion {
@@ -107,29 +152,35 @@ export class BatchController {
   adapter: DirectoryAdapter | null = null;
   items: BatchItem[] = [];
   summary: PlanSummary | null = null;
-  /** Problems not tied to one file (scan failed, cleanup failed). */
+  /** Identity of the current plan; changes with every scan. */
+  planId = 0;
+  /** Options the current plan was made with. */
+  planOptions: PlanOptions | null = null;
+  /** Problems not tied to one file (scan failed, another tab busy, ...). */
   notice: string | null = null;
-  /** Leftover partial files removed at the start of the last run. */
-  removedPartials = 0;
+  /** Temporary files that could not be removed (shown in the summary). */
+  cleanupProblems: string[] = [];
   /** Bumped on every change; views compare it to skip work. */
   version = 0;
 
-  private policy: ExistingPolicy = 'skip';
-  private recursive = false;
+  private runId = 0;
   private dirs: DirPath[] = [];
-  private settings: Settings | null = null;
+  /** Settings of the current run (Continue and Retry reuse them). */
+  private runSettings: Settings | null = null;
   private queue: number[] = [];
   private pool: WorkerPool<BatchItem> | null = null;
+  private releaseLock: (() => void) | null = null;
   private completions: Completion[] = [];
-  private windowStart = 0;
-  private runStartedAt = 0;
-  private activeMsBeforePause = 0;
+  private clockStartedAt: number | null = null;
+  private clockAccumulated = 0;
   private scanToken = 0;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
+  private readonly acquireLock: LockFn;
 
   constructor(private readonly deps: ControllerDeps) {
     this.now = deps.now ?? (() => performance.now());
+    this.acquireLock = deps.acquireLock ?? webLock;
   }
 
   subscribe(fn: () => void): () => void {
@@ -142,83 +193,57 @@ export class BatchController {
     for (const l of this.listeners) l();
   }
 
+  /** Report a notice (shown above the batch). */
+  setNotice(text: string | null): void {
+    this.notice = text;
+    this.changed();
+  }
+
   get isBusy(): boolean {
-    return this.phase === 'running' || this.phase === 'paused' || this.phase === 'cancelling';
+    return (
+      this.phase === 'starting' || this.phase === 'running' || this.phase === 'paused' || this.phase === 'cancelling'
+    );
+  }
+
+  /** Does the current plan reflect these options? */
+  planMatches(prefs: PlanOptions): boolean {
+    return (
+      this.planOptions !== null &&
+      this.planOptions.existingPolicy === prefs.existingPolicy &&
+      this.planOptions.recursive === prefs.recursive
+    );
   }
 
   // ---------------------------------------------------------------- scan
 
   /** Open a folder and plan the batch. */
-  async open(adapter: DirectoryAdapter, prefs: Pick<Prefs, 'existingPolicy' | 'recursive'>): Promise<void> {
+  async open(adapter: DirectoryAdapter, prefs: PlanOptions): Promise<void> {
     if (this.isBusy) throw new Error('A batch is running.');
     this.adapter = adapter;
     await this.rescan(prefs);
   }
 
-  /** Re-enumerate and re-plan (preferences changed, or starting again). */
-  async rescan(prefs: Pick<Prefs, 'existingPolicy' | 'recursive'>): Promise<void> {
+  /** Re-enumerate and re-plan. Supersedes any scan in progress. */
+  async rescan(prefs: PlanOptions): Promise<void> {
     const adapter = this.adapter;
     if (!adapter || this.isBusy) return;
-    this.policy = prefs.existingPolicy;
-    this.recursive = prefs.recursive;
+    const options: PlanOptions = { existingPolicy: prefs.existingPolicy, recursive: prefs.recursive };
     const token = ++this.scanToken;
     this.phase = 'scanning';
     this.notice = null;
+    this.cleanupProblems = [];
     this.items = [];
     this.summary = null;
+    this.planOptions = null;
+    this.planId += 1;
     this.changed();
     try {
-      const listings = await adapter.enumerate(this.recursive);
-      if (token !== this.scanToken) return;
-      const items: BatchItem[] = [];
-      const summary: PlanSummary = {
-        directories: listings.length,
-        toConvert: 0,
-        alreadyConverted: 0,
-        replacing: 0,
-        renamed: 0,
-        ignored: 0,
-        totalInputBytes: 0,
-      };
-      for (const l of listings) {
-        const planned = plan(l.names, this.policy);
-        summary.ignored += l.names.filter((n) => !isInput(n)).length;
-        for (const p of planned) {
-          const bytes = l.sizes.get(p.input) ?? 0;
-          const plain = `${p.input.slice(0, p.input.lastIndexOf('.'))}.jpg`;
-          if (p.action === 'skip') summary.alreadyConverted += 1;
-          else {
-            summary.toConvert += 1;
-            summary.totalInputBytes += bytes;
-            if (p.action === 'replace') summary.replacing += 1;
-            if (p.output !== plain) summary.renamed += 1;
-          }
-          items.push({
-            id: items.length,
-            dir: l.path,
-            input: p.input,
-            output: p.output,
-            action: p.action,
-            inputBytes: bytes,
-            status: p.action === 'skip' ? 'skipped' : 'queued',
-            stage: -1,
-            fraction: 0,
-            error: null,
-            skipReason: p.action === 'skip' ? 'JPEG already exists' : null,
-            report: null,
-            outputBytes: 0,
-            attempts: 0,
-            startedAt: 0,
-            finishedAt: 0,
-          });
-        }
-      }
-      this.dirs = listings.map((l) => l.path);
-      this.items = items;
-      this.summary = summary;
+      const listings = await adapter.enumerate(options.recursive);
+      if (token !== this.scanToken || this.adapter !== adapter) return;
+      this.buildPlan(adapter, listings, options);
       this.phase = 'ready';
     } catch (e) {
-      if (token !== this.scanToken) return;
+      if (token !== this.scanToken || this.adapter !== adapter) return;
       const err = classifyFsError(e);
       this.phase = 'empty';
       this.notice =
@@ -226,7 +251,72 @@ export class BatchController {
           ? 'The browser did not allow reading this folder. Choose it again and allow access.'
           : `The folder could not be read: ${err.message}`;
     }
+    this.planId += 1;
     this.changed();
+  }
+
+  private buildPlan(
+    adapter: DirectoryAdapter,
+    listings: Awaited<ReturnType<DirectoryAdapter['enumerate']>>,
+    options: PlanOptions,
+  ): void {
+    const items: BatchItem[] = [];
+    const summary: PlanSummary = {
+      directories: listings.length,
+      toConvert: 0,
+      alreadyConverted: 0,
+      replacing: 0,
+      emptyLeftovers: 0,
+      renamed: 0,
+      ignored: 0,
+      totalInputBytes: 0,
+      largestInputBytes: 0,
+    };
+    for (const l of listings) {
+      const planned = plan(l.names, options.existingPolicy, l.dirs);
+      summary.ignored += l.names.filter((n) => !isInput(n)).length;
+      for (const p of planned) {
+        const bytes = l.sizes.get(p.input) ?? 0;
+        const plain = `${p.input.slice(0, p.input.lastIndexOf('.'))}.jpg`;
+        // An existing 0-byte JPEG is an interrupted write, not a conversion.
+        const emptyLeftover = p.action === 'skip' && l.sizes.get(p.output) === 0;
+        const action = emptyLeftover ? 'replace' : p.action;
+        if (action === 'skip') summary.alreadyConverted += 1;
+        else {
+          summary.toConvert += 1;
+          summary.totalInputBytes += bytes;
+          summary.largestInputBytes = Math.max(summary.largestInputBytes, bytes);
+          if (emptyLeftover) summary.emptyLeftovers += 1;
+          else if (action === 'replace') summary.replacing += 1;
+          if (p.output !== plain) summary.renamed += 1;
+        }
+        items.push({
+          id: items.length,
+          dir: l.path,
+          input: p.input,
+          output: p.output,
+          action,
+          emptyLeftover,
+          downloadName: p.output,
+          inputBytes: bytes,
+          status: action === 'skip' ? 'skipped' : 'queued',
+          stage: -1,
+          fraction: 0,
+          error: null,
+          skipReason: action === 'skip' ? 'JPEG already exists' : null,
+          report: null,
+          outputBytes: 0,
+          attempts: 0,
+          startedAt: 0,
+          finishedAt: 0,
+        });
+      }
+    }
+    if (!adapter.writesInPlace) assignDownloadNames(items);
+    this.dirs = listings.map((l) => l.path);
+    this.items = items;
+    this.summary = summary;
+    this.planOptions = options;
   }
 
   /** Forget the folder. */
@@ -236,6 +326,8 @@ export class BatchController {
     this.adapter = null;
     this.items = [];
     this.summary = null;
+    this.planOptions = null;
+    this.planId += 1;
     this.notice = null;
     this.phase = 'empty';
     this.changed();
@@ -244,60 +336,133 @@ export class BatchController {
   // ---------------------------------------------------------------- run
 
   /**
-   * Start converting with these settings. Call directly from the click
-   * handler: re-requesting folder access needs the user gesture.
+   * Start the planned batch with these settings. Call directly from the
+   * click handler (re-requesting folder access needs the user gesture).
+   * Returns false (and does nothing) when the plan does not match `prefs`.
    */
-  async start(settings: Settings): Promise<void> {
-    const adapter = this.adapter;
-    if (!adapter || (this.phase !== 'ready' && this.phase !== 'finished')) return;
-    const granted = await adapter.requestAccess();
-    if (!granted) {
-      this.notice = 'PixelPareto needs permission to write into the folder. Click Start again and allow editing.';
-      this.changed();
-      return;
-    }
-    this.settings = toWireSettings(settings);
-    this.notice = null;
+  start(settings: Settings, prefs: PlanOptions): boolean {
+    if (!this.adapter || this.phase !== 'ready') return false;
+    if (!this.planMatches(prefs)) return false;
+    this.runSettings = toWireSettings(settings);
     this.queue = this.items.filter((i) => i.status === 'queued').map((i) => i.id);
     this.completions = [];
-    this.runStartedAt = this.now();
-    this.windowStart = this.runStartedAt;
-    this.activeMsBeforePause = 0;
-    this.phase = 'running';
-    this.pauseReason = null;
-    this.changed();
+    this.clockAccumulated = 0;
+    void this.begin('ready', true);
+    return true;
+  }
 
-    try {
-      this.removedPartials = await adapter.removePartials(this.dirs);
-    } catch (e) {
-      const err = classifyFsError(e);
-      if (err.kind === 'permission') {
-        this.pauseFor('permission');
-        return;
-      }
-      this.notice = `Leftover temporary files could not be removed: ${err.message}`;
+  /** Continue a cancelled run: its remaining files, original plan and settings. */
+  continueRun(): void {
+    if (!this.adapter || this.phase !== 'cancelled' || !this.runSettings) return;
+    this.queue = this.items.filter((i) => i.status === 'queued').map((i) => i.id);
+    void this.begin('cancelled', false);
+  }
+
+  /** Queue failed files again (same settings as their run) and run them. */
+  retryFailed(): void {
+    const failed = this.items.filter((i) => i.status === 'failed');
+    if (failed.length === 0 || !(this.phase === 'finished' || this.phase === 'paused')) return;
+    for (const i of failed) {
+      i.status = 'queued';
+      i.error = null;
+      i.fraction = 0;
+      this.queue.push(i.id);
     }
-    this.ensurePool().pump();
+    if (this.phase === 'finished') void this.begin('finished', false);
+    else this.changed();
+  }
+
+  /**
+   * Common start path. The run ID and the 'starting' phase are set before
+   * the first await; every continuation re-checks them.
+   */
+  private async begin(previous: Phase, cleanStale: boolean): Promise<void> {
+    const adapter = this.adapter as DirectoryAdapter;
+    const run = ++this.runId;
+    this.phase = 'starting';
+    this.pauseReason = null;
+    this.notice = null;
+    this.cleanupProblems = [];
+    this.changed();
+    const stale = () => run !== this.runId || this.phase !== 'starting' || this.adapter !== adapter;
+    const backTo = (notice: string) => {
+      this.phase = previous;
+      this.notice = notice;
+      this.changed();
+    };
+
+    // Ask for access first: it must happen within the click's user activation.
+    const granted = await adapter.requestAccess();
+    if (stale()) return;
+    if (!granted) {
+      backTo('PixelPareto needs permission to edit the folder. Press Start again and allow editing.');
+      return;
+    }
+    const release = await this.acquireLock();
+    if (stale()) {
+      release?.();
+      return;
+    }
+    if (!release) {
+      backTo('Another PixelPareto tab is converting right now. Wait for it to finish or cancel it, then start here.');
+      return;
+    }
+    this.releaseLock = release;
+
+    if (cleanStale) {
+      try {
+        const r = await adapter.removeStalePartials(this.dirs, Date.now());
+        if (stale()) return;
+        if (r.failed.length)
+          this.cleanupProblems.push(...r.failed.map((f) => `Could not remove old temporary file ${f}`));
+      } catch (e) {
+        if (stale()) return;
+        const err = classifyFsError(e);
+        if (err.kind === 'permission') {
+          this.unlock();
+          backTo('The browser did not allow changes in this folder. Press Start again and allow editing.');
+          return;
+        }
+        this.cleanupProblems.push(`Old temporary files could not be checked: ${err.message}`);
+      }
+    }
+    this.phase = 'running';
+    this.startClock();
+    this.changed();
+    this.ensurePool().resume();
+  }
+
+  private unlock(): void {
+    this.releaseLock?.();
+    this.releaseLock = null;
   }
 
   private ensurePool(): WorkerPool<BatchItem> {
+    const size = this.deps.poolSize(this.summary?.largestInputBytes ?? 0);
     if (!this.pool) {
       this.pool = new WorkerPool<BatchItem>({
-        size: this.deps.poolSize(),
+        size,
         createWorker: this.deps.createWorker,
         next: () => this.nextItem(),
         run: (item, worker, signal) => this.process(item, worker, signal),
         onDrain: () => this.onDrain(),
+        onError: (item, e) => {
+          this.finishFailed(
+            item,
+            'worker-failed',
+            `The conversion worker failed: ${String((e as Error)?.message ?? e)}`,
+          );
+        },
       });
     } else {
-      this.pool.resize(this.deps.poolSize());
+      this.pool.resize(size);
     }
     return this.pool;
   }
 
   /** Apply a changed worker count to a running batch. */
   resizePool(): void {
-    this.pool?.resize(this.deps.poolSize());
+    this.pool?.resize(this.deps.poolSize(this.summary?.largestInputBytes ?? 0));
   }
 
   private nextItem(): BatchItem | undefined {
@@ -311,18 +476,20 @@ export class BatchController {
   }
 
   private onDrain(): void {
+    if (this.phase === 'paused') this.stopClock();
     if (this.phase === 'running' && this.queue.length === 0) {
       this.phase = 'finished';
-      this.activeMsBeforePause += this.now() - this.runStartedAt;
+      this.stopClock();
       this.pool?.releaseIdle();
+      this.unlock();
       this.changed();
     }
   }
 
   private async process(item: BatchItem, worker: ConvertWorker, signal: AbortSignal): Promise<void> {
     const adapter = this.adapter;
-    const settings = this.settings;
-    if (!adapter || !settings) return;
+    const settings = this.runSettings;
+    if (!adapter || !settings || signal.aborted) return;
     item.status = 'reading';
     item.stage = -1;
     item.fraction = 0;
@@ -334,9 +501,11 @@ export class BatchController {
     let file: File;
     try {
       if (item.action === 'write' && (await adapter.exists(item.dir, item.output))) {
+        if (signal.aborted) return;
         this.finishSkipped(item, 'A file with this name appeared after the folder was scanned');
         return;
       }
+      if (signal.aborted) return;
       file = await adapter.getFile(item.dir, item.input);
     } catch (e) {
       if (signal.aborted) return;
@@ -348,12 +517,19 @@ export class BatchController {
     item.status = 'converting';
     item.stage = 0;
     this.changed();
-    const outcome = await worker.convert({ name: item.input, input: file, settings }, (stage, fraction) => {
-      if (item.status !== 'converting') return;
-      item.stage = stage;
-      item.fraction = fraction;
-      this.changed();
-    });
+    let outcome: ConvertOutcome;
+    try {
+      outcome = await worker.convert({ name: item.input, input: file, settings }, (stage, fraction) => {
+        if (item.status !== 'converting') return;
+        item.stage = stage;
+        item.fraction = fraction;
+        this.changed();
+      });
+    } catch (e) {
+      if (signal.aborted) return;
+      this.finishFailed(item, 'worker-failed', `The conversion worker failed: ${String((e as Error)?.message ?? e)}`);
+      return;
+    }
     if (signal.aborted) return;
     if (!outcome.ok) {
       this.finishFailed(item, outcome.code, outcome.message);
@@ -366,10 +542,13 @@ export class BatchController {
     try {
       await adapter.writeOutput(item.dir, item.output, outcome.jpeg, {
         replace: item.action === 'replace',
+        expectEmpty: item.emptyLeftover,
         signal,
+        downloadName: item.downloadName,
       });
     } catch (e) {
-      if (signal.aborted) return;
+      // Aborted before publication: nothing was written; Cancel requeues it.
+      if (signal.aborted && isAbort(e)) return;
       const err = classifyFsError(e);
       if (err.kind === 'exists') {
         this.finishSkipped(item, 'A file with this name appeared after the folder was scanned');
@@ -378,18 +557,24 @@ export class BatchController {
       this.onFsError(item, err, 'write');
       return;
     }
-    if (signal.aborted) return;
+    // Published: record it even if Cancel arrived meanwhile.
+    const r = outcome.report;
     item.status = 'done';
-    item.report = outcome.report;
+    item.report = r;
     item.outputBytes = outcome.jpeg.byteLength;
     item.finishedAt = this.now();
-    const r = outcome.report;
-    this.completions.push({
+    this.recordCompletion({
       t: item.finishedAt,
-      bytes: item.inputBytes,
-      mp: (r.output.width * r.output.height) / 1e6,
+      bytes: r?.input?.bytes ?? item.inputBytes,
+      mp: r?.output ? (r.output.width * r.output.height) / 1e6 : 0,
     });
     this.changed();
+  }
+
+  private recordCompletion(c: Completion): void {
+    this.completions.push(c);
+    const from = c.t - THROUGHPUT_WINDOW_MS;
+    while (this.completions.length && (this.completions[0] as Completion).t < from) this.completions.shift();
   }
 
   private finishFailed(item: BatchItem, code: string, message: string): void {
@@ -429,13 +614,11 @@ export class BatchController {
   }
 
   private pauseFor(reason: PauseReason): void {
-    if (this.phase === 'running') {
-      this.activeMsBeforePause += this.now() - this.runStartedAt;
-    }
     if (this.phase === 'running' || this.phase === 'paused') {
       this.phase = 'paused';
       // A permission or disk problem outranks a user pause.
       if (this.pauseReason === null || this.pauseReason === 'user' || reason !== 'user') this.pauseReason = reason;
+      if ((this.pool?.inFlight ?? 0) === 0) this.stopClock();
     }
     this.pool?.pause();
     this.changed();
@@ -448,8 +631,10 @@ export class BatchController {
   /** Resume; for a permission pause call from a click handler (re-requests access). */
   async resume(): Promise<void> {
     if (this.phase !== 'paused' || !this.adapter) return;
+    const run = this.runId;
     if (this.pauseReason === 'permission') {
       const ok = await this.adapter.requestAccess();
+      if (run !== this.runId || this.phase !== 'paused') return;
       if (!ok) {
         this.notice = 'Access to the folder was not granted.';
         this.changed();
@@ -459,20 +644,18 @@ export class BatchController {
     this.notice = null;
     this.phase = 'running';
     this.pauseReason = null;
-    this.runStartedAt = this.now();
-    this.windowStart = this.runStartedAt;
-    this.completions = [];
+    this.startClock();
     this.changed();
     this.ensurePool().resume();
   }
 
   /**
-   * Stop now: terminate workers, discard in-flight results, remove partial
-   * files. Files already written stay; a new run skips them.
+   * Stop now: terminate workers, discard unpublished results, remove our
+   * partial files. JPEGs already published stay (and count as done).
    */
   async cancel(): Promise<void> {
-    if (!this.isBusy || this.phase === 'cancelling') return;
-    if (this.phase === 'running') this.activeMsBeforePause += this.now() - this.runStartedAt;
+    if (!(this.phase === 'running' || this.phase === 'paused')) return;
+    const adapter = this.adapter;
     this.phase = 'cancelling';
     this.changed();
     const pool = this.pool;
@@ -480,55 +663,49 @@ export class BatchController {
     this.queue = [];
     if (pool) {
       pool.pause();
-      await pool.cancel();
+      await pool.cancel(); // waits for in-flight publications to settle
       pool.dispose();
     }
+    this.stopClock();
     for (const item of this.items) {
       if (item.status === 'reading' || item.status === 'converting' || item.status === 'writing') {
         item.status = 'queued';
         item.stage = -1;
         item.fraction = 0;
+        item.attempts = Math.max(0, item.attempts - 1);
       }
     }
     try {
-      await this.adapter?.removePartials(this.dirs);
-    } catch {
-      // Best effort; the next run removes them too.
+      const r = (await adapter?.removeOwnPartials()) ?? { removed: 0, failed: [] };
+      for (const f of r.failed) this.cleanupProblems.push(`Could not remove temporary file ${f}`);
+    } catch (e) {
+      this.cleanupProblems.push(`Temporary files could not be removed: ${classifyFsError(e).message}`);
     }
     this.phase = 'cancelled';
     this.pauseReason = null;
+    this.unlock();
     this.changed();
   }
 
-  /** Queue failed files again (same settings) and run them. */
-  retryFailed(): void {
-    const failed = this.items.filter((i) => i.status === 'failed');
-    if (failed.length === 0 || !(this.phase === 'finished' || this.phase === 'paused')) return;
-    for (const i of failed) {
-      i.status = 'queued';
-      i.error = null;
-      i.fraction = 0;
-      this.queue.push(i.id);
-    }
-    if (this.phase === 'finished') {
-      this.phase = 'running';
-      this.runStartedAt = this.now();
-      this.windowStart = this.runStartedAt;
-      this.completions = [];
-      this.changed();
-      this.ensurePool().pump();
-    } else {
-      this.changed();
-    }
-  }
-
-  /** Release all workers (page unload, folder closed). */
+  /** Release all workers and the lock (page unload, folder closed). */
   dispose(): void {
     this.pool?.dispose();
     this.pool = null;
+    this.unlock();
   }
 
   // ---------------------------------------------------------------- stats
+
+  private startClock(): void {
+    this.clockStartedAt ??= this.now();
+  }
+
+  private stopClock(): void {
+    if (this.clockStartedAt !== null) {
+      this.clockAccumulated += this.now() - this.clockStartedAt;
+      this.clockStartedAt = null;
+    }
+  }
 
   stats(): Stats {
     const now = this.now();
@@ -551,7 +728,7 @@ export class BatchController {
       switch (i.status) {
         case 'done': {
           done += 1;
-          inputBytesDone += i.inputBytes;
+          inputBytesDone += i.report?.input?.bytes ?? i.inputBytes;
           outputBytesDone += i.outputBytes;
           finishedBytes += i.inputBytes;
           const m = i.report?.metrics;
@@ -577,30 +754,31 @@ export class BatchController {
         case 'queued':
           remainingBytes += i.inputBytes;
           break;
-        default:
+        default: {
           active += 1;
-          remainingBytes += i.inputBytes * (1 - Math.min(1, Math.max(0, itemProgress(i))));
-          finishedBytes += i.inputBytes * Math.min(1, Math.max(0, itemProgress(i)));
+          const p = Math.min(1, Math.max(0, itemProgress(i)));
+          remainingBytes += i.inputBytes * (1 - p);
+          finishedBytes += i.inputBytes * p;
+        }
       }
     }
     const total = this.items.length;
     const remaining = total - done - failed - skipped;
 
-    // Sliding window throughput.
-    const from = Math.max(this.windowStart, now - THROUGHPUT_WINDOW_MS);
-    const recent = this.completions.filter((c) => c.t >= from);
-    const span = Math.min(now - this.windowStart, THROUGHPUT_WINDOW_MS) / 1000;
-    const running = this.phase === 'running';
+    // Throughput over the last minute of wall-clock time.
+    const recent = this.completions.filter((c) => c.t >= now - THROUGHPUT_WINDOW_MS);
+    const first = recent[0];
+    const elapsedMs = this.clockAccumulated + (this.clockStartedAt === null ? 0 : now - this.clockStartedAt);
+    const span = Math.min(THROUGHPUT_WINDOW_MS, elapsedMs) / 1000;
     let mpPerSecond: number | null = null;
     let filesPerMinute: number | null = null;
     let etaSeconds: number | null = null;
-    if (recent.length > 0 && span > 0) {
+    if (first && span > 0) {
       mpPerSecond = recent.reduce((a, c) => a + c.mp, 0) / span;
       filesPerMinute = (recent.length / span) * 60;
       const bytesPerSecond = recent.reduce((a, c) => a + c.bytes, 0) / span;
-      if (running && bytesPerSecond > 0) etaSeconds = remainingBytes / bytesPerSecond;
+      if (this.phase === 'running' && bytesPerSecond > 0) etaSeconds = remainingBytes / bytesPerSecond;
     }
-    const elapsedMs = this.activeMsBeforePause + (running ? now - this.runStartedAt : 0);
     return {
       total,
       done,
@@ -624,10 +802,33 @@ export class BatchController {
   }
 }
 
+/**
+ * Download mode flattens subfolders into one downloads folder: when the same
+ * output name occurs in several directories, prefix those in subfolders with
+ * their path ("day1_print.jpg").
+ */
+export function assignDownloadNames(items: BatchItem[]): void {
+  const dirsByKey = new Map<string, Set<string>>();
+  for (const i of items) {
+    const k = key(i.output);
+    let s = dirsByKey.get(k);
+    if (!s) {
+      s = new Set();
+      dirsByKey.set(k, s);
+    }
+    s.add(i.dir.join('/'));
+  }
+  for (const i of items) {
+    if (i.dir.length > 0 && (dirsByKey.get(key(i.output))?.size ?? 0) > 1) {
+      (i as { downloadName: string }).downloadName = `${i.dir.join('_')}_${i.output}`;
+    }
+  }
+}
+
 /** Warnings to show for a finished file, including an unreached quality target. */
 export function reportWarnings(r: ConversionReport | null): string[] {
   if (!r) return [];
-  const out = [...r.warnings];
+  const out = [...(r.warnings ?? [])];
   const t = r.target;
   if (t && !t.reached) {
     const best = r.metrics ? ` (the chosen JPEG scores ${r.metrics.ssimulacra2.toFixed(1)})` : '';

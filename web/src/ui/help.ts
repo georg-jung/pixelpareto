@@ -18,7 +18,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Presets',
     body: () => [
       p(
-        'A preset sets quality, chroma subsampling, progressive mode, effort and adaptive quantization together. Changing any of those by hand shows "Custom". Presets never change metadata, color or measurement settings.',
+        'A preset sets quality, chroma subsampling, progressive mode and effort together. Changing any of those by hand shows "Custom". Presets never change metadata, color or measurement settings.',
       ),
       h(
         'ul',
@@ -30,11 +30,11 @@ export const HELP: Record<string, HelpTopic> = {
         li(b('High Fidelity'), ' — quality 95, full chroma (4:4:4). For prints, client deliveries and pixel-peeping.'),
         li(
           b('Fine Detail'),
-          ' — quality 92, 4:4:4, progressive search, maximum effort. Spends the most time to keep textures crisp at a moderate size.',
+          ' — quality 92, 4:4:4, progressive search, balanced effort. Keeps textures crisp; the scan search makes it slower to encode.',
         ),
         li(
           b('Compact'),
-          ' — quality 80, 4:2:0, progressive search, maximum effort. Small files for web galleries and messaging; artifacts may show in smooth gradients under scrutiny.',
+          ' — quality 80, 4:2:0, progressive search, balanced effort. Small files for web galleries and messaging; artifacts may show in smooth gradients under scrutiny.',
         ),
       ),
     ],
@@ -52,7 +52,10 @@ export const HELP: Record<string, HelpTopic> = {
       h(
         'ul',
         null,
-        li(b('~90'), ' — visually lossless for most photos at normal viewing.'),
+        li(
+          b('~90'),
+          ' — high quality: real 24 MP exports score SSIMULACRA2 ≈ 83–87; differences show only on close inspection.',
+        ),
         li(b('95 and above'), ' — for close scrutiny and printing.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
       ),
@@ -87,7 +90,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
         li(
           b('Search'),
-          ' — tries 64 scan scripts and keeps the smallest result: about 1–3% smaller, slower to encode.',
+          ' — tries 64 scan scripts and keeps the smallest result: about 1 % smaller, several times slower to encode.',
         ),
         li(
           b('Sequential'),
@@ -105,17 +108,9 @@ export const HELP: Record<string, HelpTopic> = {
         null,
         li(
           b('Fast'),
-          ' — adaptive quantization only. About 4× faster in the browser; files are roughly 2–3 % larger at the same measured quality.',
+          ' — skips trellis optimization: about 3× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need ~2–3 % more bytes.',
         ),
         li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
-      ),
-    ],
-  },
-  aq: {
-    title: 'Adaptive quantization',
-    body: () => [
-      p(
-        'Spends bits where eyes notice errors (smooth areas, edges) and saves them in busy texture where they would be masked. Leave it on; disable it only for comparisons with other encoders.',
       ),
     ],
   },
@@ -143,14 +138,17 @@ export const HELP: Record<string, HelpTopic> = {
       h(
         'ul',
         null,
-        li(b('ICC profile'), ' — the color profile. Keep it unless you know every viewer assumes sRGB.'),
+        li(
+          b('ICC profile'),
+          ' — the color profile. When off, sRGB JPEGs get none; a wide-gamut source (Display P3, Adobe RGB, ProPhoto) still keeps its profile under "Preserve", because its colors would be wrong without it.',
+        ),
         li(
           b('Camera & capture EXIF'),
           ' — capture date and time, camera, lens, exposure. Photo libraries such as Google Photos sort by EXIF DateTimeOriginal.',
         ),
         li(
           b('GPS location'),
-          ' — off by default for privacy. When off, coordinates are removed from EXIF and XMP, and textual location (city, state, country, sublocation) from XMP and IPTC. Anyone you send a photo with GPS data to can see where it was taken.',
+          ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation) from XMP and IPTC. Free text is not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
         ),
         li(b('XMP'), ' — title, caption, keywords, rating, creator and copyright as written by Lightroom.'),
         li(
@@ -173,14 +171,14 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Quality measurement',
     body: () => [
       p(
-        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Roughly doubles conversion time; off by default.',
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Roughly triples conversion time for 24 MP photos; off by default. In target mode the scores are always measured.',
       ),
       h(
         'ul',
         null,
         li(
           b('SSIMULACRA2'),
-          ' — a perceptual score: 90+ is visually lossless at normal viewing, 70–90 high quality, below 50 visibly degraded.',
+          ' — a perceptual score: 90+ is very hard to tell from the original at normal viewing, 70–90 high quality, below 50 visibly degraded.',
         ),
         li(
           b('PSNR'),
@@ -196,7 +194,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Target quality (SSIMULACRA2)',
     body: () => [
       p(
-        'Finds the smallest file that reaches this measured score. Several encodes per photo: expect 5–10× slower conversion.',
+        'Searches for a small file that reaches this measured score: up to 7 encodes and measurements per photo, keeping the smallest attempt that reaches the target. Expect 5–10× slower conversion.',
       ),
       p(
         'The Quality value becomes the starting point of the search. Automatic chroma uses 4:4:4 for targets of 75 and above.',
@@ -204,11 +202,11 @@ export const HELP: Record<string, HelpTopic> = {
       h(
         'ul',
         null,
-        li(b('90'), ' ≈ visually lossless at normal viewing.'),
+        li(b('90'), ' — very hard to tell from the original at normal viewing.'),
         li(b('83–87'), ' is what real Lightroom exports at quality 90 typically score.'),
       ),
       p(
-        'If a photo cannot reach the target within the search, the best attempt is kept and the file is flagged with a warning.',
+        'If no attempt reaches the target, the one with the highest score is kept and the file is flagged with a warning.',
       ),
     ],
   },
@@ -229,7 +227,7 @@ export const HELP: Record<string, HelpTopic> = {
         li(b('Replace'), ' — overwrite the existing JPEG.'),
       ),
       p(
-        'Originals are never modified. JPEGs are first written as hidden ".name.jpg.pixelpareto-partial" files and renamed when complete, so an interrupted batch never leaves a half-written JPEG under the final name.',
+        'Originals are never modified. JPEGs are first written as hidden ".name.jpg.….pixelpareto-partial" files and renamed when complete, so an interrupted batch does not leave a half-written JPEG under the final name. An empty JPEG left by an interrupted write is replaced, not skipped.',
       ),
     ],
   },

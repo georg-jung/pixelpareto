@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { jpegExif, readIfd0, TAG } from '../support/exif';
 import {
   type FileSpec,
   gotoApp,
@@ -7,6 +10,7 @@ import {
   inspectJpeg,
   listFolder,
   openFolder,
+  readBytes,
   setStoredPrefs,
   startAndFinish,
   writeFolder,
@@ -131,15 +135,23 @@ test('invalid files fail with a reason, valid ones succeed, retry works', async 
   await expect(page.locator('.failed-box')).toContainText('2 files failed');
 });
 
-test('cancel discards in-flight work and leaves no partial files', async ({ page }) => {
+test('cancel discards unfinished work, keeps foreign files, and Continue finishes without duplicates', async ({
+  page,
+}) => {
   await gotoApp(page);
   const files: FileSpec[] = [];
   for (let i = 0; i < 6; i++) files.push({ path: `big${i}.tif`, tiff: { width: 1400, height: 900, seed: i } });
-  files.push({ path: '.stale.jpg.pixelpareto-partial', text: 'left over from a crash' });
+  // A fresh partial of another writer (e.g. another run in progress) must survive.
+  files.push({ path: '.other.jpg.f00d-1.pixelpareto-partial', text: 'another writer' });
   files.push({ path: '.hidden-user-file', text: 'not ours' });
   await writeFolder(page, 'cancel', files);
-  // One worker, slow settings: the batch is still running when we cancel.
-  await setStoredPrefs(page, { workers: 1 }, { effort: 'max', progressive: 'search', measure: 'full' });
+  // One worker, slow settings (scan search + measurement): still running when we cancel.
+  // Keep both is the policy where a re-plan would duplicate finished files.
+  await setStoredPrefs(
+    page,
+    { workers: 1, existingPolicy: 'keepBoth' },
+    { progressive: 'search', measure: 'full', quality: 93 },
+  );
   await openFolder(page, 'cancel');
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'running');
@@ -147,23 +159,31 @@ test('cancel discards in-flight work and leaves no partial files', async ({ page
   await expect(page.locator('.counts')).toContainText(/^[1-5] done/, { timeout: 45_000 });
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'cancelled');
-  await expect(page.locator('.sum-title')).toHaveText(/Cancelled\./);
+  await expect(page.locator('.sum-title')).toHaveText(/Cancelled\. \d JPEGs? written\./);
 
-  const entries = await listFolder(page, 'cancel');
-  const names = entries.map((e) => e.path);
-  expect(names.filter((n) => n.endsWith('.pixelpareto-partial'))).toEqual([]);
+  const names = (await listFolder(page, 'cancel')).map((e) => e.path);
+  expect(names.filter((n) => n.endsWith('.pixelpareto-partial'))).toEqual(['.other.jpg.f00d-1.pixelpareto-partial']);
   expect(names).toContain('.hidden-user-file');
   const jpegs = names.filter((n) => n.endsWith('.jpg'));
   expect(jpegs.length).toBeGreaterThanOrEqual(1);
   expect(jpegs.length).toBeLessThan(6);
   for (const j of jpegs) expect(await inspectJpeg(page, 'cancel', j)).toMatchObject({ soi: true, eoi: true });
+  const summaryDone = Number((await page.locator('.sum-title').textContent())?.match(/(\d) JPEG/)?.[1]);
+  expect(summaryDone).toBe(jpegs.length);
 
-  // Continue converts the rest and skips what is done.
-  await setStoredPrefs(page, { workers: 4 });
-  await openFolder(page, 'cancel');
-  await expect(page.locator('.fact-main .fact-n')).toHaveText(String(6 - jpegs.length));
-  await startAndFinish(page);
-  expect((await listFolder(page, 'cancel')).filter((e) => e.path.endsWith('.jpg')).length).toBe(6);
+  // Continue (no reload, no rescan): the remaining files of the same plan.
+  await page.getByRole('button', { name: /^Continue \(\d+ left\)$/ }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 60_000 });
+  const after = (await listFolder(page, 'cancel')).map((e) => e.path);
+  expect(after.filter((n) => n.endsWith('.jpg'))).toEqual([
+    'big0.jpg',
+    'big1.jpg',
+    'big2.jpg',
+    'big3.jpg',
+    'big4.jpg',
+    'big5.jpg',
+  ]);
+  expect(after.filter((n) => n.endsWith('.pixelpareto-partial'))).toEqual(['.other.jpg.f00d-1.pixelpareto-partial']);
 });
 
 test('writes without FileSystemHandle.move (direct atomic write path)', async ({ page }) => {
@@ -223,4 +243,38 @@ test('target SSIMULACRA2 mode: quality is only the start, details show the searc
   expect(await inspectJpeg(page, 'target', 't.jpg')).toMatchObject({ soi: true, eoi: true, width: 160 });
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
   expect(stored.settings.targetSsimulacra2).toBe(80);
+});
+
+test('metadata of a Lightroom-style TIFF survives, GPS and place names do not', async ({ page }) => {
+  const fixture = readFileSync(
+    fileURLToPath(new URL('../../../crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif', import.meta.url)),
+  );
+  // The fixture really has GPS (else this test would prove nothing).
+  expect(readIfd0(new Uint8Array(fixture)).tags.has(TAG.GpsIfd)).toBe(true);
+  expect(fixture.includes('Exampletown')).toBe(true);
+
+  await gotoApp(page);
+  await writeFolder(page, 'meta', [{ path: 'lr.tif', base64: fixture.toString('base64') }]);
+  await openFolder(page, 'meta');
+  await startAndFinish(page);
+
+  const jpeg = await readBytes(page, 'meta', 'lr.jpg');
+  const exif = jpegExif(jpeg);
+  expect(exif).not.toBeNull();
+  expect(exif?.ascii(TAG.Make)).toBeTruthy();
+  expect(`${exif?.ascii(TAG.Make)} ${exif?.ascii(TAG.Model)}`).toContain('Fictional');
+  expect(exif?.tags.has(TAG.ExifIfd)).toBe(true);
+  expect(exif?.tags.has(TAG.GpsIfd)).toBe(false);
+  const text = Buffer.from(jpeg).toString('latin1');
+  expect(text).not.toContain('Exampletown');
+  expect(text).not.toMatch(/GPSLatitude|GPSLongitude/);
+  expect(text).toContain('<x:xmpmeta'); // XMP kept
+
+  await page.getByRole('button', { name: /lr\.tif ?, Done/ }).click();
+  const detail = page.locator('.tdetail');
+  await expect(detail).toContainText('Fictional Optics FX-1');
+  await expect(detail).toContainText('2024:06:01');
+  await expect(detail).toContainText('GPS location');
+  await expect(detail).toContainText(/Location\s*removed/);
+  await expect(detail).toContainText('ProPhoto RGB');
 });

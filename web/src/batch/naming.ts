@@ -61,9 +61,37 @@ export function isPartial(name: string): boolean {
   return name.startsWith('.') && name.endsWith(PARTIAL_SUFFIX);
 }
 
-/** Name of the temporary file for an output. */
+/** Name of the temporary file for an output (shared form, see naming.rs). */
 export function partialName(output: string): string {
   return `.${output}${PARTIAL_SUFFIX}`;
+}
+
+/** Longest file name component we create, in UTF-8 bytes (most file systems allow 255). */
+export const MAX_COMPONENT_BYTES = 240;
+
+function utf8Length(s: string): number {
+  return new TextEncoder().encode(s).length;
+}
+
+/** FNV-1a 32-bit, hex: a short stable stand-in for long names. */
+export function shortHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(s)) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Per-writer temporary name: `.<output>.<token>-<n>.pixelpareto-partial`, as
+ * the CLI does, so concurrent writers never share a partial. Falls back to a
+ * hashed stem when the name would exceed MAX_COMPONENT_BYTES.
+ */
+export function writerPartialName(output: string, token: string, n: number): string {
+  const full = partialName(`${output}.${token}-${n}`);
+  if (utf8Length(full) <= MAX_COMPONENT_BYTES) return full;
+  return partialName(`pp-${shortHash(output)}.jpg.${token}-${n}`);
 }
 
 function stem(name: string): string {
@@ -81,7 +109,16 @@ function numbered(baseStem: string, n: number): string {
  * `names` are *all* entry names in the directory (inputs, existing JPEGs,
  * anything else). Returns one entry per input, sorted by input name.
  */
-export function plan(names: readonly string[], policy: ExistingPolicy): Planned[] {
+export function plan(
+  names: readonly string[],
+  policy: ExistingPolicy,
+  /**
+   * Names of subdirectories (an extension over naming.rs): they occupy an
+   * output name but can never be skipped or replaced, so a clash always
+   * gets the next free number.
+   */
+  occupiedDirs: readonly string[] = [],
+): Planned[] {
   const inputs = [...new Set(names.filter(isInput))].sort(compareCodePoints);
 
   // Existing entries by key, keeping the actual name (first in byte order).
@@ -99,16 +136,18 @@ export function plan(names: readonly string[], policy: ExistingPolicy): Planned[
     baseCount.set(k, (baseCount.get(k) ?? 0) + 1);
   }
 
+  const dirKeys = new Set(occupiedDirs.map(key));
   const claimed = new Set<string>();
   const out: Planned[] = [];
   for (const input of inputs) {
     const base = `${stem(input)}.jpg`;
     const desiredStem = (baseCount.get(key(base)) ?? 0) > 1 ? input : stem(input);
 
-    // Rule 4: deterministic numbering among this batch's own outputs.
+    // Rule 4: deterministic numbering among this batch's own outputs
+    // (and, web extension, around directories of the same name).
     let candidate = `${desiredStem}.jpg`;
     let n = 2;
-    while (claimed.has(key(candidate))) {
+    while (claimed.has(key(candidate)) || dirKeys.has(key(candidate))) {
       candidate = numbered(desiredStem, n);
       n += 1;
     }
@@ -123,7 +162,7 @@ export function plan(names: readonly string[], policy: ExistingPolicy): Planned[
     } else if (policy === 'replace') {
       planned = { action: 'replace', input, output: actual };
     } else {
-      while (existing.has(key(candidate)) || claimed.has(key(candidate))) {
+      while (existing.has(key(candidate)) || claimed.has(key(candidate)) || dirKeys.has(key(candidate))) {
         candidate = numbered(desiredStem, n);
         n += 1;
       }

@@ -160,3 +160,21 @@ export async function setStoredPrefs(page: Page, prefs: Record<string, unknown>,
   await page.reload();
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
 }
+
+/** A file's bytes from OPFS. */
+export async function readBytes(page: Page, folder: string, path: string): Promise<Uint8Array> {
+  const b64 = await page.evaluate(
+    async ({ folder, path }) => {
+      let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+      const parts = path.split('/');
+      const name = parts.pop() as string;
+      for (const p of parts) dir = await dir.getDirectoryHandle(p);
+      const b = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      return btoa(s);
+    },
+    { folder, path },
+  );
+  return new Uint8Array(Buffer.from(b64, 'base64'));
+}

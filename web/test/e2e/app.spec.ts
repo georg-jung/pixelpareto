@@ -28,8 +28,38 @@ test('@layout starts, initializes the WASM engine and stays on its own origin', 
   await expect(page.locator('.engine')).toContainText('SIMD');
   await expect(page.getByText('Everything happens on this computer. No image ever leaves it.')).toBeVisible();
   await noHorizontalOverflow(page);
+  // The worker script is fetched and started from a blob: URL, so the page CSP applies to it.
+  const workerLoads = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .filter((e) => e.name.includes('convert.worker'))
+      .map((e) => (e as PerformanceResourceTiming).initiatorType),
+  );
+  expect(workerLoads).toContain('fetch');
   expect(errors).toEqual([]);
   expect(foreign).toEqual([]);
+});
+
+test('@layout keyboard: Tab walks the file rows in order across the virtualized window', async ({ page }) => {
+  await gotoApp(page);
+  const files = Array.from({ length: 60 }, (_, i) => ({
+    path: `f${String(i).padStart(3, '0')}.tif`,
+    text: 'placeholder, not converted in this test',
+  }));
+  await writeFolder(page, 'many', files);
+  await openFolder(page, 'many');
+  const first = page.getByRole('button', { name: /^f000\.tif/ });
+  await first.focus();
+  for (let i = 1; i <= 40; i++) {
+    await page.keyboard.press('Tab');
+    const name = await page.evaluate(() => document.activeElement?.textContent ?? '');
+    expect(name).toContain(`f${String(i).padStart(3, '0')}.tif`);
+  }
+  for (let i = 39; i >= 30; i--) {
+    await page.keyboard.press('Shift+Tab');
+    const name = await page.evaluate(() => document.activeElement?.textContent ?? '');
+    expect(name).toContain(`f${String(i).padStart(3, '0')}.tif`);
+  }
 });
 
 test('@layout accessibility: no serious or critical axe violations', async ({ page }) => {
@@ -116,10 +146,14 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
   writeFileSync(join(dir, 'second.tif'), makeTiff({ width: 60, height: 80, seed: 2 }));
   writeFileSync(join(dir, 'second.jpg'), 'existing');
   writeFileSync(join(dir, 'nested', 'third.tif'), makeTiff({ width: 40, height: 40, seed: 3 }));
+  writeFileSync(join(dir, 'nested', 'first.tif'), makeTiff({ width: 40, height: 30, seed: 4 }));
   await page.locator('#folder-input').setInputFiles(dir);
 
-  await expect(page.locator('.dest')).toContainText('downloaded');
+  await expect(page.locator('.dest')).toContainText('offered as a download');
   await expect(page.locator('.fact-main .fact-n')).toHaveText('1');
+  // With subfolders, equal names from different folders get distinct download names.
+  await page.getByRole('switch', { name: 'Include subfolders' }).check();
+  await expect(page.locator('.fact-main .fact-n')).toHaveText('3');
   const downloads: { name: string; bytes: Buffer }[] = [];
   page.on('download', async (d) => {
     const path = await d.path();
@@ -127,9 +161,10 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
     downloads.push({ name: d.suggestedFilename(), bytes: readFileSync(path) });
   });
   await startAndFinish(page);
-  await expect.poll(() => downloads.length).toBe(1);
-  expect(downloads[0]?.name).toBe('first.jpg');
-  expect([...(downloads[0]?.bytes.subarray(0, 2) ?? [])]).toEqual([0xff, 0xd8]);
+  await expect(page.locator('.sum-title')).toHaveText(/Offered 3 JPEGs for download/);
+  await expect.poll(() => downloads.length).toBe(3);
+  expect(downloads.map((d) => d.name).sort()).toEqual(['first.jpg', 'nested_first.jpg', 'third.jpg']);
+  for (const d of downloads) expect([...d.bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);
   expect(foreign).toEqual([]);
 });
 

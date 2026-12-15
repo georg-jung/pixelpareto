@@ -27,20 +27,25 @@ export function readDrop(dt: DataTransfer, preferHandles: boolean): Promise<Drop
   const items = [...dt.items].filter((i) => i.kind === 'file');
   if (items.length === 0) return Promise.resolve({ kind: 'none', reason: 'Nothing to open was dropped.' });
 
+  // Capture everything during the event: items are inaccessible afterwards.
+  const entries = items.map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => e !== null);
   if (preferHandles && typeof (items[0] as ItemWithHandle).getAsFileSystemHandle === 'function') {
     const pending = items.map((i) => (i as ItemWithHandle).getAsFileSystemHandle?.() ?? Promise.resolve(null));
-    return Promise.all(pending).then((handles) => {
-      const dir = handles.find((h) => h?.kind === 'directory');
-      if (dir) return { kind: 'directory', handle: dir as unknown as DirHandleLike };
-      return {
-        kind: 'none',
-        reason:
-          'Drop a folder, not individual files: PixelPareto writes the JPEGs into the folder next to the originals.',
-      };
-    });
+    return Promise.all(pending).then(
+      (handles): DropResult | Promise<DropResult> => {
+        const dirs = handles.filter((h) => h?.kind === 'directory');
+        if (dirs.length === 1) return { kind: 'directory', handle: dirs[0] as unknown as DirHandleLike };
+        if (dirs.length > 1) return { kind: 'none', reason: 'Drop one folder at a time.' };
+        return {
+          kind: 'none',
+          reason:
+            'Drop a folder, not individual files: PixelPareto writes the JPEGs into the folder next to the originals.',
+        };
+      },
+      // The handle API failed: fall back to reading the entries (download mode).
+      () => collectEntries(entries),
+    );
   }
-
-  const entries = items.map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => e !== null);
   return collectEntries(entries);
 }
 

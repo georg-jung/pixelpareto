@@ -4,7 +4,7 @@
  */
 
 import { BatchController } from '../batch/controller';
-import { autoPoolSize } from '../batch/pool';
+import { autoPoolSize, TYPICAL_INPUT_BYTES } from '../batch/pool';
 import type { Capabilities } from '../capabilities';
 import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
@@ -40,8 +40,11 @@ export interface App {
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
-  const autoWorkers = autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory);
-  const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
+  const autoWorkersFor = (largestInputBytes: number) =>
+    autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory, largestInputBytes || TYPICAL_INPUT_BYTES);
+  const poolSize = (largestInputBytes: number) =>
+    prefs.workers === 'auto' ? autoWorkersFor(largestInputBytes) : prefs.workers;
+  let engineFailed = false;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
@@ -73,8 +76,11 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
 
   async function openAdapter(adapter: DirectoryAdapter): Promise<void> {
     if (controller.isBusy) return;
+    openGen += 1;
     await controller.open(adapter, prefs);
   }
+  /** Bumped by every folder selection; slower earlier selections are dropped. */
+  let openGen = 0;
 
   async function openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void> {
     await openAdapter(new FsaAdapter(handle, options));
@@ -92,9 +98,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         (handle) => openDirectoryHandle(handle),
         (e: unknown) => {
           if ((e as { name?: string })?.name === 'AbortError') return;
-          controller.notice = `The folder could not be opened: ${String((e as Error)?.message ?? e)}`;
-          controller.version += 1;
-          schedule();
+          controller.setNotice(`The folder could not be opened: ${String((e as Error)?.message ?? e)}`);
         },
       );
     } else {
@@ -102,30 +106,43 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     }
   }
 
+  /** The single drop handler (drop zone and window). Called synchronously from the event. */
   function handleDrop(dt: DataTransfer): void {
     if (controller.isBusy) return;
-    void readDrop(dt, caps.dropHandles && caps.directoryPicker).then(async (r) => {
-      if (r.kind === 'directory') await openDirectoryHandle(r.handle);
-      else if (r.kind === 'files') await openAdapter(fallbackFromDrop(r));
-      else {
-        controller.notice = r.reason;
-        controller.version += 1;
-        schedule();
-      }
-    });
+    const gen = ++openGen;
+    readDrop(dt, caps.dropHandles && caps.directoryPicker).then(
+      async (r) => {
+        if (gen !== openGen || controller.isBusy) return;
+        if (r.kind === 'directory') await openDirectoryHandle(r.handle);
+        else if (r.kind === 'files') await openAdapter(fallbackFromDrop(r));
+        else controller.setNotice(r.reason);
+      },
+      (e: unknown) => {
+        if (gen !== openGen) return;
+        controller.setNotice(`The dropped folder could not be opened: ${String((e as Error)?.message ?? e)}`);
+      },
+    );
   }
 
   function start(): void {
-    void controller.start(settings);
+    if (engineFailed) {
+      controller.setNotice(
+        'The encoder could not be started, so nothing can be converted. Reload the page to try again.',
+      );
+      return;
+    }
+    if (controller.start(settings, prefs)) return;
+    if (controller.phase === 'ready' && !controller.planMatches(prefs)) {
+      void controller.rescan(prefs).then(() => {
+        controller.setNotice(
+          'The options changed since this plan was made. The plan was updated; review it and press Start.',
+        );
+      });
+    }
   }
 
-  function startAgain(): void {
-    void (async () => {
-      await controller.rescan(prefs);
-      if (controller.phase === 'ready' && (controller.summary?.toConvert ?? 0) > 0 && controller.adapter) {
-        await controller.start(settings);
-      }
-    })();
+  function checkAgain(): void {
+    void controller.rescan(prefs);
   }
 
   function settingsSummary(): string {
@@ -155,10 +172,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       persist();
       panel.sync();
       if (resize) controller.resizePool();
-      if (
-        rescan &&
-        (controller.phase === 'ready' || controller.phase === 'finished' || controller.phase === 'cancelled')
-      ) {
+      // A plan in view (or being made) must always match the options shown.
+      if (rescan && (controller.phase === 'ready' || controller.phase === 'scanning')) {
         void controller.rescan(prefs);
       }
     },
@@ -167,10 +182,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       prefs = defaultPrefs();
       store.clear();
       panel.sync();
-      if (controller.phase === 'ready') void controller.rescan(prefs);
+      if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
       schedule(true);
     },
-    autoWorkers,
+    autoWorkers: autoWorkersFor(0),
   });
 
   const batch = batchView({
@@ -179,8 +194,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     chooseFolder,
     handleDrop,
     start,
-    startAgain,
-    closeFolder: () => controller.close(),
+    checkAgain,
+    continueRun: () => controller.continueRun(),
     settingsSummary,
     fallbackInput,
   });
@@ -222,7 +237,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         'div',
         { class: 'banner', role: 'note' },
         h('strong', null, 'Download mode. '),
-        'This browser cannot write into folders, so every JPEG is downloaded individually when it is ready (your browser may ask to allow multiple downloads). For writing JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
+        'This browser cannot write into folders, so every JPEG is offered as a download when it is ready (your browser may ask to allow multiple downloads, and decides where they are saved). It may call choosing a folder an "upload"; nothing leaves this computer. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
       ),
     );
   }
@@ -269,6 +284,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
+    panel.setAutoWorkers(autoWorkersFor(controller.summary?.largestInputBytes ?? 0));
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
   }
@@ -285,6 +301,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       e.preventDefault();
     }
   });
+  window.addEventListener('pagehide', () => controller.dispose());
   // Don't let a folder dropped outside the zone navigate away.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
@@ -311,6 +328,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         probe.terminate();
       },
       (e: unknown) => {
+        engineFailed = true;
         engine.textContent = 'engine failed';
         engine.dataset.state = 'failed';
         document.body.dataset.engine = 'failed';

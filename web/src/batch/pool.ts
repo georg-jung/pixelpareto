@@ -18,24 +18,42 @@ export interface PoolOptions<J> {
   run: (job: J, worker: ConvertWorker, signal: AbortSignal) => Promise<void>;
   /** Called whenever nothing is in flight any more (after a job or an empty pump). */
   onDrain?: () => void;
+  /**
+   * A job could not run: the worker could not be created, or `run` threw
+   * while not cancelled. The job is not retried automatically.
+   */
+  onError?: (job: J, error: unknown) => void;
 }
 
-/** Bytes of memory a worker needs for a 24 MP 16-bit TIFF, conservatively. */
-export const BYTES_PER_WORKER = 1024 ** 3;
 export const MAX_AUTO_WORKERS = 6;
+/** Largest input assumed before a folder was scanned: a 24 MP 16-bit RGB TIFF. */
+export const TYPICAL_INPUT_BYTES = 144_000_000;
 
 /**
- * Default pool size: one core left for the page, bounded by memory (when the
- * browser reports it via `navigator.deviceMemory`, which is capped at 8) and
- * by MAX_AUTO_WORKERS.
+ * Peak memory of one worker for an input of this size: ~100 MB of fixed
+ * overhead plus ~17 bytes per pixel, with pixels estimated as bytes / 6
+ * (uncompressed 16-bit RGB; compressed TIFFs underestimate, which the
+ * generous budget below absorbs). Matches ~0.5 GB measured for 24 MP.
  */
-export function autoPoolSize(hardwareConcurrency: number | undefined, deviceMemoryGb: number | undefined): number {
+export function estimateWorkerBytes(largestInputBytes: number): number {
+  return 100 * 1024 ** 2 + 17 * (largestInputBytes / 6);
+}
+
+/**
+ * Default pool size: one core left for the page, at most MAX_AUTO_WORKERS,
+ * and workers × estimated peak ≤ max(1 GB, half the device memory).
+ * `navigator.deviceMemory` is capped at 8 (GB) and absent outside Chromium;
+ * 8 is assumed when it is missing.
+ */
+export function autoPoolSize(
+  hardwareConcurrency: number | undefined,
+  deviceMemoryGb: number | undefined,
+  largestInputBytes: number = TYPICAL_INPUT_BYTES,
+): number {
   const cpu = Math.max(1, (hardwareConcurrency ?? 4) - 1);
-  // Leave about 1 GB for the page and the browser itself.
-  const mem =
-    deviceMemoryGb && deviceMemoryGb > 0
-      ? Math.max(1, Math.floor((deviceMemoryGb * 1024 ** 3) / BYTES_PER_WORKER) - 1)
-      : MAX_AUTO_WORKERS;
+  const gb = deviceMemoryGb && deviceMemoryGb > 0 ? deviceMemoryGb : 8;
+  const budget = Math.max(1024 ** 3, 0.5 * gb * 1024 ** 3);
+  const mem = Math.max(1, Math.floor(budget / estimateWorkerBytes(Math.max(0, largestInputBytes))));
   return Math.max(1, Math.min(cpu, mem, MAX_AUTO_WORKERS));
 }
 
@@ -60,19 +78,6 @@ export class WorkerPool<J> {
     return this.running.size;
   }
 
-  get isPaused(): boolean {
-    return this.paused;
-  }
-
-  get capacity(): number {
-    return this.size;
-  }
-
-  /** Jobs currently running, in start order. */
-  get jobs(): J[] {
-    return [...this.running.keys()];
-  }
-
   /** Start as many jobs as there are free slots. */
   pump(): void {
     if (this.disposed) return;
@@ -89,18 +94,25 @@ export class WorkerPool<J> {
   }
 
   private start(job: J): void {
-    const worker = this.acquire();
+    let worker: ConvertWorker;
+    try {
+      worker = this.acquire();
+    } catch (e) {
+      this.opts.onError?.(job, e);
+      return;
+    }
     const ctrl = new AbortController();
     const entry: Running = { worker, ctrl, done: Promise.resolve() };
     this.running.set(job, entry);
     entry.done = (async () => {
       try {
         await this.opts.run(job, worker, ctrl.signal);
-      } catch {
-        // `run` reports its own failures; a throw here is a cancelled job.
+      } catch (e) {
+        // A rejection with a live signal is a failure, not a cancellation.
+        if (!ctrl.signal.aborted) this.opts.onError?.(job, e);
       } finally {
         this.running.delete(job);
-        if (ctrl.signal.aborted || this.disposed || (worker as { broken?: boolean }).broken) {
+        if (ctrl.signal.aborted || this.disposed || worker.broken) {
           worker.terminate();
         } else if (this.idle.length + this.running.size < this.size) {
           this.idle.push(worker);

@@ -39,6 +39,8 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
+  /** Update the worker count "Auto" stands for (depends on the planned images). */
+  setAutoWorkers(n: number): void;
 }
 
 interface Option<T extends string> {
@@ -284,16 +286,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         (v) => updS({ effort: v }),
         { topic: 'effort' },
       ),
-      h(
-        'div',
-        { class: 'field field-inline' },
-        toggle(
-          'Adaptive quantization',
-          () => st().adaptiveQuantization,
-          (v) => updS({ adaptiveQuantization: v }),
-        ),
-        helpButton('aq', 'Adaptive quantization'),
-      ),
       targetField(),
     ),
   );
@@ -377,9 +369,13 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     h(
       'div',
       { class: 'toggles' },
-      md('icc', 'ICC profile'),
+      md('icc', 'ICC profile', 'Off: none for sRGB; wide-gamut sources keep theirs unless converted to sRGB.'),
       md('exif', 'Camera & capture EXIF'),
-      md('location', 'GPS location', 'Off: coordinates and place names are removed.'),
+      md(
+        'location',
+        'GPS location',
+        'Off: coordinates and place fields are removed (not places typed into captions or keywords).',
+      ),
       md('xmp', 'XMP (title, keywords, rating, copyright)'),
       md('editHistory', 'Edit history (Lightroom develop settings)'),
       md('iptc', 'IPTC'),
@@ -397,7 +393,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       'Measure SSIMULACRA2 & PSNR',
       () => st().measure === 'full',
       (v) => updS({ measure: v ? 'full' : 'off' }),
-      'Roughly doubles conversion time.',
+      'Roughly triples conversion time for 24 MP photos. Always on in target mode.',
     ),
   );
 
@@ -415,10 +411,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
 
   // ---------------------------------------------------------- batch prefs
   const workersId = nextId('workers');
+  const autoOption = h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`);
   const workers = h(
     'select',
     { id: workersId, class: 'select mono' },
-    h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`),
+    autoOption,
     ...Array.from({ length: MAX_WORKERS }, (_, i) => h('option', { value: String(i + 1) }, String(i + 1))),
   );
   workers.addEventListener('change', () => {
@@ -487,6 +484,9 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     el,
     sync() {
       for (const f of syncers) f();
+    },
+    setAutoWorkers(n: number) {
+      setText(autoOption, `Auto (${n})`);
     },
     setLocked(locked: boolean) {
       encoderFieldset.disabled = locked;
