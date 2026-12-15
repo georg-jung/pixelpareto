@@ -85,22 +85,29 @@ Encode stage only, one real 24 MP 16-bit export, single thread
 
 | | fast | balanced (default) |
 |---|---:|---:|
-| native (arm64) | 0.33 s | 1.52 s |
-| WASM SIMD128 in V8 (Node 26) | 0.67 s | 2.24 s |
+| native (arm64) | 0.28 s | 1.47 s |
+| WASM SIMD128 in V8 (Node 26) | 0.57 s | 2.10 s |
 
 Full conversion in WASM including decode (uncompressed TIFF: 12 ms) and
 metadata (2 ms) adds little. Throughput scales with Web Workers (one photo
-each): on 10 cores, 4 workers delivered 2.5× the single-worker rate in a
-loaded-machine run. With 5–6 workers a batch of 300 photos at default
+each): on 10 cores, 4 workers delivered 3.5× the single-worker rate
+(1.69 photos/s). With 5–6 workers a batch of 300 photos at default
 settings takes roughly 2–3 minutes. Quality measurement adds ~1.7 s native
 per 24 MP photo.
 
-Headroom: zenjpeg's trellis module (~6,000 lines) has no SIMD paths on any
-platform; DCT, color conversion and adaptive quantization are vectorized.
+Headroom (analysis with Gemini 4 Neon, verified where noted): ~70 % of
+balanced WASM time is zenjpeg's scalar AC trellis. On 24 MP 4:4:4 its
+faster rate-distortion trellis is skipped (raw-DCT cap 128 MiB) and an older
+implementation runs, which recomputes per-block constants and uses a dense
+O(n²) lookback. Upstream improvements (hoisting constants, sparse DP, SIMD)
+could make balanced encoding 2–3× faster on every platform. Also upstream:
+adaptive quantization is computed and then discarded in that path (verified:
+byte-identical output with AQ off).
 
 ## Memory
 
-Peak WebAssembly memory per worker: ~500 MB (synthetic ZIP TIFF) to ~560 MB
-(uncompressed Lightroom export, 144 MB file) for 24 MP 16-bit RGB. WASM
+Peak WebAssembly memory per worker: ~470 MB for an uncompressed 24 MP
+16-bit Lightroom export (144 MB file), after releasing the decoded pixels
+before the encoder's final pass (was 556 MB). WASM
 memory is never returned while a worker lives, so the web app sizes its pool
 from `navigator.deviceMemory` and core count.

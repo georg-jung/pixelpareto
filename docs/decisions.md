@@ -40,24 +40,38 @@ checked to change output; see `tests/pipeline.rs::every_encoder_setting_changes_
   (`encode.rs`) is the only place that touches it, and tests fail if a
   setting stops having an effect after an update.
 
-## 2. 16-bit precision: the exact-EOTF carrier
+## 2. 16-bit precision: code values straight into the DCT
 
-**Decision.** Feed zenjpeg `RgbF32Linear` samples computed as
-`srgb_eotf(code_value)` with an exact (f64-derived) lookup table. zenjpeg
-applies the sRGB OETF internally at f32 precision before its YCbCr
-transform, which inverts our step.
+**Decision.** For RGB, convert the stored code values ourselves to planar
+f32 YCbCr (JFIF/BT.601 full-range matrix, on 0–255-scaled code values) and
+feed zenjpeg's planar encoder; for grayscale, feed `GrayF32Linear` computed
+as `srgb_eotf(code_value)` from an exact lookup table (zenjpeg applies the
+sRGB OETF internally at f32 precision, inverting it).
 
-**Why.** It gives the encoder the source's full 16-bit precision without an
-8-bit intermediate, and it makes the JPEG store the source's *code values*
-for any RGB color space (Adobe RGB, ProPhoto, …): the sRGB curve is only a
-numerical carrier, not a color interpretation. The ICC profile written into
-the JPEG says what the code values mean.
+**Why.** The encoder sees the source's full 16-bit precision with no 8-bit
+intermediate. JPEG's YCbCr transform is defined on code values, so this is
+exact for every RGB color space (Adobe RGB, ProPhoto, …); the ICC profile
+written into the JPEG says what the code values mean. The planar path also
+avoids a transfer-function round trip and zenjpeg's float RGB→YCbCr
+converter, which has NEON/AVX2 paths but runs scalar on wasm32.
+
+**Pitfall.** zenjpeg 0.9 documents planar input as Y 0–255 and centered
+chroma, but it expects *all* planes centered (Y − 128); the documented
+convention produces garbage (PSNR 6 dB).
 
 **Evidence.** Spike on a smooth 16-bit gradient at q90: 60.9 dB PSNR in the
-smooth area via the carrier vs 53.6 dB with 8-bit input (max error 0.8/255
-vs 2.2/255), at a slightly *smaller* file. Regression test:
-`tests/pipeline.rs::sixteen_bit_precision_reaches_the_encoder` and
+smooth area via full-precision input vs 53.6 dB with 8-bit input (max error
+0.8/255 vs 2.2/255) at a slightly smaller file. Planar vs the earlier
+RGB-f32 carrier on real 24 MP exports, all chroma modes and both efforts:
+bytes within 0.01 %, SSIMULACRA2 within 0.03; encode 15 % faster with fast
+effort and 3–6 % with balanced (native and WASM). Regression tests:
+`tests/pipeline.rs::sixteen_bit_precision_reaches_the_encoder`,
 `gamma_encoded_values_are_preserved_not_reinterpreted`.
+
+**Memory.** When neither measurement nor target search needs the pixels
+afterwards, the decoded samples are released before zenjpeg's final
+entropy pass (`encode::encode_owned`): peak WASM memory per worker for a
+24 MP 16-bit export fell from 556 MB to 469 MB.
 
 ## 3. Color: identify profiles by what they do; compact CC0 profiles
 

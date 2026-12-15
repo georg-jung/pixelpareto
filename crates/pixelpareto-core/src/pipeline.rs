@@ -172,22 +172,32 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     hooks.progress(Stage::Encode, 0.0);
     let t = hooks.now_ms();
     let mut params = EncodeParams::from_settings(settings, image.channels == 1);
-    let pixels = EncodeInput {
-        width: image.width,
-        height: image.height,
-        channels: image.channels,
-        samples: &image.samples,
-    };
     let mut target_report = None;
     let mut target_metrics = None;
     let bare = match settings.target_ssimulacra2 {
-        None => encode::encode(&pixels, &params, &mut |f| hooks.progress(Stage::Encode, f))?,
+        // Nothing needs the pixels after encoding: release them before the
+        // encoder's memory peak.
+        None if settings.measure == Measure::Off => {
+            let samples =
+                std::mem::replace(&mut image.samples, crate::decode::Samples::U8(Vec::new()));
+            encode::encode_owned(
+                image.width,
+                image.height,
+                image.channels,
+                samples,
+                &params,
+                &mut |f| hooks.progress(Stage::Encode, f),
+            )?
+        }
+        None => encode::encode(&view(&image), &params, &mut |f| {
+            hooks.progress(Stage::Encode, f)
+        })?,
         Some(t) => {
             // Chroma is fixed for the whole search (see target.rs).
             if params.chroma.is_some() {
                 params.chroma = Some(crate::target::resolve_chroma(settings.chroma, t));
             }
-            let r = crate::target::search(&pixels, &params, t, &mut |f| {
+            let r = crate::target::search(&view(&image), &params, t, &mut |f| {
                 hooks.progress(Stage::Encode, f)
             })?;
             params = r.params;
@@ -227,7 +237,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     } else if settings.measure == Measure::Full {
         hooks.progress(Stage::Measure, 0.0);
         let t = hooks.now_ms();
-        let m = metrics::measure(&pixels, &jpeg)?;
+        let m = metrics::measure(&view(&image), &jpeg)?;
         timings.measure = hooks.now_ms() - t;
         Some(m)
     } else {
@@ -268,4 +278,14 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
         warnings,
     };
     Ok(Conversion { jpeg, report })
+}
+
+/// The encoder's view of an upright, color-processed image.
+fn view(img: &crate::decode::DecodedImage) -> EncodeInput<'_> {
+    EncodeInput {
+        width: img.width,
+        height: img.height,
+        channels: img.channels,
+        samples: &img.samples,
+    }
 }

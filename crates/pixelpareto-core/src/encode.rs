@@ -19,7 +19,7 @@
 
 use zenjpeg::encoder::{
     ChromaSubsampling, EncoderConfig, OptimizationPreset, PixelLayout, ProgressiveScanMode,
-    Unstoppable,
+    Unstoppable, YCbCrPlanes,
 };
 
 use crate::color::{carrier_lut8, carrier_lut16};
@@ -27,7 +27,7 @@ use crate::decode::Samples;
 use crate::settings::{Chroma, Effort, Progressive, Settings};
 use crate::{Error, Result};
 
-/// Rows converted and pushed per step. Bounds the f32 staging buffer to
+/// Rows converted and pushed per step. Bounds the f32 staging buffers to
 /// `64 × width × 12` bytes (4.6 MB at 6000 px).
 const BAND_ROWS: usize = 64;
 
@@ -108,6 +108,55 @@ pub fn encode(
     params: &EncodeParams,
     progress: &mut dyn FnMut(f32),
 ) -> Result<Vec<u8>> {
+    push_all(input, params, progress)?.finish()
+}
+
+/// Like [`encode`], but takes ownership of the samples and frees them before
+/// the encoder's final pass (entropy coding of all buffered coefficients),
+/// which is where peak memory occurs: saves the size of the decoded image
+/// (144 MB for 24 MP 16-bit RGB) at the peak.
+pub fn encode_owned(
+    width: u32,
+    height: u32,
+    channels: u8,
+    samples: Samples,
+    params: &EncodeParams,
+    progress: &mut dyn FnMut(f32),
+) -> Result<Vec<u8>> {
+    let pending = push_all(
+        &EncodeInput {
+            width,
+            height,
+            channels,
+            samples: &samples,
+        },
+        params,
+        progress,
+    )?;
+    drop(samples);
+    pending.finish()
+}
+
+/// An encoder that has received every row.
+enum Pending {
+    Bytes(zenjpeg::encoder::BytesEncoder),
+    Planar(zenjpeg::encoder::YCbCrPlanarEncoder),
+}
+
+impl Pending {
+    fn finish(self) -> Result<Vec<u8>> {
+        match self {
+            Pending::Bytes(e) => e.finish().map_err(enc_err),
+            Pending::Planar(e) => e.finish().map_err(enc_err),
+        }
+    }
+}
+
+fn push_all(
+    input: &EncodeInput<'_>,
+    params: &EncodeParams,
+    progress: &mut dyn FnMut(f32),
+) -> Result<Pending> {
     let (w, h, c) = (
         input.width as usize,
         input.height as usize,
@@ -123,42 +172,120 @@ pub fn encode(
             "grayscale settings for a color image (or vice versa)".into(),
         ));
     }
-    let layout = if c == 1 {
-        PixelLayout::GrayF32Linear
-    } else {
-        PixelLayout::RgbF32Linear
-    };
+    if c == 3 {
+        return push_ycbcr(input, params, progress);
+    }
+
+    // Grayscale: zenjpeg has no planar gray input, so use the exact-EOTF
+    // carrier into its linear f32 layout (see color.rs).
     let mut encoder = params
         .config()
-        .encode_from_bytes(input.width, input.height, layout)
+        .encode_from_bytes(input.width, input.height, PixelLayout::GrayF32Linear)
         .map_err(enc_err)?;
-
-    let row_samples = w * c;
-    let mut band: Vec<u8> = Vec::new();
-    band.try_reserve_exact(BAND_ROWS * row_samples * 4)
+    let mut band: Vec<f32> = Vec::new();
+    band.try_reserve_exact(BAND_ROWS * w)
         .map_err(|_| Error::OutOfMemory("encoder staging buffer".into()))?;
     let mut y = 0;
     while y < h {
         let rows = BAND_ROWS.min(h - y);
-        let range = y * row_samples..(y + rows) * row_samples;
+        let range = y * w..(y + rows) * w;
         band.clear();
         match input.samples {
             Samples::U16(v) => {
                 let lut = carrier_lut16();
-                for &s in &v[range] {
-                    band.extend_from_slice(&lut[usize::from(s)].to_ne_bytes());
-                }
+                band.extend(v[range].iter().map(|&s| lut[usize::from(s)]));
             }
             Samples::U8(v) => {
                 let lut = carrier_lut8();
-                for &s in &v[range] {
-                    band.extend_from_slice(&lut[usize::from(s)].to_ne_bytes());
-                }
+                band.extend(v[range].iter().map(|&s| lut[usize::from(s)]));
             }
         }
-        encoder.push_packed(&band, Unstoppable).map_err(enc_err)?;
+        encoder
+            .push_packed(bytemuck::cast_slice(&band), Unstoppable)
+            .map_err(enc_err)?;
         y += rows;
         progress(y as f32 / h as f32);
     }
-    encoder.finish().map_err(enc_err)
+    Ok(Pending::Bytes(encoder))
+}
+
+// JPEG (JFIF / BT.601 full-range) RGB → YCbCr on 0–255 code values.
+const KR: f32 = 0.299;
+const KG: f32 = 0.587;
+const KB: f32 = 0.114;
+
+/// RGB: convert stored code values to planar f32 YCbCr ourselves and feed
+/// zenjpeg's planar encoder. JPEG's YCbCr transform is defined on code
+/// values, so this is exact for every RGB color space, needs no transfer
+/// function at all, and skips zenjpeg's scalar (on wasm32) RGB→YCbCr path.
+///
+/// zenjpeg 0.9 expects all three planes *centered*: Y in −128..127 and
+/// Cb/Cr in −128..127 (its docs say Y 0..255, which produces garbage).
+/// Verified equivalent to the RGB path on real photos: bytes within 0.01 %,
+/// SSIMULACRA2 within 0.03 (docs/decisions.md #2).
+fn push_ycbcr(
+    input: &EncodeInput<'_>,
+    params: &EncodeParams,
+    progress: &mut dyn FnMut(f32),
+) -> Result<Pending> {
+    let (w, h) = (input.width as usize, input.height as usize);
+    let mut encoder = params
+        .config()
+        .encode_from_ycbcr_planar(input.width, input.height)
+        .map_err(enc_err)?;
+    let n = BAND_ROWS * w;
+    let mut planes: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for p in &mut planes {
+        p.try_reserve_exact(n)
+            .map_err(|_| Error::OutOfMemory("encoder staging buffer".into()))?;
+    }
+    let scale = match input.samples {
+        Samples::U16(_) => 255.0 / 65535.0,
+        Samples::U8(_) => 1.0,
+    };
+    let mut y = 0;
+    while y < h {
+        let rows = BAND_ROWS.min(h - y);
+        let range = y * w * 3..(y + rows) * w * 3;
+        for p in &mut planes {
+            p.clear();
+        }
+        let [py, pcb, pcr] = &mut planes;
+        let mut push = |r: f32, g: f32, b: f32| {
+            let (r, g, b) = (r * scale, g * scale, b * scale);
+            let luma = KR * r + KG * g + KB * b;
+            py.push(luma - 128.0);
+            pcb.push((b - luma) * (0.5 / (1.0 - KB)));
+            pcr.push((r - luma) * (0.5 / (1.0 - KR)));
+        };
+        match input.samples {
+            Samples::U16(v) => v[range]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .for_each(|p| push(f32::from(p[0]), f32::from(p[1]), f32::from(p[2]))),
+            Samples::U8(v) => v[range]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .for_each(|p| push(f32::from(p[0]), f32::from(p[1]), f32::from(p[2]))),
+        }
+        encoder
+            .push(
+                &YCbCrPlanes {
+                    y: &planes[0],
+                    y_stride: w,
+                    cb: &planes[1],
+                    cb_stride: w,
+                    cr: &planes[2],
+                    cr_stride: w,
+                },
+                rows,
+                Unstoppable,
+            )
+            .map_err(enc_err)?;
+        y += rows;
+        progress(y as f32 / h as f32);
+    }
+    Ok(Pending::Planar(encoder))
 }
