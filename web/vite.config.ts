@@ -1,6 +1,9 @@
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { buildPrecache } from './precache.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -29,11 +32,32 @@ function gitInfo(): { commit: string; modified: boolean } {
 
 const build = gitInfo();
 
+const serviceWorker: Plugin = {
+  name: 'pixelpareto-service-worker',
+  apply: 'build',
+  // Read the finished output so public/ files and worker chunks count too.
+  writeBundle({ dir }) {
+    if (!dir) throw new Error('Expected a Vite output directory');
+    const files: Record<string, Uint8Array> = {};
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const path = join(entry.parentPath, entry.name);
+      files[relative(dir, path).split(sep).join('/')] = readFileSync(path);
+    }
+    const worker = readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
+    const { version, urls } = buildPrecache(files, worker);
+    const header = `const VERSION = "${version}";\nconst PRECACHE = ${JSON.stringify(urls)};\n`;
+    writeFileSync(join(dir, 'sw.js'), header + worker);
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   // Relative asset URLs: the app works under any subpath (GitHub Pages,
   // Cloudflare static assets, a local folder served by any web server).
   base: './',
+  plugins: [serviceWorker],
   define: {
+    __HAS_LICENSES__: existsSync(new URL('./public/third-party-licenses.html', import.meta.url)),
     __APP_VERSION__: JSON.stringify(pkg.version),
     __GIT_COMMIT__: JSON.stringify(build.commit),
     __GIT_MODIFIED__: JSON.stringify(build.modified),

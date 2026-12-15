@@ -38,6 +38,17 @@ The core is synchronous, single-threaded per file and does no I/O except
 through byte slices, so it runs unchanged natively, in WASM and (later) in a
 Tauri app. Parallelism lives in the callers (CLI threads, web worker pool).
 
+## Offline web app
+
+On secure origins, production and test builds register `./sw.js` for the
+app's own directory. Vite hashes the worker source and static output and
+lists the files to cache, including the encoder, worker, licenses and
+Lightroom preset. Source maps are excluded. Only installation writes to
+the cache. The worker serves same-origin GETs for the app shell and listed
+assets. User files never pass through it. Updates wait for a user-requested
+reload or for the old tabs to close. Both the update button and the reload
+wait until the batch is idle, including cancellation cleanup.
+
 ## Contracts that span languages
 
 - **Settings JSON** (`settings.rs`): camelCase, unknown fields rejected,

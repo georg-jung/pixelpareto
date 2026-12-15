@@ -12,6 +12,7 @@ Google Photos or any other service.
 
 - **Local-first.** Everything runs in your browser via WebAssembly. No upload,
   no account, no analytics, no third-party requests.
+- **Works offline after the first visit.** Install PixelPareto from your browser’s address bar.
 - **Better compression at the same quality.** The encoder is
   [zenjpeg](https://github.com/imazen/zenjpeg): jpegli's perceptual adaptive
   quantization plus trellis coefficient optimization. On real Lightroom

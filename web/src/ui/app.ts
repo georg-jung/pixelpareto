@@ -10,6 +10,7 @@ import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
 import { type DirHandleLike, FsaAdapter, type FsaAdapterOptions } from '../fs/fsa';
 import type { DirectoryAdapter } from '../fs/types';
+import { registerPwa } from '../pwa';
 import {
   chromaLabel,
   defaultPrefs,
@@ -254,14 +255,16 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     ),
     h('div', { class: 'topbar-actions' }, guideBtn),
   );
+  const foot = footer(engine);
   root.replaceChildren(
     h('a', { class: 'skip', href: '#main' }, 'Skip to content'),
     header,
     banners,
     h('div', { class: 'layout' }, main, panel.el),
-    footer(engine),
+    foot,
     ...(fallbackInput ? [fallbackInput] : []),
   );
+  void registerPwa(controller, banners, foot);
   panel.sync();
 
   // ------------------------------------------------------------ render loop
