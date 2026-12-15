@@ -1,0 +1,17 @@
+/target/
+node_modules/
+/web/dist/
+/web/src/wasm/*.wasm
+/web/test-results/
+/web/playwright-report/
+/fixtures-generated/
+/bench-results/
+*.pixelpareto-partial
+.DS_Store
+*.log
+.env
+.env.*
+.vscode/
+.idea/
+coverage/
+lcov.info
