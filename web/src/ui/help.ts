@@ -226,7 +226,7 @@ export const HELP: Record<string, HelpTopic> = {
         li(b('Keep both'), ' — write the new JPEG as "name (2).jpg".'),
         li(
           b('Replace'),
-          ' — overwrite the existing JPEG. The choice is remembered; a Replace from an earlier visit is confirmed before anything is overwritten.',
+          ' — overwrite the existing JPEG. The choice is remembered; a Replace from an earlier visit is confirmed once per visit before JPEGs are overwritten.',
         ),
       ),
       p(

@@ -167,13 +167,13 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     const cancel = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Cancel');
     const confirm = h(
       'button',
-      { type: 'button', class: 'btn btn-primary btn-danger', id: 'confirm-replace', disabled: true },
+      { type: 'button', class: 'btn btn-primary btn-danger', disabled: true },
       'Replace and start',
     );
     const dlg = openDialog({
       title: 'Replace existing JPEGs?',
       body: [
-        h('p', null, `${fmt.plural(n, 'existing JPEG')} in this folder will be overwritten.`),
+        h('p', { id: 'replace-what' }, `${fmt.plural(n, 'existing JPEG')} will be overwritten.`),
         h(
           'p',
           null,
@@ -181,6 +181,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         ),
       ],
       actions: [cancel, confirm],
+      describedBy: 'replace-what',
     });
     // A short delay so a habitual double click or Enter cannot confirm.
     const timer = setTimeout(() => {
@@ -389,6 +390,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
+    // Not behind an open dialog: a confirmation would act on another folder.
+    if (document.querySelector('dialog[open]')) return;
     if (
       e.dataTransfer &&
       (controller.phase === 'empty' ||

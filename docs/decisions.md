@@ -309,3 +309,15 @@ so it would not raise batch throughput, and WASM has no threads
 (decision 8). LZW is not on the fast path: expanding the codes dominates
 there and the path measured no gain in WASM; Lightroom does not offer LZW
 at 16 bit.
+
+## 13. Replace is remembered, and confirmed when it comes from an earlier visit
+
+The existing-JPEG policy is saved like every other preference, Replace
+included: a photographer who re-exports regularly wants it to stick. To
+keep a forgotten setting from overwriting JPEGs in another folder, a Replace
+restored from storage is confirmed in a dialog before the first batch of the
+visit that would overwrite files in place; its confirm button unlocks after
+1.5 s so a habitual double click or Enter cannot accept it. Choosing Replace
+in the panel, or confirming once, counts for the rest of the visit (the
+start button keeps saying "Replace N JPEGs and start" on every plan).
+Download mode overwrites nothing on disk and never asks.

@@ -194,7 +194,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     }
     const nothing = s && s.toConvert === 0;
     // Everything was skipped (only Skip skips): keep Start visible, disabled, and point to Replace.
-    const allSkipped = !!nothing && (s?.alreadyConverted ?? 0) > 0;
+    const allSkipped = !!s && s.toConvert === 0 && s.alreadyConverted > 0;
     const settingsLine = h('p', { class: 'settings-line mono' });
     const el = h(
       'section',
@@ -220,7 +220,6 @@ export function batchView(deps: BatchViewDeps): BatchView {
         settingsLine,
       ),
     );
-    if (nothing) startBtn.disabled = true;
     return {
       el,
       update() {

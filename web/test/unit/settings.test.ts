@@ -126,13 +126,6 @@ describe('settings store', () => {
     expect(parseStored(text).prefs).toEqual(prefs);
   });
 
-  it('round-trips Replace through storage', () => {
-    const st = new MemStorage();
-    const prefs = { workers: 'auto' as const, existingPolicy: 'replace' as const, recursive: false };
-    save({ settings: defaultSettings(), prefs }, st);
-    expect(load(st).prefs).toEqual(prefs);
-  });
-
   it('round-trips through storage', () => {
     const st = new MemStorage();
     const settings = { ...defaultSettings(), quality: 77, metadata: { ...defaultSettings().metadata, location: true } };

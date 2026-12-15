@@ -14,6 +14,8 @@ export interface DialogOptions {
   /** Extra class on the <dialog>, for views with their own layout. */
   className?: string;
   actions?: Child[];
+  /** Id of an element in `body` that screen readers announce with the title. */
+  describedBy?: string;
 }
 
 export function openDialog(opts: DialogOptions): HTMLDialogElement {
@@ -25,6 +27,7 @@ export function openDialog(opts: DialogOptions): HTMLDialogElement {
     {
       class: `dlg${opts.wide ? ' dlg-wide' : ''}${opts.className ? ` ${opts.className}` : ''}`,
       'aria-labelledby': titleId,
+      'aria-describedby': opts.describedBy,
     },
     h('header', { class: 'dlg-head' }, h('h2', { id: titleId, class: 'dlg-title' }, opts.title), close),
     h('div', { class: 'dlg-body' }, ...opts.body),
