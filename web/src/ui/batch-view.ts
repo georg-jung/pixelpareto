@@ -1,0 +1,533 @@
+/**
+ * Main column: drop zone → plan → progress → summary, depending on the
+ * batch phase. Each phase builds its DOM once and updates numbers in place.
+ */
+
+import type { BatchController, Phase, Stats } from '../batch/controller';
+import { itemProgress } from '../batch/controller';
+import type { Capabilities } from '../capabilities';
+import { STAGE_LABELS, STAGES } from '../worker/protocol';
+import { openHelp } from './dialog';
+import { h, replace, setAttr, setText } from './dom';
+import * as fmt from './format';
+import { lightroomNote, lightroomSteps } from './lightroom';
+import { frontierFigure } from './logo';
+
+export interface BatchViewDeps {
+  ctrl: BatchController;
+  caps: Capabilities;
+  chooseFolder(): void;
+  /** Called synchronously from the drop event. */
+  handleDrop(dt: DataTransfer): void;
+  start(): void;
+  startAgain(): void;
+  closeFolder(): void;
+  settingsSummary(): string;
+  /** For the hidden fallback folder input. */
+  fallbackInput: HTMLInputElement | null;
+}
+
+export interface BatchView {
+  el: HTMLElement;
+  render(): void;
+  /** Polite live region for status announcements. */
+  announce(text: string): void;
+}
+
+interface PhaseView {
+  el: HTMLElement;
+  update(stats: Stats): void;
+}
+
+function folderLabel(name: string): string {
+  return `${name}/`;
+}
+
+export function batchView(deps: BatchViewDeps): BatchView {
+  const { ctrl } = deps;
+  const live = h('div', { class: 'sr-only', 'aria-live': 'polite', role: 'status' });
+  const alert = h('div', { class: 'sr-only', 'aria-live': 'assertive', role: 'alert' });
+  const notice = h('div', { class: 'notice', hidden: true, role: 'note' });
+  const slot = h('div', { class: 'phase-slot' });
+  const el = h('div', { class: 'batch' }, notice, slot, live, alert);
+  let current: { key: string; view: PhaseView } | null = null;
+  let lastFailed = 0;
+
+  function announce(text: string): void {
+    live.textContent = '';
+    // A separate task so repeated identical messages are announced again.
+    setTimeout(() => {
+      live.textContent = text;
+    }, 30);
+  }
+
+  // ------------------------------------------------------------ empty/drop
+  function dropView(scanning: boolean): PhaseView {
+    const btn = h('button', { type: 'button', class: 'btn btn-primary btn-large' }, 'Choose folder…');
+    btn.addEventListener('click', () => deps.chooseFolder());
+    const zone = h(
+      'section',
+      { class: `drop${scanning ? ' is-busy' : ''}`, 'aria-label': 'Choose a folder' },
+      h('p', { class: 'drop-kicker label' }, scanning ? 'Reading folder' : 'Step 1'),
+      h('h1', { class: 'drop-title' }, scanning ? 'Reading the folder…' : 'Drop a folder of photos here'),
+      h(
+        'p',
+        { class: 'drop-sub' },
+        '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.',
+      ),
+      scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
+      frontierFigure(),
+    );
+    let depth = 0;
+    zone.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      depth += 1;
+      zone.classList.add('is-over');
+    });
+    zone.addEventListener('dragleave', () => {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) zone.classList.remove('is-over');
+    });
+    zone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    });
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      depth = 0;
+      zone.classList.remove('is-over');
+      if (e.dataTransfer && !scanning) deps.handleDrop(e.dataTransfer);
+    });
+
+    const guide = h(
+      'section',
+      { class: 'panel guide', 'aria-labelledby': 'guide-h' },
+      h('h2', { class: 'label', id: 'guide-h' }, 'Exporting from Lightroom Classic'),
+      lightroomSteps(),
+      lightroomNote(),
+    );
+    const el = h('div', { class: 'phase phase-empty' }, zone, scanning ? null : guide);
+    return { el, update() {} };
+  }
+
+  // ------------------------------------------------------------ plan
+  function folderHead(kicker: string, extra?: HTMLElement): HTMLElement {
+    const name = ctrl.adapter?.displayName ?? '';
+    return h(
+      'div',
+      { class: 'folder-head' },
+      h(
+        'div',
+        null,
+        h('p', { class: 'label' }, kicker),
+        h('p', { class: 'folder-name mono', title: name }, folderLabel(name)),
+      ),
+      extra ?? null,
+    );
+  }
+
+  function destination(): HTMLElement {
+    const a = ctrl.adapter;
+    if (!a) return h('p');
+    if (a.writesInPlace) {
+      return h(
+        'p',
+        { class: 'dest' },
+        'JPEGs will be written into ',
+        h('span', { class: 'mono strong' }, folderLabel(a.displayName)),
+        ' next to the originals. Originals are never modified.',
+      );
+    }
+    return h(
+      'p',
+      { class: 'dest' },
+      'This browser cannot write into folders, so each JPEG is ',
+      h('strong', null, 'downloaded'),
+      ' as soon as it is ready (to your downloads folder). Originals are never modified. Chrome and Edge write directly into the folder instead.',
+    );
+  }
+
+  function planView(): PhaseView {
+    const s = ctrl.summary;
+    const changeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Choose another folder');
+    changeBtn.addEventListener('click', () => deps.chooseFolder());
+    const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, 'Start');
+    startBtn.addEventListener('click', () => deps.start());
+    const facts: HTMLElement[] = [];
+    const fact = (n: number | string, label: string, cls = '') =>
+      h(
+        'div',
+        { class: `fact ${cls}` },
+        h('span', { class: 'fact-n mono' }, String(n)),
+        h('span', { class: 'fact-l' }, label),
+      );
+    if (s) {
+      facts.push(fact(fmt.count(s.toConvert), s.toConvert === 1 ? 'TIFF to convert' : 'TIFFs to convert', 'fact-main'));
+      if (s.alreadyConverted) facts.push(fact(fmt.count(s.alreadyConverted), 'already converted → skipped'));
+      if (s.replacing) facts.push(fact(fmt.count(s.replacing), 'existing JPEGs replaced'));
+      if (s.renamed) facts.push(fact(fmt.count(s.renamed), 'renamed to avoid a name collision'));
+      facts.push(fact(fmt.bytes(s.totalInputBytes), 'to read'));
+      if (s.directories > 1) facts.push(fact(fmt.count(s.directories), 'folders'));
+    }
+    const nothing = s && s.toConvert === 0;
+    const settingsLine = h('p', { class: 'settings-line mono' });
+    const el = h(
+      'section',
+      { class: 'phase panel plan', 'aria-labelledby': 'plan-h' },
+      h('h1', { class: 'sr-only', id: 'plan-h' }, 'Plan'),
+      folderHead('Folder', changeBtn),
+      destination(),
+      h('div', { class: 'facts' }, ...facts),
+      nothing
+        ? h(
+            'p',
+            { class: 'plan-empty' },
+            s && s.alreadyConverted > 0
+              ? 'Every TIFF in this folder already has its JPEG. Nothing to do.'
+              : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
+          )
+        : null,
+      h('div', { class: 'plan-actions' }, nothing ? null : startBtn, settingsLine),
+    );
+    if (nothing) startBtn.disabled = true;
+    return {
+      el,
+      update() {
+        setText(settingsLine, deps.settingsSummary());
+      },
+    };
+  }
+
+  // ------------------------------------------------------------ progress
+  function progressView(): PhaseView {
+    const pauseBtn = h('button', { type: 'button', class: 'btn' }, 'Pause');
+    const cancelBtn = h('button', { type: 'button', class: 'btn btn-danger' }, 'Cancel');
+    pauseBtn.addEventListener('click', () => {
+      if (ctrl.phase === 'running') ctrl.pause();
+      else if (ctrl.phase === 'paused') void ctrl.resume();
+    });
+    cancelBtn.addEventListener('click', () => void ctrl.cancel());
+
+    const title = h('p', { class: 'label' });
+    const bar = h('div', { class: 'bar-fill' });
+    const barWrap = h(
+      'div',
+      {
+        class: 'bar',
+        role: 'progressbar',
+        'aria-label': 'Batch progress',
+        'aria-valuemin': '0',
+        'aria-valuemax': '100',
+      },
+      bar,
+    );
+    const pct = h('span', { class: 'pct mono' });
+    const counts = h('p', { class: 'counts mono' });
+    const eta = h('span', { class: 'eta mono' });
+    const stat = (label: string) => {
+      const v = h('span', { class: 'stat-v mono' });
+      return { el: h('div', { class: 'stat' }, h('span', { class: 'stat-l label' }, label), v), v };
+    };
+    const thr = stat('Throughput');
+    const size = stat('TIFF → JPEG');
+    const quality = stat('Avg. SSIMULACRA2');
+    const elapsed = stat('Elapsed');
+    const activeList = h('ul', { class: 'active-list', 'aria-label': 'Converting now' });
+    const pausedBox = h('div', { class: 'paused-box', hidden: true });
+    const el = h(
+      'section',
+      { class: 'phase panel progress', 'aria-labelledby': 'prog-h' },
+      h('h1', { class: 'sr-only', id: 'prog-h' }, 'Progress'),
+      folderHead('', h('div', { class: 'btn-row' }, pauseBtn, cancelBtn)),
+      pausedBox,
+      h('div', { class: 'bar-row' }, barWrap, pct),
+      h('div', { class: 'count-row' }, counts, eta),
+      h('div', { class: 'stats' }, thr.el, size.el, quality.el, elapsed.el),
+      activeList,
+    );
+    (el.querySelector('.folder-head .label') as HTMLElement).replaceWith(title);
+    let pausedKey = '';
+
+    return {
+      el,
+      update(st: Stats) {
+        const phase = ctrl.phase;
+        setText(title, phase === 'paused' ? 'Paused' : phase === 'cancelling' ? 'Cancelling…' : 'Converting');
+        setText(pauseBtn, phase === 'paused' ? 'Resume' : 'Pause');
+        pauseBtn.classList.toggle('btn-primary', phase === 'paused');
+        pauseBtn.disabled = phase === 'cancelling' || (phase === 'paused' && ctrl.pauseReason === 'permission');
+        cancelBtn.disabled = phase === 'cancelling';
+        const p = Math.round(st.progress * 1000) / 10;
+        bar.style.transform = `scaleX(${st.progress})`;
+        setAttr(barWrap, 'aria-valuenow', String(Math.round(st.progress * 100)));
+        setAttr(
+          barWrap,
+          'aria-valuetext',
+          `${Math.round(st.progress * 100)}%, ${st.done} files converted, ${st.remaining} remaining`,
+        );
+        setText(pct, `${p.toFixed(1)}%`);
+        const parts = [`${fmt.count(st.done)} done`, `${fmt.count(st.remaining)} remaining`];
+        if (st.failed) parts.push(`${fmt.count(st.failed)} failed`);
+        if (st.skipped) parts.push(`${fmt.count(st.skipped)} skipped`);
+        setText(counts, parts.join(' · '));
+        setText(eta, phase === 'running' ? `ETA ${fmt.duration(st.etaSeconds)}` : '');
+        setText(
+          thr.v,
+          st.mpPerSecond === null
+            ? '—'
+            : `${fmt.fixed(st.mpPerSecond, 1)} MP/s · ${fmt.fixed(st.filesPerMinute, 1)}/min`,
+        );
+        setText(size.v, st.done ? `${fmt.bytes(st.inputBytesDone)} → ${fmt.bytes(st.outputBytesDone)}` : '—');
+        setText(quality.v, st.avgSsimulacra2 === null ? 'off' : fmt.fixed(st.avgSsimulacra2, 1));
+        quality.el.hidden = st.avgSsimulacra2 === null;
+        setText(elapsed.v, fmt.duration(st.elapsedMs / 1000));
+
+        // Paused banner (permission / disk full need an action).
+        const key = `${phase}|${ctrl.pauseReason}`;
+        if (key !== pausedKey) {
+          pausedKey = key;
+          if (phase === 'paused' && ctrl.pauseReason === 'permission') {
+            const grant = h('button', { type: 'button', class: 'btn btn-primary' }, 'Grant access again');
+            grant.addEventListener('click', () => void ctrl.resume());
+            replace(
+              pausedBox,
+              h(
+                'p',
+                null,
+                h('strong', null, 'Access to the folder was lost. '),
+                'The browser revoked write permission (this happens after a while or when the folder was changed). Files in progress were put back in the queue.',
+              ),
+              grant,
+            );
+            pausedBox.hidden = false;
+            pausedBox.className = 'paused-box is-error';
+          } else if (phase === 'paused' && ctrl.pauseReason === 'disk-full') {
+            replace(
+              pausedBox,
+              h(
+                'p',
+                null,
+                h('strong', null, 'The disk is full. '),
+                'Free some space on the drive with the folder, then press Resume. Files in progress were put back in the queue.',
+              ),
+            );
+            pausedBox.hidden = false;
+            pausedBox.className = 'paused-box is-error';
+          } else if (phase === 'paused') {
+            replace(
+              pausedBox,
+              h('p', null, 'Paused. Files that were already converting finish; nothing new starts until you resume.'),
+            );
+            pausedBox.hidden = false;
+            pausedBox.className = 'paused-box';
+          } else {
+            pausedBox.hidden = true;
+          }
+        }
+
+        // Files in progress.
+        const active = ctrl.items.filter(
+          (i) => i.status === 'reading' || i.status === 'converting' || i.status === 'writing',
+        );
+        const rows = active.slice(0, 16).map((i) => {
+          const stage =
+            i.status === 'converting' && i.stage >= 0
+              ? STAGE_LABELS[STAGES[i.stage] ?? 'encode']
+              : i.status === 'reading'
+                ? 'Reading'
+                : 'Writing';
+          return {
+            id: i.id,
+            name: i.dir.length ? `${i.dir.join('/')}/${i.input}` : i.input,
+            stage,
+            p: itemProgress(i),
+          };
+        });
+        syncActive(activeList, rows);
+      },
+    };
+  }
+
+  function syncActive(list: HTMLElement, rows: { id: number; name: string; stage: string; p: number }[]): void {
+    const existing = new Map<string, HTMLElement>();
+    for (const li of [...list.children] as HTMLElement[]) existing.set(li.dataset.id ?? '', li);
+    const keep = new Set<string>();
+    for (const r of rows) {
+      const k = String(r.id);
+      keep.add(k);
+      let li = existing.get(k);
+      if (!li) {
+        li = h(
+          'li',
+          { class: 'active-item', dataset: { id: k } },
+          h('span', { class: 'ai-name mono' }),
+          h('span', { class: 'ai-stage mono' }),
+          h('span', { class: 'ai-bar', 'aria-hidden': 'true' }, h('span', { class: 'ai-fill' })),
+        );
+        list.append(li);
+      }
+      setText(li.children[0] as HTMLElement, r.name);
+      setText(li.children[1] as HTMLElement, r.stage);
+      ((li.children[2] as HTMLElement).firstElementChild as HTMLElement).style.transform = `scaleX(${r.p})`;
+    }
+    for (const [k, li] of existing) if (!keep.has(k)) li.remove();
+  }
+
+  // ------------------------------------------------------------ summary
+  function summaryView(cancelled: boolean): PhaseView {
+    const st = ctrl.stats();
+    const another = h('button', { type: 'button', class: 'btn' }, 'Convert another folder');
+    another.addEventListener('click', () => deps.chooseFolder());
+    const again = h(
+      'button',
+      { type: 'button', class: `btn${cancelled ? ' btn-primary' : ''}` },
+      cancelled ? 'Continue' : 'Check folder again',
+    );
+    again.addEventListener('click', () => deps.startAgain());
+    const retry = h(
+      'button',
+      { type: 'button', class: 'btn btn-primary' },
+      `Retry ${fmt.plural(st.failed, 'failed file')}`,
+    );
+    retry.addEventListener('click', () => ctrl.retryFailed());
+
+    const headline = cancelled
+      ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} written.`
+      : st.done === 0 && st.failed === 0
+        ? 'Nothing to convert.'
+        : `Converted ${fmt.plural(st.done, 'photo')}${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`;
+    const lines: HTMLElement[] = [];
+    if (st.done) {
+      lines.push(
+        h(
+          'p',
+          { class: 'sum-size' },
+          h('span', { class: 'mono strong' }, fmt.bytes(st.inputBytesDone)),
+          ' of TIFF became ',
+          h('span', { class: 'mono strong accent' }, fmt.bytes(st.outputBytesDone)),
+          ' of JPEG ',
+          h('span', { class: 'mono muted' }, `(${fmt.reduction(st.inputBytesDone, st.outputBytesDone)})`),
+          '.',
+        ),
+      );
+    }
+    const extra: string[] = [];
+    if (st.skipped) extra.push(`${fmt.plural(st.skipped, 'file')} skipped`);
+    if (st.avgSsimulacra2 !== null) extra.push(`average SSIMULACRA2 ${fmt.fixed(st.avgSsimulacra2, 1)}`);
+    if (st.avgPsnr !== null) extra.push(`PSNR ${fmt.fixed(st.avgPsnr, 1)} dB`);
+    if (st.warnings) extra.push(`${fmt.plural(st.warnings, 'file')} with warnings`);
+    if (extra.length) lines.push(h('p', { class: 'mono muted' }, extra.join(' · ')));
+    if (cancelled) {
+      lines.push(
+        h(
+          'p',
+          null,
+          'Files that were converting were discarded and temporary files removed. Continue to convert the rest; finished JPEGs are skipped.',
+        ),
+      );
+    }
+    const failedBox =
+      st.failed > 0
+        ? h(
+            'div',
+            { class: 'failed-box' },
+            h(
+              'p',
+              null,
+              h('strong', null, `${fmt.plural(st.failed, 'file')} failed. `),
+              'Open a failed row below for the reason.',
+            ),
+            retry,
+          )
+        : null;
+    const sizeNote = st.done
+      ? h(
+          'p',
+          { class: 'muted small' },
+          'A reduction of around 97% compared to an uncompressed 16-bit TIFF is expected and is not a measure of JPEG efficiency. ',
+          h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
+        )
+      : null;
+    const verify =
+      !cancelled && st.done
+        ? h(
+            'p',
+            { class: 'small' },
+            'Look through a few JPEGs at 100% before deleting anything. Keep your RAW files and catalog.',
+          )
+        : null;
+
+    const el = h(
+      'section',
+      { class: `phase panel summary${cancelled ? ' is-cancelled' : ''}`, 'aria-labelledby': 'sum-h' },
+      folderHead(cancelled ? 'Cancelled' : 'Done', h('div', { class: 'btn-row' }, again, another)),
+      h('h1', { class: 'sum-title', id: 'sum-h' }, headline),
+      ...lines,
+      failedBox,
+      verify,
+      sizeNote,
+    );
+    return { el, update() {} };
+  }
+
+  function group(phase: Phase): { key: string; make: () => PhaseView } {
+    switch (phase) {
+      case 'empty':
+        return { key: 'empty', make: () => dropView(false) };
+      case 'scanning':
+        return { key: 'scanning', make: () => dropView(true) };
+      case 'ready':
+        return { key: 'ready', make: planView };
+      case 'running':
+      case 'paused':
+      case 'cancelling':
+        return { key: 'progress', make: progressView };
+      case 'finished':
+        return { key: 'finished', make: () => summaryView(false) };
+      case 'cancelled':
+        return { key: 'cancelled', make: () => summaryView(true) };
+    }
+  }
+
+  let lastPhase: Phase | null = null;
+  let lastSummary: unknown = null;
+  function render(): void {
+    const phase = ctrl.phase;
+    const g = group(phase);
+    // A new plan (rescan) rebuilds the plan view; otherwise views persist within their group.
+    if (!current || current.key !== g.key || (g.key === 'ready' && ctrl.summary !== lastSummary)) {
+      lastSummary = ctrl.summary;
+      const view = g.make();
+      const hadFocus = slot.contains(document.activeElement) || document.activeElement === document.body;
+      replace(slot, view.el);
+      current = { key: g.key, view };
+      if (hadFocus && g.key !== 'empty' && g.key !== 'scanning') {
+        // Keep keyboard users oriented: focus the main action of the new view.
+        (
+          (view.el.querySelector('.btn-primary:not([disabled])') ??
+            view.el.querySelector('button:not([disabled])')) as HTMLElement | null
+        )?.focus();
+      }
+    }
+    if (phase !== lastPhase) {
+      const st = ctrl.stats();
+      if (phase === 'ready' && ctrl.summary) announce(`${fmt.plural(ctrl.summary.toConvert, 'TIFF')} to convert.`);
+      if (phase === 'running' && lastPhase !== 'paused') announce('Conversion started.');
+      if (phase === 'paused') announce('Paused.');
+      if (phase === 'finished') announce(`Finished. ${st.done} converted, ${st.failed} failed, ${st.skipped} skipped.`);
+      if (phase === 'cancelled') announce('Cancelled.');
+      lastPhase = phase;
+    }
+    const st = ctrl.stats();
+    if (st.failed > lastFailed) {
+      const f = [...ctrl.items].reverse().find((i) => i.status === 'failed');
+      if (f) alert.textContent = `Failed: ${f.input}. ${f.error?.message ?? ''}`;
+    }
+    lastFailed = st.failed;
+    current?.view.update(st);
+    setText(notice, ctrl.notice ?? '');
+    notice.hidden = !ctrl.notice;
+  }
+
+  return { el, render, announce };
+}

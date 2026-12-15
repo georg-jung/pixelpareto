@@ -1,0 +1,333 @@
+/**
+ * Application shell: state (settings, preferences, the batch), layout and
+ * wiring between the views, the controller and the file system.
+ */
+
+import { BatchController } from '../batch/controller';
+import { autoPoolSize } from '../batch/pool';
+import type { Capabilities } from '../capabilities';
+import { fallbackFromDrop, readDrop } from '../fs/drop';
+import { FallbackAdapter, fromFileList } from '../fs/fallback';
+import { type DirHandleLike, FsaAdapter, type FsaAdapterOptions } from '../fs/fsa';
+import type { DirectoryAdapter } from '../fs/types';
+import {
+  chromaLabel,
+  defaultPrefs,
+  defaultSettings,
+  effectiveChroma,
+  type Prefs,
+  type Settings,
+} from '../settings/model';
+import { detectPreset, PRESETS } from '../settings/presets';
+import * as store from '../settings/store';
+import { WorkerClient } from '../worker/client';
+import { batchView } from './batch-view';
+import { openDialog } from './dialog';
+import { h } from './dom';
+import { fileTable } from './file-table';
+import { footer } from './footer';
+import { lightroomNote, lightroomSteps } from './lightroom';
+import { logoMark } from './logo';
+import { settingsPanel } from './settings-panel';
+
+export interface App {
+  controller: BatchController;
+  openAdapter(adapter: DirectoryAdapter): Promise<void>;
+  openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void>;
+  getSettings(): Settings;
+  getPrefs(): Prefs;
+}
+
+export function startApp(root: HTMLElement, caps: Capabilities): App {
+  let { settings, prefs } = store.load();
+  const autoWorkers = autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory);
+  const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
+
+  const controller = new BatchController({
+    createWorker: () => WorkerClient.spawn(),
+    poolSize,
+  });
+
+  const persist = () => store.save({ settings, prefs });
+
+  // ------------------------------------------------------------ folder input
+  let fallbackInput: HTMLInputElement | null = null;
+  if (!caps.directoryPicker) {
+    fallbackInput = h('input', {
+      type: 'file',
+      multiple: true,
+      webkitdirectory: true,
+      class: 'sr-only',
+      tabindex: '-1',
+      'aria-hidden': 'true',
+      id: 'folder-input',
+    });
+    fallbackInput.addEventListener('change', () => {
+      const files = fallbackInput?.files;
+      if (!files || files.length === 0) return;
+      const { rootName, files: rel } = fromFileList(files);
+      void openAdapter(new FallbackAdapter(rootName, rel));
+      if (fallbackInput) fallbackInput.value = '';
+    });
+  }
+
+  async function openAdapter(adapter: DirectoryAdapter): Promise<void> {
+    if (controller.isBusy) return;
+    await controller.open(adapter, prefs);
+  }
+
+  async function openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void> {
+    await openAdapter(new FsaAdapter(handle, options));
+  }
+
+  function chooseFolder(): void {
+    if (controller.isBusy) return;
+    if (caps.directoryPicker) {
+      const picker = (
+        window as unknown as {
+          showDirectoryPicker: (o: { mode: string; id?: string }) => Promise<DirHandleLike>;
+        }
+      ).showDirectoryPicker;
+      picker({ mode: 'readwrite', id: 'pixelpareto' }).then(
+        (handle) => openDirectoryHandle(handle),
+        (e: unknown) => {
+          if ((e as { name?: string })?.name === 'AbortError') return;
+          controller.notice = `The folder could not be opened: ${String((e as Error)?.message ?? e)}`;
+          controller.version += 1;
+          schedule();
+        },
+      );
+    } else {
+      fallbackInput?.click();
+    }
+  }
+
+  function handleDrop(dt: DataTransfer): void {
+    if (controller.isBusy) return;
+    void readDrop(dt, caps.dropHandles && caps.directoryPicker).then(async (r) => {
+      if (r.kind === 'directory') await openDirectoryHandle(r.handle);
+      else if (r.kind === 'files') await openAdapter(fallbackFromDrop(r));
+      else {
+        controller.notice = r.reason;
+        controller.version += 1;
+        schedule();
+      }
+    });
+  }
+
+  function start(): void {
+    void controller.start(settings);
+  }
+
+  function startAgain(): void {
+    void (async () => {
+      await controller.rescan(prefs);
+      if (controller.phase === 'ready' && (controller.summary?.toConvert ?? 0) > 0 && controller.adapter) {
+        await controller.start(settings);
+      }
+    })();
+  }
+
+  function settingsSummary(): string {
+    const id = detectPreset(settings);
+    const name = id === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === id)?.name ?? '');
+    const chroma =
+      settings.chroma === 'auto' ? `${chromaLabel(effectiveChroma(settings))} (auto)` : chromaLabel(settings.chroma);
+    const t = settings.targetSsimulacra2;
+    const q = t === null ? `Q${settings.quality}` : `target SSIMULACRA2 ${t} (from Q${settings.quality})`;
+    const measuring = t === null && settings.measure === 'full' ? ' · measuring' : '';
+    return `${name} · ${q} · ${chroma} · ${settings.effort} effort${measuring}`;
+  }
+
+  // ------------------------------------------------------------ views
+  const panel = settingsPanel({
+    get: () => ({ settings, prefs }),
+    setSettings(s) {
+      settings = s;
+      persist();
+      panel.sync();
+      schedule(true);
+    },
+    setPrefs(p) {
+      const rescan = p.existingPolicy !== prefs.existingPolicy || p.recursive !== prefs.recursive;
+      const resize = p.workers !== prefs.workers;
+      prefs = p;
+      persist();
+      panel.sync();
+      if (resize) controller.resizePool();
+      if (
+        rescan &&
+        (controller.phase === 'ready' || controller.phase === 'finished' || controller.phase === 'cancelled')
+      ) {
+        void controller.rescan(prefs);
+      }
+    },
+    reset() {
+      settings = defaultSettings();
+      prefs = defaultPrefs();
+      store.clear();
+      panel.sync();
+      if (controller.phase === 'ready') void controller.rescan(prefs);
+      schedule(true);
+    },
+    autoWorkers,
+  });
+
+  const batch = batchView({
+    ctrl: controller,
+    caps,
+    chooseFolder,
+    handleDrop,
+    start,
+    startAgain,
+    closeFolder: () => controller.close(),
+    settingsSummary,
+    fallbackInput,
+  });
+  const table = fileTable(controller);
+
+  const engine = h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
+  const guideBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn-quiet btn-small' },
+    h('span', { class: 'wide-only' }, 'Lightroom export'),
+    h('span', { class: 'narrow-only' }, 'LR'),
+    ' guide',
+  );
+  guideBtn.addEventListener('click', () =>
+    openDialog({ title: 'Exporting from Lightroom Classic', body: [lightroomSteps(), lightroomNote()] }),
+  );
+
+  const banners = h('div', { class: 'banners' });
+  if (!caps.wasm || !caps.simd || !caps.workers) {
+    banners.append(
+      h(
+        'div',
+        { class: 'banner banner-error', role: 'alert' },
+        h('strong', null, 'This browser cannot run PixelPareto. '),
+        !caps.wasm || !caps.workers
+          ? 'It lacks WebAssembly or Web Workers.'
+          : 'It lacks WebAssembly SIMD, which the encoder needs.',
+        ' Use a current version of Chrome, Edge, Firefox or Safari (16.4+).',
+      ),
+    );
+  }
+  if (!caps.directoryPicker) {
+    banners.append(
+      h(
+        'div',
+        { class: 'banner', role: 'note' },
+        h('strong', null, 'Download mode. '),
+        'This browser cannot write into folders, so every JPEG is downloaded individually when it is ready (your browser may ask to allow multiple downloads). For writing JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
+      ),
+    );
+  }
+
+  const main = h('main', { class: 'main', id: 'main' }, batch.el, table.el);
+  const header = h(
+    'header',
+    { class: 'topbar' },
+    h(
+      'div',
+      { class: 'brand' },
+      logoMark(30),
+      h('span', { class: 'brand-name' }, 'PixelPareto'),
+      h('span', { class: 'brand-tag' }, 'TIFF → perceptually optimized JPEG'),
+    ),
+    h('div', { class: 'topbar-actions' }, guideBtn),
+  );
+  root.replaceChildren(
+    h('a', { class: 'skip', href: '#main' }, 'Skip to content'),
+    header,
+    banners,
+    h('div', { class: 'layout' }, main, panel.el),
+    footer(engine),
+    ...(fallbackInput ? [fallbackInput] : []),
+  );
+  panel.sync();
+
+  // ------------------------------------------------------------ render loop
+  let scheduled = false;
+  function schedule(force = false): void {
+    if (force) forced = true;
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(frame);
+  }
+  let forced = false;
+  let lastVersion = -1;
+  function frame(): void {
+    scheduled = false;
+    if (controller.version === lastVersion && !forced) return;
+    forced = false;
+    lastVersion = controller.version;
+    batch.render();
+    table.render();
+    const busy = controller.isBusy;
+    panel.setLocked(busy);
+    table.el.hidden = controller.items.length === 0;
+    document.body.dataset.phase = controller.phase;
+  }
+  controller.subscribe(() => schedule());
+  // ETA and throughput move even without events.
+  setInterval(() => {
+    if (controller.phase === 'running') schedule(true);
+  }, 1000);
+  schedule(true);
+
+  // Warn before leaving mid-batch.
+  window.addEventListener('beforeunload', (e) => {
+    if (controller.phase === 'running' || controller.phase === 'paused') {
+      e.preventDefault();
+    }
+  });
+  // Don't let a folder dropped outside the zone navigate away.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    if (
+      e.dataTransfer &&
+      (controller.phase === 'empty' ||
+        controller.phase === 'ready' ||
+        controller.phase === 'finished' ||
+        controller.phase === 'cancelled')
+    ) {
+      handleDrop(e.dataTransfer);
+    }
+  });
+
+  // ------------------------------------------------------------ engine probe
+  if (caps.wasm && caps.simd && caps.workers) {
+    const probe = WorkerClient.spawn();
+    probe.ready.then(
+      (info) => {
+        engine.textContent = `${info.encoder}${info.simd128 ? ' · SIMD' : ''}`;
+        engine.dataset.state = 'ready';
+        document.body.dataset.engine = 'ready';
+        probe.terminate();
+      },
+      (e: unknown) => {
+        engine.textContent = 'engine failed';
+        engine.dataset.state = 'failed';
+        document.body.dataset.engine = 'failed';
+        banners.append(
+          h(
+            'div',
+            { class: 'banner banner-error', role: 'alert' },
+            h('strong', null, 'The encoder could not be started. '),
+            String((e as Error)?.message ?? e),
+          ),
+        );
+        probe.terminate();
+      },
+    );
+  }
+
+  return {
+    controller,
+    openAdapter,
+    openDirectoryHandle,
+    getSettings: () => settings,
+    getPrefs: () => prefs,
+  };
+}

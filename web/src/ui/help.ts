@@ -1,0 +1,253 @@
+/**
+ * Explanations behind the "?" buttons. Concise and accurate; no marketing.
+ */
+
+import { type Child, h } from './dom';
+
+export interface HelpTopic {
+  title: string;
+  body: () => Child[];
+}
+
+const p = (...c: Child[]) => h('p', null, ...c);
+const li = (...c: Child[]) => h('li', null, ...c);
+const b = (t: string) => h('strong', null, t);
+
+export const HELP: Record<string, HelpTopic> = {
+  preset: {
+    title: 'Presets',
+    body: () => [
+      p(
+        'A preset sets quality, chroma subsampling, progressive mode, effort and adaptive quantization together. Changing any of those by hand shows "Custom". Presets never change metadata, color or measurement settings.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Balanced'),
+          ' — quality 90, automatic chroma, standard progressive, balanced effort. Visually lossless for most photos at normal viewing. The default.',
+        ),
+        li(b('High Fidelity'), ' — quality 95, full chroma (4:4:4). For prints, client deliveries and pixel-peeping.'),
+        li(
+          b('Fine Detail'),
+          ' — quality 92, 4:4:4, progressive search, maximum effort. Spends the most time to keep textures crisp at a moderate size.',
+        ),
+        li(
+          b('Compact'),
+          ' — quality 80, 4:2:0, progressive search, maximum effort. Small files for web galleries and messaging; artifacts may show in smooth gradients under scrutiny.',
+        ),
+      ),
+    ],
+  },
+  quality: {
+    title: 'Quality',
+    body: () => [
+      p(
+        'This is zenjpeg’s quality scale, derived from jpegli. Each value maps to a ',
+        h('em', null, 'perceptual distance'),
+        ', so the same number means about the same visible loss on every photo. It is ',
+        b('not'),
+        ' the libjpeg or Photoshop quality scale: 90 here is not the same file as "90" elsewhere.',
+      ),
+      h(
+        'ul',
+        null,
+        li(b('~90'), ' — visually lossless for most photos at normal viewing.'),
+        li(b('95 and above'), ' — for close scrutiny and printing.'),
+        li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
+      ),
+    ],
+  },
+  chroma: {
+    title: 'Chroma subsampling',
+    body: () => [
+      p('JPEG can store color detail at lower resolution than brightness detail.'),
+      h(
+        'ul',
+        null,
+        li(
+          b('Auto'),
+          ' — 4:4:4 at quality 85 and above, 4:2:0 below. Based on jpegli’s study with human ratings: at high quality, full-resolution color is the more efficient choice; at lower quality, the bits are better spent on brightness.',
+        ),
+        li(b('4:4:4'), ' — full color resolution. Best for saturated edges, red/blue detail and text.'),
+        li(b('4:2:2'), ' — half horizontal color resolution; a middle ground.'),
+        li(b('4:2:0'), ' — quarter color resolution; smallest.'),
+      ),
+    ],
+  },
+  progressive: {
+    title: 'Progressive mode',
+    body: () => [
+      h(
+        'ul',
+        null,
+        li(
+          b('Standard'),
+          ' — progressive JPEG with jpegli’s scan script. Loads coarse-to-fine and is usually smaller than baseline. The default.',
+        ),
+        li(
+          b('Search'),
+          ' — tries 64 scan scripts and keeps the smallest result: about 1–3% smaller, slower to encode.',
+        ),
+        li(
+          b('Sequential'),
+          ' — baseline JPEG for maximum compatibility with very old decoders and some embedded devices.',
+        ),
+      ),
+    ],
+  },
+  effort: {
+    title: 'Effort',
+    body: () => [
+      p('How hard the encoder works to make the file smaller at the same visual quality.'),
+      h(
+        'ul',
+        null,
+        li(b('Fast'), ' — adaptive quantization only.'),
+        li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
+        li(b('Max'), ' — perceptual multi-pass trellis. Several times slower.'),
+      ),
+    ],
+  },
+  aq: {
+    title: 'Adaptive quantization',
+    body: () => [
+      p(
+        'Spends bits where eyes notice errors (smooth areas, edges) and saves them in busy texture where they would be masked. Leave it on; disable it only for comparisons with other encoders.',
+      ),
+    ],
+  },
+  color: {
+    title: 'Color',
+    body: () => [
+      h(
+        'ul',
+        null,
+        li(
+          b('Preserve'),
+          ' — keeps the source color space (sRGB, Display P3, Adobe RGB, ProPhoto RGB). When the profile is a recognized standard one, a compact equivalent ICC profile is embedded; otherwise the original profile is. Colors look right in color-managed viewers.',
+        ),
+        li(
+          b('Convert wide-gamut to sRGB'),
+          ' — converts Display P3, Adobe RGB and ProPhoto RGB pixels to sRGB. Choose this when viewers may not be color-managed (some web services, older devices). sRGB sources are unchanged.',
+        ),
+      ),
+    ],
+  },
+  metadata: {
+    title: 'Metadata',
+    body: () => [
+      p('Choose what is copied from each TIFF into its JPEG.'),
+      h(
+        'ul',
+        null,
+        li(b('ICC profile'), ' — the color profile. Keep it unless you know every viewer assumes sRGB.'),
+        li(
+          b('Camera & capture EXIF'),
+          ' — capture date and time, camera, lens, exposure. Photo libraries such as Google Photos sort by EXIF DateTimeOriginal.',
+        ),
+        li(
+          b('GPS location'),
+          ' — off by default for privacy. When off, coordinates are removed from EXIF and XMP, and textual location (city, state, country, sublocation) from XMP and IPTC. Anyone you send a photo with GPS data to can see where it was taken.',
+        ),
+        li(b('XMP'), ' — title, caption, keywords, rating, creator and copyright as written by Lightroom.'),
+        li(
+          b('Edit history'),
+          ' — Lightroom/Camera Raw develop settings and history inside XMP. Large and rarely useful in a delivered JPEG; off by default.',
+        ),
+        li(b('IPTC'), ' — the legacy IPTC-IIM block (captions, keywords, copyright) for older software.'),
+        li(b('Print resolution'), ' — the DPI value. Does not change pixels.'),
+        li(
+          b('Serial numbers'),
+          ' — camera body and lens serial numbers. They can identify you across photos; off by default.',
+        ),
+      ),
+      p(
+        'Always: TIFF storage tags are rebuilt for the JPEG, the EXIF orientation is applied to the pixels (the JPEG is stored upright), and maker notes are dropped.',
+      ),
+    ],
+  },
+  measure: {
+    title: 'Quality measurement',
+    body: () => [
+      p(
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Roughly doubles conversion time; off by default.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('SSIMULACRA2'),
+          ' — a perceptual score: 90+ is visually lossless at normal viewing, 70–90 high quality, below 50 visibly degraded.',
+        ),
+        li(
+          b('PSNR'),
+          ' — classic signal-to-noise ratio in dB. Higher is better but it correlates poorly with what you see.',
+        ),
+      ),
+      p(
+        'Note on file sizes: a reduction of around 97% compared to an uncompressed 16-bit TIFF is expected and says little about JPEG efficiency: most of it comes from 16 → 8 bits and from any lossy compression at all.',
+      ),
+    ],
+  },
+  target: {
+    title: 'Target quality (SSIMULACRA2)',
+    body: () => [
+      p(
+        'Finds the smallest file that reaches this measured score. Several encodes per photo: expect 5–10× slower conversion.',
+      ),
+      p(
+        'The Quality value becomes the starting point of the search. Automatic chroma uses 4:4:4 for targets of 75 and above.',
+      ),
+      h(
+        'ul',
+        null,
+        li(b('90'), ' ≈ visually lossless at normal viewing.'),
+        li(b('83–87'), ' is what real Lightroom exports at quality 90 typically score.'),
+      ),
+      p(
+        'If a photo cannot reach the target within the search, the best attempt is kept and the file is flagged with a warning.',
+      ),
+    ],
+  },
+  existing: {
+    title: 'Existing JPEGs',
+    body: () => [
+      p(
+        'What to do when the JPEG for a TIFF already exists (names are compared ignoring case and Unicode normalization).',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Skip'),
+          ' — leave the existing JPEG alone and do not convert. Re-running a batch continues where it stopped. The default.',
+        ),
+        li(b('Keep both'), ' — write the new JPEG as "name (2).jpg".'),
+        li(b('Replace'), ' — overwrite the existing JPEG.'),
+      ),
+      p(
+        'Originals are never modified. JPEGs are first written as hidden ".name.jpg.pixelpareto-partial" files and renamed when complete, so an interrupted batch never leaves a half-written JPEG under the final name.',
+      ),
+    ],
+  },
+  recursive: {
+    title: 'Subfolders',
+    body: () => [
+      p(
+        'When on, TIFFs in subfolders are converted too, each JPEG next to its original. Hidden folders (starting with ".") are skipped. The folder is listed once when the batch is planned; JPEGs created during the run are never picked up as inputs.',
+      ),
+    ],
+  },
+  workers: {
+    title: 'Parallel workers',
+    body: () => [
+      p(
+        'How many photos are converted at the same time. Each worker needs about 1 GB of memory for a 24-megapixel 16-bit TIFF, more for larger files. Auto uses one fewer than the number of CPU cores, capped by the memory the browser reports and at 6.',
+      ),
+      p(
+        'If conversions fail with "out of memory" or the tab crashes, reduce this number. Changes apply to the running batch as workers become free.',
+      ),
+    ],
+  },
+};
