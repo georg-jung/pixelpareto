@@ -24,6 +24,25 @@ export function guardNetwork(page: Page, baseURL: string): string[] {
   return foreign;
 }
 
+/**
+ * Make the page see no relaxed SIMD (as in Safari), so it loads the plain
+ * SIMD128 build: rejects the probe of src/capabilities.ts, the only small
+ * module holding f32x4.relaxed_madd (0xfd 0x85 0x02). Call before gotoApp.
+ */
+export async function withoutRelaxedSimd(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const validate = WebAssembly.validate;
+    WebAssembly.validate = (bytes: BufferSource) => {
+      const b = ArrayBuffer.isView(bytes)
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : new Uint8Array(bytes);
+      return b.length < 64 && b.some((v, i) => v === 0xfd && b[i + 1] === 0x85 && b[i + 2] === 2)
+        ? false
+        : validate(bytes);
+    };
+  });
+}
+
 export async function gotoApp(page: Page): Promise<void> {
   await page.goto('./');
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');

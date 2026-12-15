@@ -228,7 +228,7 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   match). A change of color handling re-reads the photo instead of keeping a second
   copy of the pixels.
 - **Measuring is a separate step, in a separate worker.** SSIMULACRA2 in
-  WASM costs about 2 s per megapixel, several times the encode, and a WASM
+  WASM costs several times the encode (decision 16), and a WASM
   call blocks its worker. The size and pixels appear when the encode
   finishes. The JPEG then goes to a second, short-lived worker that opens
   the photo itself and measures it, so panning, zooming and switching views
@@ -416,7 +416,51 @@ in the panel, or confirming once, counts for the rest of the visit (the
 start button keeps saying "Replace N JPEGs and start" on every plan).
 Download mode overwrites nothing on disk and never asks.
 
-## 16. Things deliberately not done
+## 16. Two WASM builds: relaxed SIMD where the browser has it
+
+`scripts/build-wasm.sh` builds the module twice from the same code:
+`pixelpareto.wasm` (SIMD128) and `pixelpareto-relaxed.wasm` (SIMD128 plus
+relaxed SIMD). The page loads the relaxed build when `WebAssembly.validate`
+accepts a relaxed instruction (`web/src/capabilities.ts`: Chrome/Edge 114+,
+Firefox 146+), and the plain build otherwise (Safari as of 2026) or when the
+relaxed one fails to load. The service worker precaches both (+2.8 MB,
+although a browser uses one): simpler than a per-browser precache list, and
+a browser update that adds relaxed SIMD still works offline.
+
+**Why.** fast-ssim2 computes SSIMULACRA2 with fused multiply-add (one
+rounding), like the libjxl reference, through magetypes' `mul_add_portable`.
+SIMD128 has no FMA instruction, so magetypes emulates it exactly in software
+(f64 arithmetic with round-to-odd, about 25 instructions per two lanes).
+That emulation was ~85 % of the measurement time: measuring a 24 MP photo
+took 46–54 s in V8 against 5.3 s natively on the same (loaded) machine. In
+a relaxed-SIMD build magetypes probes once whether the engine's
+`f32x4.relaxed_madd` rounds once (it does on arm64 and on x86-64 with FMA3)
+and then uses that single instruction; an engine that rounds twice keeps the
+exact software path.
+
+**Rejected.**
+- Plain multiply-then-add (a patched fast-ssim2 or magetypes): about as
+  fast, but SSIMULACRA2 dropped by 0.09–0.93 points on all 8 test images.
+  The recursive Gaussian has poles on the unit circle and accumulates the
+  extra rounding error, which the metric reads as distortion. Browser scores
+  and target-quality choices would no longer match the command line.
+- A relaxed-only build: Safari cannot load it.
+- A faster exact software FMA: needs a fork and would recover only ~2×.
+
+**Verified (2026-12-15)** in V8 on arm64 against the native arm64 command
+line, 8 images (two Kodak, three CLIC, synthetic 16-bit sRGB and P3, 8-bit
+gray): the relaxed build's SSIMULACRA2, PSNR and JPEG bytes are identical.
+The plain build matches for 8-bit inputs but is 0.005–0.05 points off for
+16-bit ones and wrote different JPEG bytes for the gray image: its
+non-portable `mul_add` (zenjpeg, parts of fast-ssim2) stays unfused, while
+the relaxed build fuses it as native code does. Consequence: WASM output is
+no longer the same on every machine; it depends on the browser (Safari or
+not) and on whether the CPU fuses (an x86 CPU without FMA3 rounds twice and
+gets Safari's measurement speed). Relaxed min/max differ from strict ones
+only for NaN and ±0, which pixel data does not produce. Timings:
+docs/benchmarks.md ("Quality measurement in WASM").
+
+## 17. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

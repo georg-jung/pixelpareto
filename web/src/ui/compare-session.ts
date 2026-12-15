@@ -4,7 +4,7 @@
  *
  * Each settings change restarts a debounce timer. When it fires, the photo
  * is encoded (size and pixels appear), then measured (SSIMULACRA2, PSNR).
- * Measuring is slow in WebAssembly (about 2 s per megapixel) and a WASM
+ * Measuring is slow in WebAssembly (several times the encode) and a WASM
  * call blocks its worker, so it runs in a second, short-lived worker that
  * opens the photo itself and gets the JPEG: the view worker stays free to
  * render while it runs.

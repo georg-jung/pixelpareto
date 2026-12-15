@@ -1,4 +1,5 @@
 # WASM SIMD128 is supported by all current browsers (Chrome/Edge 91+,
 # Firefox 89+, Safari 16.4+); zenjpeg uses it for ~1.6x faster encoding.
+# scripts/build-wasm.sh also builds a relaxed-SIMD variant for the web app.
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "target-feature=+simd128"]

@@ -40,6 +40,10 @@ The core is synchronous, single-threaded per file and does no I/O except
 through byte slices, so it runs unchanged natively, in WASM and (later) in a
 Tauri app. Parallelism lives in the callers (CLI threads, web worker pool).
 
+The WASM module ships in two builds of the same code: SIMD128, and SIMD128
+plus relaxed SIMD (`pixelpareto-relaxed.wasm`), which the page loads where
+the engine supports it (decisions.md #16).
+
 ## Offline web app
 
 On secure origins, production and test builds register `./sw.js` for the

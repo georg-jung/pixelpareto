@@ -13,6 +13,7 @@ import {
   readBytes,
   setStoredPrefs,
   startAndFinish,
+  withoutRelaxedSimd,
   writeFolder,
 } from './helpers';
 
@@ -317,6 +318,17 @@ test('subfolders are converted in place when enabled; measurement shows metrics'
   ]);
   await expect(page.locator('.summary')).toContainText('average SSIMULACRA2');
   await expect(page.locator('.files')).toHaveClass(/has-metrics/);
+});
+
+test('without relaxed SIMD (Safari) the plain SIMD build converts and measures', async ({ page }) => {
+  await withoutRelaxedSimd(page);
+  await gotoApp(page);
+  await expect(page.locator('.engine')).toHaveText(/ · SIMD$/);
+  await writeFolder(page, 'plain', [{ path: 'p.tif', tiff: small(5) }]);
+  await setStoredPrefs(page, {}, { measure: 'full' });
+  await openFolder(page, 'plain');
+  await startAndFinish(page);
+  await expect(page.locator('.summary')).toContainText('average SSIMULACRA2');
 });
 
 test('target SSIMULACRA2 mode: quality is only the start, details show the search', async ({ page }) => {

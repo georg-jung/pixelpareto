@@ -261,7 +261,7 @@ export class Converter {
     return r.ok ? { ok: true, value: { report: r.value.doc, jpeg: r.value.bytes as ArrayBuffer } } : r;
   }
 
-  /** PSNR and SSIMULACRA2 of a JPEG of the open image (slow: about 2 s per megapixel). */
+  /** PSNR and SSIMULACRA2 of a JPEG of the open image (slow: several times the encode). */
   previewMeasure(jpeg: ArrayBuffer): PreviewResult<Metrics> {
     const ptr = this.guard(() => this.x.pp_alloc(jpeg.byteLength) >>> 0);
     if (ptr === 0) return { ok: false, code: 'out-of-memory', message: 'Not enough memory.' };

@@ -44,7 +44,7 @@ into your folder. Other browsers work too, with downloads instead.
 ```bash
 git clone https://github.com/georg-jung/pixelpareto && cd pixelpareto
 make setup   # Rust (pinned via rust-toolchain.toml), npm packages, Playwright
-make dev     # builds the WebAssembly module and starts the app
+make dev     # builds the WebAssembly modules and starts the app
 ```
 
 Open the printed URL, drop your export folder (or click **Choose folder…**),
