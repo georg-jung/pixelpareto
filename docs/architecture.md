@@ -72,4 +72,5 @@ Change both sides together and extend the shared tests.
 - [decisions.md](decisions.md) — why things are the way they are
 - [testing.md](testing.md) — test layers and what they prove
 - [benchmarks.md](benchmarks.md) — measured speed and compression
+- [upstream.md](upstream.md) — zenjpeg findings worth reporting upstream
 - [deployment.md](deployment.md) — GitHub Pages / Cloudflare
