@@ -12,6 +12,7 @@ pub mod encode;
 pub mod error;
 pub mod metadata;
 pub mod metrics;
+pub mod naming;
 pub mod orientation;
 pub mod pipeline;
 pub mod settings;

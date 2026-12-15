@@ -1,0 +1,113 @@
+[
+  {
+    "name": "plain inputs, other files ignored",
+    "files": ["a.tif", "b.tiff", "c.png", "notes.txt", "d.jpg", "e.dng"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "a.tif", "output": "a.jpg"},
+      {"action": "write", "input": "b.tiff", "output": "b.jpg"},
+      {"action": "write", "input": "c.png", "output": "c.jpg"}
+    ]
+  },
+  {
+    "name": "existing output is skipped by default",
+    "files": ["a.tif", "a.jpg"],
+    "policy": "skip",
+    "expected": [{"action": "skip", "input": "a.tif", "output": "a.jpg"}]
+  },
+  {
+    "name": "existing output with different case is detected and named as it exists",
+    "files": ["Photo.tif", "PHOTO.JPG"],
+    "policy": "skip",
+    "expected": [{"action": "skip", "input": "Photo.tif", "output": "PHOTO.JPG"}]
+  },
+  {
+    "name": "keep both picks the next free number",
+    "files": ["a.tif", "a.jpg", "a (2).jpg"],
+    "policy": "keepBoth",
+    "expected": [{"action": "write", "input": "a.tif", "output": "a (3).jpg"}]
+  },
+  {
+    "name": "replace targets the existing file's actual name",
+    "files": ["a.tif", "a.JPG"],
+    "policy": "replace",
+    "expected": [{"action": "replace", "input": "a.tif", "output": "a.JPG"}]
+  },
+  {
+    "name": "same stem, different formats keep full names",
+    "files": ["a.tif", "a.png"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "a.png", "output": "a.png.jpg"},
+      {"action": "write", "input": "a.tif", "output": "a.tif.jpg"}
+    ]
+  },
+  {
+    "name": "tif and tiff with the same stem",
+    "files": ["x.tiff", "x.tif"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "x.tif", "output": "x.tif.jpg"},
+      {"action": "write", "input": "x.tiff", "output": "x.tiff.jpg"}
+    ]
+  },
+  {
+    "name": "case-only differences (case-sensitive file systems) are numbered in byte order",
+    "files": ["a.tif", "A.tif"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "A.tif", "output": "A.tif.jpg"},
+      {"action": "write", "input": "a.tif", "output": "a.tif (2).jpg"}
+    ]
+  },
+  {
+    "name": "NFC and NFD spellings collide",
+    "files": ["Café.tif", "Café.tif"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "Café.tif", "output": "Café.tif.jpg"},
+      {"action": "write", "input": "Café.tif", "output": "Café.tif (2).jpg"}
+    ]
+  },
+  {
+    "name": "full-name outputs that clash with another input's output",
+    "files": ["a.tif", "a.png", "a.tif.png"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "a.png", "output": "a.png.jpg"},
+      {"action": "write", "input": "a.tif", "output": "a.tif.jpg"},
+      {"action": "write", "input": "a.tif.png", "output": "a.tif (2).jpg"}
+    ]
+  },
+  {
+    "name": "hidden files and partial outputs are ignored",
+    "files": [".hidden.tif", ".a.jpg.pixelpareto-partial", "a.tif", "._a.tif"],
+    "policy": "skip",
+    "expected": [{"action": "write", "input": "a.tif", "output": "a.jpg"}]
+  },
+  {
+    "name": "dots, uppercase extensions and unicode names",
+    "files": ["my.photo.v2.tif", "IMG_0001.TIF", "Ünï cødé 📷.tiff"],
+    "policy": "skip",
+    "expected": [
+      {"action": "write", "input": "IMG_0001.TIF", "output": "IMG_0001.jpg"},
+      {"action": "write", "input": "my.photo.v2.tif", "output": "my.photo.v2.jpg"},
+      {"action": "write", "input": "Ünï cødé 📷.tiff", "output": "Ünï cødé 📷.jpg"}
+    ]
+  },
+  {
+    "name": "keep both never reuses a name claimed in the same batch",
+    "files": ["a.tif", "a.jpg", "a (2).tif"],
+    "policy": "keepBoth",
+    "expected": [
+      {"action": "write", "input": "a (2).tif", "output": "a (2).jpg"},
+      {"action": "write", "input": "a.tif", "output": "a (3).jpg"}
+    ]
+  },
+  {
+    "name": "duplicate names in the listing are planned once",
+    "files": ["a.tif", "a.tif"],
+    "policy": "skip",
+    "expected": [{"action": "write", "input": "a.tif", "output": "a.jpg"}]
+  }
+]

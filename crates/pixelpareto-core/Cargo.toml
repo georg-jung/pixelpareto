@@ -16,7 +16,9 @@ fast-ssim2.workspace = true
 quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+unicode-normalization.workspace = true
 thiserror.workspace = true
+bytemuck.workspace = true
 
 [dev-dependencies]
 kamadak-exif.workspace = true

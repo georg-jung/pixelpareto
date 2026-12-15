@@ -44,8 +44,8 @@ impl Default for Settings {
 impl Settings {
     /// Parse settings JSON from an untrusted source (the UI, a CLI file).
     pub fn from_json(json: &str) -> Result<Self, crate::Error> {
-        let s: Settings = serde_json::from_str(json)
-            .map_err(|e| crate::Error::InvalidSettings(e.to_string()))?;
+        let s: Settings =
+            serde_json::from_str(json).map_err(|e| crate::Error::InvalidSettings(e.to_string()))?;
         s.validate()?;
         Ok(s)
     }
@@ -79,7 +79,7 @@ pub enum Chroma {
 ///
 /// Rationale and measurements: docs/decisions.md ("Automatic chroma
 /// subsampling").
-pub const AUTO_CHROMA_444_FROM_QUALITY: f32 = 90.0;
+pub const AUTO_CHROMA_444_FROM_QUALITY: f32 = 85.0;
 
 impl Chroma {
     /// The concrete subsampling used for a given quality.
@@ -216,7 +216,10 @@ mod tests {
     #[test]
     fn auto_chroma_follows_quality() {
         assert_eq!(Chroma::Auto.resolve(95.0), Chroma::S444);
-        assert_eq!(Chroma::Auto.resolve(AUTO_CHROMA_444_FROM_QUALITY), Chroma::S444);
+        assert_eq!(
+            Chroma::Auto.resolve(AUTO_CHROMA_444_FROM_QUALITY),
+            Chroma::S444
+        );
         assert_eq!(Chroma::Auto.resolve(80.0), Chroma::S420);
         assert_eq!(Chroma::S422.resolve(99.0), Chroma::S422);
     }

@@ -476,6 +476,7 @@ dependencies = [
 name = "pixelpareto-core"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "fast-ssim2",
  "kamadak-exif",
  "moxcms",
@@ -486,6 +487,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tiff",
+ "unicode-normalization",
  "zenjpeg",
 ]
 

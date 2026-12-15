@@ -1,1 +1,400 @@
-//! (in progress)
+//! Deterministic synthetic test images and TIFF writers.
+//!
+//! Used by tests, `pixelpareto gen-fixture` and benchmarks, so that large
+//! fixtures (24 MP and up) are generated on demand instead of committed, and
+//! no personal photographs are ever needed.
+
+use std::io::Cursor;
+
+use crate::decode::Samples;
+
+/// An image to write or encode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SynthImage {
+    pub width: u32,
+    pub height: u32,
+    /// 1 or 3.
+    pub channels: u8,
+    pub samples: Samples,
+}
+
+/// Small, fast, deterministic PRNG (xorshift64*).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn hash2(x: i64, y: i64, seed: u64) -> f64 {
+    let mut h = (x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ seed.wrapping_mul(0x1656_67B1_9E37_79F9);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Smooth value noise in [0, 1].
+fn value_noise(x: f64, y: f64, seed: u64) -> f64 {
+    let (xi, yi) = (x.floor() as i64, y.floor() as i64);
+    let (xf, yf) = (x - xi as f64, y - yi as f64);
+    let s = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (u, v) = (s(xf), s(yf));
+    let a = hash2(xi, yi, seed);
+    let b = hash2(xi + 1, yi, seed);
+    let c = hash2(xi, yi + 1, seed);
+    let d = hash2(xi + 1, yi + 1, seed);
+    a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+}
+
+/// Fractal noise in roughly [0, 1].
+fn fbm(x: f64, y: f64, octaves: u32, seed: u64) -> f64 {
+    let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
+    for o in 0..octaves {
+        sum += amp * value_noise(x * freq, y * freq, seed.wrapping_add(u64::from(o)));
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    sum / norm
+}
+
+/// A photo-like 16-bit sRGB image: smooth sky gradient (banding-sensitive),
+/// fractal terrain and foliage texture (detail), skin-tone ramp, saturated
+/// color patches with hard edges (chroma-subsampling sensitive), thin lines,
+/// sensor-like noise and a vignette. Scale-aware: features have the same
+/// relative size at any resolution.
+pub fn photo_like(width: u32, height: u32, seed: u64) -> SynthImage {
+    let (w, h) = (width as usize, height as usize);
+    let mut out = Vec::with_capacity(w * h * 3);
+    let mut rng = Rng(seed | 1);
+    let scale = width.max(height) as f64 / 6000.0;
+    let horizon = 0.42;
+    for y in 0..h {
+        let fy = y as f64 / h as f64;
+        for x in 0..w {
+            let fx = x as f64 / w as f64;
+            let (px, py) = (x as f64 / scale, y as f64 / scale);
+            let ridge = horizon + 0.08 * (fbm(px / 900.0, 0.0, 4, seed) - 0.5);
+            let mut rgb = if fy < ridge {
+                // Sky: very smooth gradient plus faint large-scale clouds.
+                let t = fy / ridge;
+                let cloud = (fbm(px / 1400.0, py / 500.0, 5, seed ^ 7) - 0.45).max(0.0) * 0.5;
+                [
+                    0.30 + 0.35 * t + cloud,
+                    0.48 + 0.30 * t + cloud,
+                    0.82 + 0.08 * t + cloud,
+                ]
+            } else {
+                // Terrain: foliage texture with fine detail.
+                let n = fbm(px / 300.0, py / 300.0, 7, seed ^ 13);
+                let fine = fbm(px / 6.0, py / 6.0, 2, seed ^ 17);
+                let g = 0.18 + 0.35 * n + 0.10 * (fine - 0.5);
+                [g * 0.75, g * 1.05, g * 0.45]
+            };
+            // Saturated patches with hard edges (lower right).
+            if fx > 0.70 && fx < 0.95 && fy > 0.62 && fy < 0.90 {
+                let col = ((fx - 0.70) / 0.0625) as usize;
+                let row = ((fy - 0.62) / 0.07) as usize;
+                const PATCHES: [[f64; 3]; 8] = [
+                    [0.85, 0.10, 0.12],
+                    [0.10, 0.65, 0.20],
+                    [0.10, 0.20, 0.80],
+                    [0.95, 0.80, 0.10],
+                    [0.70, 0.15, 0.70],
+                    [0.05, 0.70, 0.75],
+                    [0.95, 0.45, 0.05],
+                    [0.40, 0.20, 0.10],
+                ];
+                rgb = PATCHES[(col + row * 3) % PATCHES.len()];
+            }
+            // Skin-tone ramp (lower left): smooth, important hues.
+            if fx > 0.05 && fx < 0.30 && fy > 0.62 && fy < 0.90 {
+                let t = (fx - 0.05) / 0.25;
+                rgb = [0.45 + 0.45 * t, 0.30 + 0.38 * t, 0.22 + 0.33 * t];
+            }
+            // Thin dark lines (wires): single-pixel structures.
+            let line_y = (0.55 + 0.04 * fx) * h as f64;
+            if (y as f64 - line_y).abs() < 0.8 * scale.max(1.0) {
+                rgb = [0.08, 0.08, 0.09];
+            }
+            let dx = fx - 0.5;
+            let dy = fy - 0.5;
+            let vignette = 1.0 - 0.35 * (dx * dx + dy * dy);
+            for c in rgb.iter_mut() {
+                let noise = (rng.unit() - 0.5) * 0.012;
+                let v = (*c * vignette + noise).clamp(0.0, 1.0);
+                out.push((v * 65535.0).round() as u16);
+            }
+        }
+    }
+    SynthImage {
+        width,
+        height,
+        channels: 3,
+        samples: Samples::U16(out),
+    }
+}
+
+/// Smooth 16-bit ramps that 8-bit quantization would visibly band.
+pub fn gradient16(width: u32, height: u32) -> SynthImage {
+    let (w, h) = (width as usize, height as usize);
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let fx = x as f64 / (w.max(2) - 1) as f64;
+            let fy = y as f64 / (h.max(2) - 1) as f64;
+            // A narrow dark range stretched over the full width: 8-bit has
+            // only ~20 levels here, 16-bit ~5000.
+            let base = 0.10 + 0.08 * fx;
+            out.extend(
+                [base + 0.02 * fy, base, base + 0.04 * (1.0 - fy)]
+                    .map(|v| (v * 65535.0).round() as u16),
+            );
+        }
+    }
+    SynthImage {
+        width,
+        height,
+        channels: 3,
+        samples: Samples::U16(out),
+    }
+}
+
+impl SynthImage {
+    /// Reduce to 8 bits per sample (rounded).
+    pub fn to_8bit(&self) -> SynthImage {
+        let samples = match &self.samples {
+            Samples::U8(v) => Samples::U8(v.clone()),
+            Samples::U16(v) => Samples::U8(
+                v.iter()
+                    .map(|&s| ((u32::from(s) * 255 + 32767) / 65535) as u8)
+                    .collect(),
+            ),
+        };
+        SynthImage { samples, ..*self }
+    }
+
+    /// Convert to single-channel luma (Rec.709 weights on code values).
+    pub fn to_gray(&self) -> SynthImage {
+        let samples = match &self.samples {
+            Samples::U8(v) => Samples::U8(
+                v.chunks_exact(3)
+                    .map(|p| {
+                        (0.2126 * f64::from(p[0])
+                            + 0.7152 * f64::from(p[1])
+                            + 0.0722 * f64::from(p[2]))
+                        .round() as u8
+                    })
+                    .collect(),
+            ),
+            Samples::U16(v) => Samples::U16(
+                v.chunks_exact(3)
+                    .map(|p| {
+                        (0.2126 * f64::from(p[0])
+                            + 0.7152 * f64::from(p[1])
+                            + 0.0722 * f64::from(p[2]))
+                        .round() as u16
+                    })
+                    .collect(),
+            ),
+        };
+        SynthImage {
+            channels: 1,
+            samples,
+            ..*self
+        }
+    }
+}
+
+/// TIFF writing options.
+#[derive(Debug, Clone, Default)]
+pub struct TiffOptions {
+    pub compression: TiffCompression,
+    /// Horizontal differencing predictor (Lightroom-style ZIP/LZW).
+    pub predictor: bool,
+    pub icc: Option<Vec<u8>>,
+    pub xmp: Option<Vec<u8>>,
+    /// EXIF orientation tag (1–8) in IFD0.
+    pub orientation: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TiffCompression {
+    #[default]
+    None,
+    Lzw,
+    Deflate,
+    PackBits,
+}
+
+/// Encode with the `tiff` crate (little-endian, strips).
+pub fn encode_tiff(img: &SynthImage, opts: &TiffOptions) -> Result<Vec<u8>, tiff::TiffError> {
+    use tiff::encoder::{Compression, DeflateLevel, Predictor, TiffEncoder, colortype};
+    use tiff::tags::Tag;
+    let mut buf = Cursor::new(Vec::new());
+    let mut enc = TiffEncoder::new(&mut buf)?
+        .with_compression(match opts.compression {
+            TiffCompression::None => Compression::Uncompressed,
+            TiffCompression::Lzw => Compression::Lzw,
+            TiffCompression::Deflate => Compression::Deflate(DeflateLevel::Balanced),
+            TiffCompression::PackBits => Compression::Packbits,
+        })
+        .with_predictor(if opts.predictor {
+            Predictor::Horizontal
+        } else {
+            Predictor::None
+        });
+
+    macro_rules! write {
+        ($ct:ty, $data:expr) => {{
+            let mut image = enc.new_image::<$ct>(img.width, img.height)?;
+            if let Some(icc) = &opts.icc {
+                image.encoder().write_tag(Tag::IccProfile, &icc[..])?;
+            }
+            if let Some(xmp) = &opts.xmp {
+                image.encoder().write_tag(Tag::Unknown(700), &xmp[..])?;
+            }
+            if let Some(o) = opts.orientation {
+                image.encoder().write_tag(Tag::Orientation, o)?;
+            }
+            image.write_data($data)?;
+        }};
+    }
+    match (&img.samples, img.channels) {
+        (Samples::U16(v), 3) => write!(colortype::RGB16, v),
+        (Samples::U8(v), 3) => write!(colortype::RGB8, v),
+        (Samples::U16(v), 1) => write!(colortype::Gray16, v),
+        (Samples::U8(v), 1) => write!(colortype::Gray8, v),
+        _ => {
+            return Err(tiff::TiffError::UsageError(
+                tiff::UsageError::InvalidChunkIndex(0),
+            ));
+        }
+    }
+    Ok(buf.into_inner())
+}
+
+/// A minimal, independent uncompressed TIFF writer (single strip, chunky)
+/// supporting both byte orders. Independent of the `tiff` crate, so decoding
+/// tests are not a round trip through one library.
+pub fn encode_tiff_raw(img: &SynthImage, big_endian: bool, orientation: Option<u16>) -> Vec<u8> {
+    let bits: u16 = match img.samples {
+        Samples::U8(_) => 8,
+        Samples::U16(_) => 16,
+    };
+    let c = u16::from(img.channels);
+    let u16b = |v: u16| {
+        if big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        }
+    };
+    let u32b = |v: u32| {
+        if big_endian {
+            v.to_be_bytes()
+        } else {
+            v.to_le_bytes()
+        }
+    };
+
+    let mut pixel_bytes = Vec::new();
+    match &img.samples {
+        Samples::U8(v) => pixel_bytes.extend_from_slice(v),
+        Samples::U16(v) => v.iter().for_each(|&s| pixel_bytes.extend(u16b(s))),
+    }
+
+    // Layout: header(8) | bits array(2*c, if c>1) | IFD | pixels
+    let mut entries: Vec<(u16, u16, u32, [u8; 4])> = Vec::new(); // tag, type, count, value/offset
+    let bits_offset = 8u32;
+    let n_entries = 10 + u16::from(orientation.is_some());
+    let ifd_offset = bits_offset + if c > 1 { 2 * u32::from(c) } else { 0 };
+    let ifd_len = 2 + 12 * u32::from(n_entries) + 4;
+    let pixels_offset = ifd_offset + ifd_len;
+    let short = |v: u16| {
+        let b = u16b(v);
+        [b[0], b[1], 0, 0]
+    };
+    entries.push((256, 4, 1, u32b(img.width)));
+    entries.push((257, 4, 1, u32b(img.height)));
+    entries.push((
+        258,
+        3,
+        u32::from(c),
+        if c > 1 {
+            u32b(bits_offset)
+        } else {
+            short(bits)
+        },
+    ));
+    entries.push((259, 3, 1, short(1)));
+    entries.push((262, 3, 1, short(if c == 1 { 1 } else { 2 })));
+    entries.push((273, 4, 1, u32b(pixels_offset)));
+    if let Some(o) = orientation {
+        entries.push((274, 3, 1, short(o)));
+    }
+    entries.push((277, 3, 1, short(c)));
+    entries.push((278, 4, 1, u32b(img.height)));
+    entries.push((279, 4, 1, u32b(pixel_bytes.len() as u32)));
+    entries.push((284, 3, 1, short(1)));
+    debug_assert_eq!(entries.len(), usize::from(n_entries));
+
+    let mut out = Vec::with_capacity(pixels_offset as usize + pixel_bytes.len());
+    out.extend_from_slice(if big_endian { b"MM\0*" } else { b"II*\0" });
+    out.extend(u32b(ifd_offset));
+    if c > 1 {
+        (0..c).for_each(|_| out.extend(u16b(bits)));
+    }
+    out.extend(u16b(n_entries));
+    for (tag, ty, count, value) in entries {
+        out.extend(u16b(tag));
+        out.extend(u16b(ty));
+        out.extend(u32b(count));
+        out.extend(value);
+    }
+    out.extend(u32b(0));
+    debug_assert_eq!(out.len() as u32, pixels_offset);
+    out.extend(pixel_bytes);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn photo_like_is_deterministic_and_uses_16_bits() {
+        let a = photo_like(64, 48, 1);
+        let b = photo_like(64, 48, 1);
+        assert_eq!(a, b);
+        assert_ne!(a, photo_like(64, 48, 2));
+        let Samples::U16(v) = &a.samples else {
+            panic!()
+        };
+        assert_eq!(v.len(), 64 * 48 * 3);
+        // Not just 8-bit values scaled by 257.
+        assert!(v.iter().any(|s| s % 257 != 0));
+    }
+
+    #[test]
+    fn raw_and_crate_tiffs_decode_identically() {
+        let img = photo_like(37, 23, 5); // odd dimensions on purpose
+        for be in [false, true] {
+            let raw = encode_tiff_raw(&img, be, None);
+            let d = crate::decode::decode(&raw).unwrap();
+            assert_eq!(d.samples, img.samples, "big_endian={be}");
+        }
+        let lib = encode_tiff(&img, &TiffOptions::default()).unwrap();
+        assert_eq!(crate::decode::decode(&lib).unwrap().samples, img.samples);
+    }
+}

@@ -26,7 +26,7 @@ pub struct Ifd {
 
 pub fn read_tiff_metadata(file: &[u8]) -> crate::Result<SourceMetadata> {
     let _ = file;
-    todo!()
+    Ok(SourceMetadata::default())
 }
 
 pub fn orientation(ifd0: &Ifd) -> u16 {

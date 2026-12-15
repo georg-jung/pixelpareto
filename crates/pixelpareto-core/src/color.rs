@@ -1,1 +1,921 @@
-//! (in progress)
+//! Color handling.
+//!
+//! Invariants (see docs/pipeline.md, "Color"):
+//! - Pixels are kept as the source's *code values* (gamma-encoded, in the
+//!   source's color space) unless the user asked to convert to sRGB.
+//! - The JPEG carries the source's color space via its ICC profile. A
+//!   recognized standard profile is replaced by a numerically equivalent
+//!   compact CC0 profile (≈0.4–0.7 KB instead of 3+ KB).
+//! - A wide-gamut image is never written without its profile, because every
+//!   viewer would then misread it as sRGB.
+//! - The encoder takes "linear" f32 input and applies the sRGB OETF itself
+//!   (at f32 precision). We feed it `srgb_eotf(code value)`, which that OETF
+//!   inverts, so the JPEG stores the source's code values for *any* RGB space.
+//!   The sRGB curve here is a numerical carrier, not a color interpretation.
+
+use std::sync::{Arc, OnceLock};
+
+use moxcms::{
+    ColorProfile, DataColorSpace, Layout, RenderingIntent, ToneReprCurve, TransformOptions,
+};
+use serde::Serialize;
+
+use crate::decode::{DecodedImage, Samples};
+use crate::settings::{ColorHandling, MetadataSettings};
+use crate::{Error, Result};
+
+/// CC0 compact profiles from github.com/saucecontrol/Compact-ICC-Profiles.
+pub mod compact {
+    pub const SRGB: &[u8] = include_bytes!("../../../assets/icc/sRGB-v2-magic.icc");
+    pub const DISPLAY_P3: &[u8] =
+        include_bytes!("../../../assets/icc/DisplayP3Compat-v2-magic.icc");
+    pub const ADOBE_RGB: &[u8] = include_bytes!("../../../assets/icc/AdobeCompat-v2.icc");
+    pub const PROPHOTO: &[u8] = include_bytes!("../../../assets/icc/ProPhoto-v2-magic.icc");
+    pub const GRAY_SRGB: &[u8] = include_bytes!("../../../assets/icc/sGrey-v2-magic.icc");
+}
+
+/// Standard color spaces we recognize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Standard {
+    #[serde(rename = "sRGB")]
+    Srgb,
+    #[serde(rename = "Display P3")]
+    DisplayP3,
+    #[serde(rename = "Adobe RGB (1998)")]
+    AdobeRgb,
+    #[serde(rename = "ProPhoto RGB")]
+    ProPhoto,
+    #[serde(rename = "Gray (sRGB curve)")]
+    GraySrgb,
+}
+
+impl Standard {
+    pub const ALL: [Standard; 5] = [
+        Standard::Srgb,
+        Standard::DisplayP3,
+        Standard::AdobeRgb,
+        Standard::ProPhoto,
+        Standard::GraySrgb,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Standard::Srgb => "sRGB",
+            Standard::DisplayP3 => "Display P3",
+            Standard::AdobeRgb => "Adobe RGB (1998)",
+            Standard::ProPhoto => "ProPhoto RGB",
+            Standard::GraySrgb => "Gray (sRGB curve)",
+        }
+    }
+
+    pub fn compact_icc(self) -> &'static [u8] {
+        match self {
+            Standard::Srgb => compact::SRGB,
+            Standard::DisplayP3 => compact::DISPLAY_P3,
+            Standard::AdobeRgb => compact::ADOBE_RGB,
+            Standard::ProPhoto => compact::PROPHOTO,
+            Standard::GraySrgb => compact::GRAY_SRGB,
+        }
+    }
+
+    fn is_gray(self) -> bool {
+        self == Standard::GraySrgb
+    }
+
+    fn profile(self) -> &'static ColorProfile {
+        static CACHE: OnceLock<Vec<ColorProfile>> = OnceLock::new();
+        let all = CACHE.get_or_init(|| {
+            Standard::ALL
+                .iter()
+                .map(|s| ColorProfile::new_from_slice(s.compact_icc()).expect("bundled ICC parses"))
+                .collect()
+        });
+        &all[Standard::ALL.iter().position(|s| *s == self).unwrap()]
+    }
+}
+
+/// What the source's profile turned out to be.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SourceProfile {
+    /// No profile in the file. Treated as sRGB, as every viewer does.
+    Untagged,
+    /// Numerically equivalent to a standard space.
+    Standard(Standard),
+    /// Valid but not one we recognize (custom/camera/LUT profile).
+    Other { description: String },
+    /// Present but unparseable, or not matching the pixel layout.
+    Unusable { reason: String },
+}
+
+/// Maximum code-value deviation (0–1 units, ≈ 0.26/255) between a
+/// candidate's tone curve and a standard one, and maximum difference of the
+/// primaries' PCS XYZ, for the candidate to count as that standard space.
+/// Real vendor profiles (1024-point sRGB curves, Adobe's own profiles) are
+/// far inside these bounds; different spaces are far outside.
+pub const TRC_TOLERANCE: f64 = 1.0e-3;
+pub const PRIMARY_TOLERANCE: f64 = 2.5e-3;
+
+/// Identify an ICC profile by evaluating what it does (tone curves and
+/// primaries in f64), not by its name.
+pub fn identify(icc: &[u8], channels: u8) -> SourceProfile {
+    let profile = match ColorProfile::new_from_slice(icc) {
+        Ok(p) => p,
+        Err(e) => {
+            return SourceProfile::Unusable {
+                reason: format!("invalid ICC profile ({e})"),
+            };
+        }
+    };
+    let profile_gray = profile.color_space == DataColorSpace::Gray;
+    let profile_rgb = profile.color_space == DataColorSpace::Rgb;
+    if (channels == 1 && !profile_gray) || (channels == 3 && !profile_rgb) {
+        return SourceProfile::Unusable {
+            reason: format!(
+                "ICC profile is for {:?} data but the image is {}",
+                profile.color_space,
+                if channels == 1 { "grayscale" } else { "RGB" }
+            ),
+        };
+    }
+    if let Some(shaper) = Shaper::from_profile(&profile) {
+        for std in Standard::ALL {
+            if std.is_gray() == (channels == 1) && shaper.equivalent(std.shaper()) {
+                return SourceProfile::Standard(std);
+            }
+        }
+    }
+    SourceProfile::Other {
+        description: describe(&profile),
+    }
+}
+
+fn describe(p: &ColorProfile) -> String {
+    let text = match &p.description {
+        Some(moxcms::ProfileText::PlainString(s)) => s.clone(),
+        Some(moxcms::ProfileText::Description(d)) => d.ascii_string.clone(),
+        Some(moxcms::ProfileText::Localizable(l)) => {
+            l.first().map(|s| s.value.clone()).unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    let text: String = text
+        .trim_matches(char::from(0))
+        .trim()
+        .chars()
+        .take(64)
+        .collect();
+    if text.is_empty() {
+        "custom ICC profile".into()
+    } else {
+        text
+    }
+}
+
+/// An ICC tone reproduction curve, evaluated in f64.
+#[derive(Debug, Clone)]
+enum Curve {
+    Gamma(f64),
+    Table(Vec<f64>),
+    /// ICC parametric function type 4 (superset of types 0–3).
+    Param {
+        g: f64,
+        a: f64,
+        b: f64,
+        c: f64,
+        d: f64,
+        e: f64,
+        f: f64,
+    },
+}
+
+impl Curve {
+    fn from_trc(trc: &ToneReprCurve) -> Option<Curve> {
+        Some(match trc {
+            ToneReprCurve::Lut(v) if v.is_empty() => Curve::Gamma(1.0),
+            ToneReprCurve::Lut(v) if v.len() == 1 => Curve::Gamma(f64::from(v[0]) / 256.0),
+            ToneReprCurve::Lut(v) => {
+                Curve::Table(v.iter().map(|&x| f64::from(x) / 65535.0).collect())
+            }
+            ToneReprCurve::Parametric(p) => {
+                let p: Vec<f64> = p.iter().map(|&x| f64::from(x)).collect();
+                match p.len() {
+                    1 => Curve::Gamma(p[0]),
+                    // Y = (aX+b)^g for X >= -b/a, else 0
+                    3 => Curve::Param {
+                        g: p[0],
+                        a: p[1],
+                        b: p[2],
+                        c: 0.0,
+                        d: -p[2] / p[1],
+                        e: 0.0,
+                        f: 0.0,
+                    },
+                    // Y = (aX+b)^g + c for X >= -b/a, else c
+                    4 => Curve::Param {
+                        g: p[0],
+                        a: p[1],
+                        b: p[2],
+                        c: 0.0,
+                        d: -p[2] / p[1],
+                        e: p[3],
+                        f: p[3],
+                    },
+                    // Y = (aX+b)^g for X >= d, else cX
+                    5 => Curve::Param {
+                        g: p[0],
+                        a: p[1],
+                        b: p[2],
+                        c: p[3],
+                        d: p[4],
+                        e: 0.0,
+                        f: 0.0,
+                    },
+                    7 => Curve::Param {
+                        g: p[0],
+                        a: p[1],
+                        b: p[2],
+                        c: p[3],
+                        d: p[4],
+                        e: p[5],
+                        f: p[6],
+                    },
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    /// Code value (0–1) → linear (0–1).
+    fn eval(&self, x: f64) -> f64 {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            Curve::Gamma(g) => x.powf(*g),
+            Curve::Table(t) => {
+                let pos = x * (t.len() - 1) as f64;
+                let i = (pos.floor() as usize).min(t.len() - 2);
+                let frac = pos - i as f64;
+                t[i] + (t[i + 1] - t[i]) * frac
+            }
+            Curve::Param {
+                g,
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+            } => {
+                if x >= *d {
+                    (a * x + b).max(0.0).powf(*g) + e
+                } else {
+                    c * x + f
+                }
+            }
+        }
+    }
+
+    /// Linear → code value, by bisection (curves are monotonic).
+    fn invert(&self, y: f64) -> f64 {
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if self.eval(mid) < y {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        0.5 * (lo + hi)
+    }
+}
+
+/// A matrix/TRC ("shaper") profile: linear RGB → PCS XYZ (D50).
+#[derive(Debug, Clone)]
+struct Shaper {
+    curves: Vec<Curve>,
+    /// Rows: X, Y, Z; columns: R, G, B. Empty for gray.
+    matrix: Option<[[f64; 3]; 3]>,
+}
+
+impl Shaper {
+    fn from_profile(p: &ColorProfile) -> Option<Shaper> {
+        let has_luts = p.lut_a_to_b_perceptual.is_some() || p.lut_a_to_b_colorimetric.is_some();
+        if has_luts {
+            return None; // CMMs prefer the LUTs; we do not evaluate those ourselves.
+        }
+        match p.color_space {
+            DataColorSpace::Gray => Some(Shaper {
+                curves: vec![Curve::from_trc(p.gray_trc.as_ref()?)?],
+                matrix: None,
+            }),
+            DataColorSpace::Rgb if p.is_matrix_shaper() => {
+                let curves = vec![
+                    Curve::from_trc(p.red_trc.as_ref()?)?,
+                    Curve::from_trc(p.green_trc.as_ref()?)?,
+                    Curve::from_trc(p.blue_trc.as_ref()?)?,
+                ];
+                let (r, g, b) = (p.red_colorant, p.green_colorant, p.blue_colorant);
+                let matrix = [[r.x, g.x, b.x], [r.y, g.y, b.y], [r.z, g.z, b.z]];
+                Some(Shaper {
+                    curves,
+                    matrix: Some(matrix),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn equivalent(&self, other: &Shaper) -> bool {
+        if self.curves.len() != other.curves.len() {
+            return false;
+        }
+        // Tone curves: our code value x must land within tolerance of the
+        // code value the reference needs for the same linear light.
+        for (mine, theirs) in self.curves.iter().zip(&other.curves) {
+            for i in 0..=256 {
+                let x = f64::from(i) / 256.0;
+                if (theirs.invert(mine.eval(x)) - x).abs() > TRC_TOLERANCE {
+                    return false;
+                }
+            }
+        }
+        match (&self.matrix, &other.matrix) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a
+                .iter()
+                .flatten()
+                .zip(b.iter().flatten())
+                .all(|(x, y)| (x - y).abs() <= PRIMARY_TOLERANCE),
+            _ => false,
+        }
+    }
+}
+
+impl Standard {
+    fn shaper(self) -> &'static Shaper {
+        static CACHE: OnceLock<Vec<Shaper>> = OnceLock::new();
+        let all = CACHE.get_or_init(|| {
+            Standard::ALL
+                .iter()
+                .map(|s| {
+                    Shaper::from_profile(s.profile()).expect("bundled profiles are matrix/TRC")
+                })
+                .collect()
+        });
+        &all[Standard::ALL.iter().position(|s| *s == self).unwrap()]
+    }
+}
+
+fn invert3(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    let inv = 1.0 / det;
+    [
+        [
+            (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * inv,
+            (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * inv,
+            (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * inv,
+        ],
+        [
+            (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * inv,
+            (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * inv,
+            (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * inv,
+        ],
+        [
+            (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * inv,
+            (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * inv,
+            (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * inv,
+        ],
+    ]
+}
+
+fn mul3(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let mut out = [[0.0; 3]; 3];
+    for (i, row) in out.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    out
+}
+
+/// The outcome of the color stage, for the report and the metadata stage.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorOutcome {
+    /// What the source was, e.g. "sRGB (embedded profile)", "untagged (assumed sRGB)".
+    pub source: String,
+    /// What the output is, e.g. "sRGB", "Display P3", "custom: Foo".
+    pub output: String,
+    /// The pixels were converted to sRGB.
+    pub converted_to_srgb: bool,
+    /// Label for the embedded profile ("sRGB (compact)", "original profile"), if any.
+    pub embedded_profile: Option<String>,
+    #[serde(skip)]
+    pub icc: Option<Vec<u8>>,
+    pub warnings: Vec<String>,
+}
+
+/// Run the color stage: identify, optionally convert, choose the profile to embed.
+pub fn apply(
+    image: &mut DecodedImage,
+    handling: ColorHandling,
+    metadata: &MetadataSettings,
+) -> Result<ColorOutcome> {
+    let channels = image.channels;
+    let source_icc = image.metadata.icc.clone();
+    let profile = match &source_icc {
+        None => SourceProfile::Untagged,
+        Some(icc) => identify(icc, channels),
+    };
+    let mut warnings = Vec::new();
+
+    let srgb_like = if channels == 1 {
+        Standard::GraySrgb
+    } else {
+        Standard::Srgb
+    };
+    let (source_label, is_srgb) = match &profile {
+        SourceProfile::Untagged => ("no profile (treated as sRGB)".to_string(), true),
+        SourceProfile::Standard(s) => (format!("{} (embedded profile)", s.name()), *s == srgb_like),
+        SourceProfile::Other { description } => {
+            (format!("{description} (embedded profile)"), false)
+        }
+        SourceProfile::Unusable { reason } => {
+            warnings.push(format!("{reason}; the image is treated as sRGB"));
+            ("unusable profile (treated as sRGB)".to_string(), true)
+        }
+    };
+
+    // Convert when asked and the source is not already sRGB.
+    if handling == ColorHandling::ConvertToSrgb && !is_srgb {
+        let icc = source_icc.as_deref().expect("non-sRGB implies a profile");
+        convert_to_srgb(image, icc)?;
+        let icc = metadata.icc.then(|| srgb_like.compact_icc().to_vec());
+        return Ok(ColorOutcome {
+            source: source_label,
+            output: srgb_like.name().into(),
+            converted_to_srgb: true,
+            embedded_profile: icc
+                .as_ref()
+                .map(|_| format!("{} (compact)", srgb_like.name())),
+            icc,
+            warnings,
+        });
+    }
+
+    // Preserve: keep code values, carry the profile.
+    let (output, icc, embedded) = match &profile {
+        SourceProfile::Untagged | SourceProfile::Unusable { .. } => {
+            ("sRGB".to_string(), None, None)
+        }
+        SourceProfile::Standard(s) if *s == srgb_like => {
+            if metadata.icc {
+                (
+                    s.name().to_string(),
+                    Some(s.compact_icc().to_vec()),
+                    Some(format!("{} (compact)", s.name())),
+                )
+            } else {
+                (s.name().to_string(), None, None)
+            }
+        }
+        SourceProfile::Standard(s) => {
+            if !metadata.icc {
+                warnings.push(format!(
+                    "{} images need their color profile; it was embedded although profiles are switched off",
+                    s.name()
+                ));
+            }
+            (
+                s.name().to_string(),
+                Some(s.compact_icc().to_vec()),
+                Some(format!("{} (compact)", s.name())),
+            )
+        }
+        SourceProfile::Other { description } => {
+            if !metadata.icc {
+                warnings.push(
+                    "the image is not sRGB and needs its color profile; it was embedded although profiles are switched off"
+                        .into(),
+                );
+            }
+            (
+                format!("{description}"),
+                source_icc.clone(),
+                Some("original profile".to_string()),
+            )
+        }
+    };
+    Ok(ColorOutcome {
+        source: source_label,
+        output,
+        converted_to_srgb: false,
+        embedded_profile: embedded,
+        icc,
+        warnings,
+    })
+}
+
+/// Convert code values from the profile's space to sRGB (gray to gray),
+/// producing 16-bit samples. Matrix/TRC profiles are converted exactly in
+/// f32/f64 (relative colorimetric, per-channel clipping of out-of-gamut
+/// colors); LUT-based profiles go through moxcms (perceptual intent).
+fn convert_to_srgb(image: &mut DecodedImage, icc: &[u8]) -> Result<()> {
+    let src = ColorProfile::new_from_slice(icc).map_err(|e| {
+        Error::UnsupportedColor(format!("cannot read the ICC profile for conversion ({e})"))
+    })?;
+    let gray = image.channels == 1;
+    let total = image.samples.len();
+    let mut out16: Vec<u16> = Vec::new();
+    out16
+        .try_reserve_exact(total)
+        .map_err(|_| Error::OutOfMemory("color conversion buffer".into()))?;
+
+    if let Some(shaper) = Shaper::from_profile(&src) {
+        // Per-channel linearization tables for this bit depth.
+        let levels = if image.samples.bits() == 16 {
+            65536
+        } else {
+            256
+        };
+        let luts: Vec<Vec<f32>> = shaper
+            .curves
+            .iter()
+            .map(|c| {
+                (0..levels)
+                    .map(|i| c.eval(f64::from(i) / f64::from(levels - 1)) as f32)
+                    .collect()
+            })
+            .collect();
+        let sample = |i: usize| -> usize {
+            match &image.samples {
+                Samples::U8(v) => usize::from(v[i]),
+                Samples::U16(v) => usize::from(v[i]),
+            }
+        };
+        let encode = |lin: f32| -> u16 {
+            (linear_to_srgb(f64::from(lin.clamp(0.0, 1.0))) * 65535.0).round() as u16
+        };
+        match &shaper.matrix {
+            None => {
+                for i in 0..total {
+                    out16.push(encode(luts[0][sample(i)]));
+                }
+            }
+            Some(m) => {
+                let srgb = Standard::Srgb.shaper().matrix.expect("sRGB is RGB");
+                let t = mul3(&invert3(&srgb), m);
+                let t: [[f32; 3]; 3] = t.map(|row| row.map(|v| v as f32));
+                for i in (0..total).step_by(3) {
+                    let r = luts[0][sample(i)];
+                    let g = luts[1][sample(i + 1)];
+                    let b = luts[2][sample(i + 2)];
+                    for row in &t {
+                        out16.push(encode(row[0] * r + row[1] * g + row[2] * b));
+                    }
+                }
+            }
+        }
+    } else {
+        let dst = if gray {
+            Standard::GraySrgb.profile()
+        } else {
+            Standard::Srgb.profile()
+        };
+        let layout = if gray { Layout::Gray } else { Layout::Rgb };
+        let options = TransformOptions {
+            rendering_intent: RenderingIntent::Perceptual,
+            prefer_fixed_point: false,
+            ..TransformOptions::default()
+        };
+        let transform: Arc<moxcms::TransformF32Executor> = src
+            .create_transform_f32(layout, dst, layout, options)
+            .map_err(|e| {
+                Error::UnsupportedColor(format!("cannot convert this profile to sRGB ({e})"))
+            })?;
+        const CHUNK: usize = 3 * 65536;
+        let mut fin = vec![0f32; CHUNK.min(total)];
+        let mut fout = vec![0f32; CHUNK.min(total)];
+        let mut start = 0;
+        while start < total {
+            let n = CHUNK.min(total - start);
+            match &image.samples {
+                Samples::U8(v) => fin[..n]
+                    .iter_mut()
+                    .zip(&v[start..start + n])
+                    .for_each(|(d, s)| *d = f32::from(*s) / 255.0),
+                Samples::U16(v) => fin[..n]
+                    .iter_mut()
+                    .zip(&v[start..start + n])
+                    .for_each(|(d, s)| *d = f32::from(*s) / 65535.0),
+            }
+            transform
+                .transform(&fin[..n], &mut fout[..n])
+                .map_err(|e| Error::UnsupportedColor(format!("color conversion failed ({e})")))?;
+            out16.extend(
+                fout[..n]
+                    .iter()
+                    .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16),
+            );
+            start += n;
+        }
+    }
+    image.samples = Samples::U16(out16);
+    Ok(())
+}
+
+/// sRGB EOTF (code value → linear), exact IEC 61966-2-1 form in f64.
+pub fn srgb_to_linear(v: f64) -> f64 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// sRGB OETF (linear → code value).
+pub fn linear_to_srgb(v: f64) -> f64 {
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Carrier lookup table for 16-bit code values.
+pub fn carrier_lut16() -> &'static [f32] {
+    static LUT: OnceLock<Box<[f32]>> = OnceLock::new();
+    LUT.get_or_init(|| {
+        (0..=65535u32)
+            .map(|i| srgb_to_linear(f64::from(i) / 65535.0) as f32)
+            .collect()
+    })
+}
+
+/// Carrier lookup table for 8-bit code values.
+pub fn carrier_lut8() -> &'static [f32] {
+    static LUT: OnceLock<Box<[f32]>> = OnceLock::new();
+    LUT.get_or_init(|| {
+        (0..=255u32)
+            .map(|i| srgb_to_linear(f64::from(i) / 255.0) as f32)
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_compact_profiles_identify_as_themselves() {
+        for s in Standard::ALL {
+            let ch = if s.is_gray() { 1 } else { 3 };
+            assert_eq!(
+                identify(s.compact_icc(), ch),
+                SourceProfile::Standard(s),
+                "{s:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn moxcms_builtin_profiles_are_equivalent_to_compact_ones() {
+        // Independent definitions of the same spaces (moxcms constructs them
+        // from published primaries and curves) must be recognized.
+        let cases = [
+            (ColorProfile::new_srgb(), Standard::Srgb),
+            (ColorProfile::new_display_p3(), Standard::DisplayP3),
+            (ColorProfile::new_adobe_rgb(), Standard::AdobeRgb),
+        ];
+        for (p, s) in cases {
+            let bytes = p.encode().expect("encode");
+            assert_eq!(identify(&bytes, 3), SourceProfile::Standard(s), "{s:?}");
+        }
+        // Adobe-style ProPhoto (pure gamma 1.8, what Lightroom embeds) differs
+        // from the ROMM curve with its linear toe in the compact profile by up
+        // to 1.5/255 in deep shadows: it must NOT be substituted.
+        let adobe_style = ColorProfile::new_pro_photo_rgb().encode().unwrap();
+        assert!(matches!(
+            identify(&adobe_style, 3),
+            SourceProfile::Other { .. }
+        ));
+    }
+
+    #[test]
+    fn vendor_style_srgb_with_1024_point_curve_is_recognized() {
+        // Like the classic "sRGB IEC61966-2.1" profile Lightroom embeds:
+        // same primaries, sampled 1024-point TRC instead of a parametric one.
+        let mut p = ColorProfile::new_srgb();
+        let table: Vec<u16> = (0..1024)
+            .map(|i| (srgb_to_linear(f64::from(i) / 1023.0) * 65535.0).round() as u16)
+            .collect();
+        p.red_trc = Some(ToneReprCurve::Lut(table.clone()));
+        p.green_trc = Some(ToneReprCurve::Lut(table.clone()));
+        p.blue_trc = Some(ToneReprCurve::Lut(table));
+        assert_eq!(
+            identify(&p.encode().unwrap(), 3),
+            SourceProfile::Standard(Standard::Srgb)
+        );
+        // A gamma-2.2 "sRGB-ish" curve is NOT sRGB: differs by > 1/255 in shadows.
+        let mut q = ColorProfile::new_srgb();
+        let g = ToneReprCurve::Lut(vec![(2.2 * 256.0) as u16]);
+        q.red_trc = Some(g.clone());
+        q.green_trc = Some(g.clone());
+        q.blue_trc = Some(g);
+        assert!(matches!(
+            identify(&q.encode().unwrap(), 3),
+            SourceProfile::Other { .. }
+        ));
+    }
+
+    #[test]
+    fn prophoto_to_srgb_conversion_is_exact_for_in_gamut_colors() {
+        // Take sRGB colors, express them in ProPhoto analytically, convert
+        // back with our pipeline: must reproduce the sRGB code values.
+        let pp = Shaper::from_profile(Standard::ProPhoto.profile()).unwrap();
+        let srgb = Standard::Srgb.shaper();
+        let m = mul3(
+            &invert3(pp.matrix.as_ref().unwrap()),
+            srgb.matrix.as_ref().unwrap(),
+        );
+        let colors = [
+            [0.2, 0.4, 0.6],
+            [0.9, 0.5, 0.1],
+            [0.05, 0.05, 0.05],
+            [0.5, 0.5, 0.5],
+            [0.003, 0.01, 0.02],
+        ];
+        let mut stored = Vec::new();
+        for c in colors {
+            let lin = c.map(srgb_to_linear);
+            for row in &m {
+                let v: f64 = row.iter().zip(&lin).map(|(a, b)| a * b).sum();
+                stored.push((pp.curves[0].invert(v) * 65535.0).round() as u16);
+            }
+        }
+        let mut img = image(Samples::U16(stored), 3, Some(compact::PROPHOTO));
+        apply(
+            &mut img,
+            ColorHandling::ConvertToSrgb,
+            &MetadataSettings::default(),
+        )
+        .unwrap();
+        let Samples::U16(v) = &img.samples else {
+            panic!()
+        };
+        for (i, c) in colors.iter().flatten().enumerate() {
+            let got = f64::from(v[i]) / 65535.0;
+            // 16-bit storage of ProPhoto values limits precision to ~1e-4.
+            assert!((got - c).abs() < 2e-4, "sample {i}: {got} vs {c}");
+        }
+    }
+
+    #[test]
+    fn different_spaces_are_not_confused() {
+        assert_ne!(
+            identify(compact::ADOBE_RGB, 3),
+            SourceProfile::Standard(Standard::Srgb)
+        );
+        assert_ne!(
+            identify(compact::DISPLAY_P3, 3),
+            SourceProfile::Standard(Standard::Srgb)
+        );
+        // Rec.2020 is not one of ours: identified as "other".
+        let bt2020 = ColorProfile::new_bt2020().encode().unwrap();
+        assert!(matches!(identify(&bt2020, 3), SourceProfile::Other { .. }));
+    }
+
+    #[test]
+    fn garbage_and_mismatched_profiles_are_unusable() {
+        assert!(matches!(
+            identify(b"not an icc profile", 3),
+            SourceProfile::Unusable { .. }
+        ));
+        assert!(matches!(
+            identify(compact::SRGB, 1),
+            SourceProfile::Unusable { .. }
+        ));
+        assert!(matches!(
+            identify(compact::GRAY_SRGB, 3),
+            SourceProfile::Unusable { .. }
+        ));
+    }
+
+    #[test]
+    fn transfer_functions_are_inverse() {
+        for i in 0..=1000 {
+            let v = f64::from(i) / 1000.0;
+            assert!((linear_to_srgb(srgb_to_linear(v)) - v).abs() < 1e-12);
+        }
+        let lut = carrier_lut16();
+        assert_eq!(lut.len(), 65536);
+        assert_eq!(lut[0], 0.0);
+        assert_eq!(lut[65535], 1.0);
+        // Strictly increasing: no two 16-bit codes collapse in the carrier.
+        assert!(lut.windows(2).all(|w| w[1] > w[0]));
+    }
+
+    fn image(samples: Samples, channels: u8, icc: Option<&[u8]>) -> DecodedImage {
+        let n = samples.len() / channels as usize;
+        let mut img = DecodedImage {
+            width: n as u32,
+            height: 1,
+            channels,
+            samples,
+            metadata: Default::default(),
+            info: Default::default(),
+        };
+        img.metadata.icc = icc.map(<[u8]>::to_vec);
+        img
+    }
+
+    #[test]
+    fn preserve_keeps_pixels_and_embeds_compact_profile() {
+        let mut img = image(
+            Samples::U16(vec![100, 30000, 65535]),
+            3,
+            Some(compact::ADOBE_RGB),
+        );
+        let out = apply(
+            &mut img,
+            ColorHandling::Preserve,
+            &MetadataSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(img.samples, Samples::U16(vec![100, 30000, 65535]));
+        assert_eq!(out.output, "Adobe RGB (1998)");
+        assert_eq!(out.icc.as_deref(), Some(compact::ADOBE_RGB));
+        assert!(!out.converted_to_srgb);
+    }
+
+    #[test]
+    fn wide_gamut_profile_is_kept_even_when_profiles_are_off() {
+        let mut img = image(Samples::U16(vec![1, 2, 3]), 3, Some(compact::DISPLAY_P3));
+        let settings = MetadataSettings {
+            icc: false,
+            ..Default::default()
+        };
+        let out = apply(&mut img, ColorHandling::Preserve, &settings).unwrap();
+        assert!(out.icc.is_some());
+        assert!(!out.warnings.is_empty());
+        // But an sRGB profile may be dropped.
+        let mut img = image(Samples::U16(vec![1, 2, 3]), 3, Some(compact::SRGB));
+        let out = apply(&mut img, ColorHandling::Preserve, &settings).unwrap();
+        assert!(out.icc.is_none());
+    }
+
+    #[test]
+    fn untagged_stays_untagged() {
+        let mut img = image(Samples::U8(vec![1, 2, 3]), 3, None);
+        let out = apply(
+            &mut img,
+            ColorHandling::ConvertToSrgb,
+            &MetadataSettings::default(),
+        )
+        .unwrap();
+        assert!(out.icc.is_none());
+        assert!(!out.converted_to_srgb);
+        assert_eq!(img.samples, Samples::U8(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn convert_to_srgb_maps_adobe_primaries_correctly() {
+        // Adobe RGB pure green is outside sRGB: it must clip to sRGB green.
+        // Adobe RGB mid gray stays neutral. White stays white.
+        let mut img = image(
+            Samples::U16(vec![0, 65535, 0, 32768, 32768, 32768, 65535, 65535, 65535]),
+            3,
+            Some(compact::ADOBE_RGB),
+        );
+        let out = apply(
+            &mut img,
+            ColorHandling::ConvertToSrgb,
+            &MetadataSettings::default(),
+        )
+        .unwrap();
+        assert!(out.converted_to_srgb);
+        assert_eq!(out.icc.as_deref(), Some(compact::SRGB));
+        let Samples::U16(v) = &img.samples else {
+            panic!()
+        };
+        assert!(
+            v[0] < 1000 && v[1] > 64000 && v[2] < 2000,
+            "green {:?}",
+            &v[..3]
+        );
+        // Neutral gray: equal channels; Adobe gamma 2.2 vs sRGB curve shifts it slightly.
+        assert!(
+            (i32::from(v[3]) - i32::from(v[4])).abs() < 40
+                && (i32::from(v[4]) - i32::from(v[5])).abs() < 40
+        );
+        let expected = linear_to_srgb(0.5f64.powf(563.0 / 256.0)) * 65535.0;
+        assert!(
+            (f64::from(v[4]) - expected).abs() < 200.0,
+            "{} vs {expected}",
+            v[4]
+        );
+        assert!(v[6..].iter().all(|&s| s > 65400), "white {:?}", &v[6..]);
+    }
+}

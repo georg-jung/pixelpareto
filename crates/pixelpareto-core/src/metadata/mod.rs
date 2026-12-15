@@ -142,12 +142,16 @@ pub fn prepare(
     facts: &OutputFacts,
 ) -> PreparedMetadata {
     let _ = (source, settings, facts);
-    todo!("implemented by the metadata module")
+    PreparedMetadata::default()
 }
 
 /// Insert metadata segments (and the ICC profile, split into APP2 chunks)
 /// right after SOI of an encoder-produced JPEG. Segment order:
 /// APP0 JFIF (only without Exif) | APP1 Exif | APP1 XMP | APP2 ICC... | APP13 IPTC.
-pub fn inject(jpeg: &[u8], prepared: &PreparedMetadata, icc: Option<&[u8]>) -> crate::Result<Vec<u8>> {
+pub fn inject(
+    jpeg: &[u8],
+    prepared: &PreparedMetadata,
+    icc: Option<&[u8]>,
+) -> crate::Result<Vec<u8>> {
     jpeg_segments::inject(jpeg, prepared, icc)
 }
