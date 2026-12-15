@@ -63,7 +63,7 @@ export function lightroomSteps(): HTMLOListElement {
       k('None'),
       ' (fastest to convert) or ',
       k('ZIP'),
-      ' (smaller files, but unpacking takes about 2 s per 24 MP photo; LZW is not offered at 16 bit), Color Space ',
+      ' (smaller files, but unpacking takes about 1 s per 24 MP photo; LZW is not offered at 16 bit), Color Space ',
       k('sRGB'),
       ' (Display P3 or Adobe RGB only if your viewers are color-managed), Bit Depth ',
       k('16 bits/component'),

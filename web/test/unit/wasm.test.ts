@@ -88,14 +88,16 @@ describe.skipIf(!have)('wasm comparison (preview) calls', () => {
     const e = c.previewEncode(settings);
     expect(e.ok).toBe(true);
     if (!e.ok) return;
-    expect(e.value.metrics).toBeNull();
-    const m = c.previewMeasure();
-    expect(m.ok).toBe(true);
+    expect(e.value.report.metrics).toBeNull();
     const batch = await c.convert(tiff, { ...settings, measure: 'full' });
     expect(batch.ok).toBe(true);
-    if (!batch.ok || !m.ok) return;
-    expect(e.value.output.bytes).toBe(batch.jpeg.byteLength);
-    expect(m.value).toEqual(batch.report.metrics);
+    if (!batch.ok) return;
+    expect(new Uint8Array(e.value.jpeg)).toEqual(new Uint8Array(batch.jpeg));
+    // Measured in another instance, as the view does.
+    const measurer = await load();
+    expect((await measurer.previewOpen(new Blob([tiff]), 'preserve')).ok).toBe(true);
+    const m = measurer.previewMeasure(e.value.jpeg);
+    expect(m).toEqual({ ok: true, value: batch.report.metrics });
   });
 
   it('returns RGBA of the requested size, and refuses requests the ABI cannot carry', async () => {
@@ -109,7 +111,7 @@ describe.skipIf(!have)('wasm comparison (preview) calls', () => {
       expect(r, JSON.stringify(bad)).toMatchObject({ ok: false, code: 'invalid-settings' });
     }
     c.previewClose();
-    expect(c.previewMeasure().ok).toBe(false);
+    expect(c.previewMeasure(new ArrayBuffer(4)).ok).toBe(false);
     expect(c.usable).toBe(true);
   });
 

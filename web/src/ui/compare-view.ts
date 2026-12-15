@@ -25,7 +25,7 @@ import {
   type Settings,
 } from '../settings/model';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
-import type { RenderLayer, RenderRequest } from '../worker/protocol';
+import { RENDER_LAYERS, type RenderLayer, type RenderRequest } from '../worker/protocol';
 import {
   centered,
   clampView,
@@ -559,7 +559,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     if (s.sourceGeneration !== lastSourceGen || s.jpegGeneration !== lastJpegGen) {
       lastSourceGen = s.sourceGeneration;
       lastJpegGen = s.jpegGeneration;
-      refresh(true);
+      refresh();
     }
   }
 
@@ -571,13 +571,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     // Forget the previous photo first, so nothing re-encodes it under this name.
     session.clear();
     img = null;
-    for (const l of Object.values(layers)) {
-      clearCanvas(l.ov);
-      clearCanvas(l.det);
-      l.ovKey = l.detKey = l.ovWant = '';
-      l.detRect = null;
-      l.detWant = null;
-    }
+    for (const l of Object.values(layers)) forget(l, true);
     setAttr(stage, 'aria-label', `Original and JPEG of ${p.label}`);
     let file: File;
     retried = false;
@@ -712,54 +706,71 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       return;
     }
     draw(l.det, r.value.pixels, r.value.width, r.value.height);
+    l.det.dataset.rect = `${rect.x},${rect.y},${rect.w},${rect.h}`; // read by the e2e tests
     drew();
     l.detKey = key;
     l.detRect = rect;
     layout();
   }
 
+  /** Drop a layer's crop (and its overview) with any render still on its way. */
+  function forget(l: LayerEl, overview: boolean): void {
+    clearCanvas(l.det);
+    l.detKey = '';
+    l.detRect = null;
+    l.detWant = null;
+    if (!overview) return;
+    clearCanvas(l.ov);
+    l.ovKey = l.ovWant = '';
+  }
+
   /**
-   * Lay out, then request whatever the visible layers lack. `now`: request
-   * crops at once (a new encode: before the worker starts measuring) instead
-   * of after the short pan delay.
+   * Lay out, then request what the layers lack, most visible first: overviews
+   * and crops of the visible layers, then (when the view is at rest) the
+   * hidden overviews and the hidden one of original and JPEG, so switching
+   * views is instant without delaying what is on screen.
    */
-  function refresh(now = false): void {
+  let detailRound = 0;
+  function refresh(): void {
     if (closed) return;
     layout();
     if (!img) return;
     const shown = visibleLayers();
-    for (const [name, l] of Object.entries(layers) as [RenderLayer, LayerEl][]) {
-      if (shown.includes(name)) continue;
-      // Hidden layers give their memory back.
-      if (l.ovKey || l.detKey) {
-        clearCanvas(l.ov);
-        clearCanvas(l.det);
-        l.ovKey = l.detKey = '';
-        l.detRect = null;
+    // A hidden difference layer gives back its crop, which only fits this view.
+    const diff = layers.difference;
+    if (!shown.includes('difference')) forget(diff, false);
+    const round = ++detailRound; // outdates any earlier round still waiting
+    const each = (list: readonly RenderLayer[], request: (l: RenderLayer, key: string) => Promise<void>) =>
+      Promise.all(
+        list.map((l) => {
+          const key = keyFor(l);
+          return key === null ? undefined : request(l, key);
+        }),
+      );
+    const hidden = () => {
+      if (round !== detailRound || drag !== null || closed) return;
+      for (const l of RENDER_LAYERS.filter((x) => !shown.includes(x))) {
+        const key = keyFor(l);
+        if (key !== null) void requestOverview(l, key);
       }
+      if (view.zoom === 'fit') return;
+      for (const l of (['source', 'jpeg'] as const).filter((x) => !shown.includes(x))) {
+        const key = keyFor(l);
+        if (key !== null) void requestDetail(l, key);
+      }
+    };
+    // An overview of an older key stays visible until the new one arrives.
+    const overviews = each(shown, requestOverview);
+    if (detailTimer !== null) clearTimeout(detailTimer);
+    detailTimer = null;
+    if (view.zoom === 'fit') {
+      void overviews.then(hidden);
+      return;
     }
-    for (const layer of shown) {
-      const key = keyFor(layer);
-      if (key === null) continue;
-      // An overview of an older key stays visible until the new one arrives.
-      void requestOverview(layer, key);
-    }
-    if (view.zoom !== 'fit') {
-      const details = () => {
-        for (const layer of visibleLayers()) {
-          const key = keyFor(layer);
-          if (key !== null) void requestDetail(layer, key);
-        }
-      };
-      if (detailTimer !== null) clearTimeout(detailTimer);
+    detailTimer = setTimeout(() => {
       detailTimer = null;
-      if (now) details();
-      else
-        detailTimer = setTimeout(() => {
-          detailTimer = null;
-          details();
-        }, DETAIL_DELAY_MS);
-    }
+      if (round === detailRound) void each(shown, requestDetail).then(hidden);
+    }, DETAIL_DELAY_MS);
   }
 
   // ------------------------------------------------------------ interaction
@@ -807,7 +818,9 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     drag.y = e.clientY;
   });
   const endDrag = (e: PointerEvent) => {
-    if (drag?.id === e.pointerId) drag = null;
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    refresh(); // the hidden crop, skipped while dragging
   };
   stage.addEventListener('pointerup', endDrag);
   stage.addEventListener('pointercancel', endDrag);
@@ -879,10 +892,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     if (detailTimer !== null) clearTimeout(detailTimer);
     if (resizeTimer !== null) clearTimeout(resizeTimer);
     session.close();
-    for (const l of Object.values(layers)) {
-      clearCanvas(l.ov);
-      clearCanvas(l.det);
-    }
+    for (const l of Object.values(layers)) forget(l, true);
   });
 
   modeGroup.sync();

@@ -16,6 +16,8 @@ use std::io::Cursor;
 use crate::metadata::SourceMetadata;
 use crate::{Error, Result};
 
+mod strips;
+
 /// Largest accepted image in pixels (≈ 120 MP: admits 100–102 MP medium
 /// format). Keeps worst-case WASM memory per worker below ~2.5 GB.
 pub const MAX_PIXELS: u64 = 120_000_000;
@@ -332,16 +334,37 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
             ));
         }
     }
-    let mut result = tiff::decoder::DecodingResult::U8(Vec::new());
-    let layout = dec.read_image_to_buffer(&mut result).map_err(tiff_err)?;
-    let mut samples = match result {
-        tiff::decoder::DecodingResult::U8(v) => Samples::U8(v),
-        tiff::decoder::DecodingResult::U16(v) => Samples::U16(v),
-        _ => return Err(Error::UnsupportedTiff("unsupported sample type".into())),
-    };
     let stored_channels = channels as usize + usize::from(has_alpha);
     let expected = width as usize * height as usize * stored_channels;
-    if samples.len() * usize::from(bits / 8) < layout.complete_len || samples.len() != expected {
+    let fast = strip_layout(
+        &mut dec,
+        (width, height),
+        stored_channels,
+        bits,
+        compression,
+        photometric,
+        planar,
+    )?
+    .map_or(Ok(None), |layout| strips::decode(bytes, &layout))?;
+    let mut samples = match fast {
+        Some(samples) => samples,
+        None => {
+            let mut result = tiff::decoder::DecodingResult::U8(Vec::new());
+            let layout = dec.read_image_to_buffer(&mut result).map_err(tiff_err)?;
+            let samples = match result {
+                tiff::decoder::DecodingResult::U8(v) => Samples::U8(v),
+                tiff::decoder::DecodingResult::U16(v) => Samples::U16(v),
+                _ => return Err(Error::UnsupportedTiff("unsupported sample type".into())),
+            };
+            if samples.len() * usize::from(bits / 8) < layout.complete_len {
+                return Err(Error::Malformed(
+                    "the TIFF decoder returned too little data".into(),
+                ));
+            }
+            samples
+        }
+    };
+    if samples.len() != expected {
         return Err(Error::Malformed(format!(
             "decoded {} samples, expected {expected}",
             samples.len()
@@ -387,6 +410,77 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         metadata,
         info,
     })
+}
+
+/// The directory facts for [`strips::decode`], or `None` when the image is
+/// not a plain striped Deflate TIFF (those go through the `tiff` crate).
+#[allow(clippy::too_many_arguments)]
+fn strip_layout(
+    dec: &mut tiff::decoder::Decoder<Cursor<&[u8]>>,
+    (width, height): (u32, u32),
+    samples_per_pixel: usize,
+    bits: u8,
+    compression: u16,
+    photometric: Option<u16>,
+    planar: u16,
+) -> Result<Option<strips::StripLayout>> {
+    use tiff::tags::Tag;
+    // LZW stays with the tiff crate: expanding the codes dominates there,
+    // and this path measured no gain in WebAssembly.
+    if !matches!(compression, 8 | 32946) {
+        return Ok(None);
+    }
+    // WhiteIsZero (0) needs inverting; leave it and anything unusual to the
+    // tiff crate.
+    if dec.get_chunk_type() != tiff::decoder::ChunkType::Strip
+        || !matches!(photometric, Some(1 | 2))
+        || !matches!(planar, 1 | 2)
+    {
+        return Ok(None);
+    }
+    // The tiff crate reports RGB plus two or more extra samples as RGBA;
+    // its own decoder then drops the surplus samples. Only take files whose
+    // pixel stride is exactly the stored channels.
+    let stored = dec
+        .find_tag_unsigned::<u16>(Tag::SamplesPerPixel)
+        .map_err(tiff_err)?
+        .unwrap_or(1);
+    if usize::from(stored) != samples_per_pixel {
+        return Ok(None);
+    }
+    let predictor = match dec
+        .find_tag_unsigned::<u16>(Tag::Predictor)
+        .map_err(tiff_err)?
+    {
+        None | Some(1) => false,
+        Some(2) => true,
+        Some(_) => return Ok(None),
+    };
+    let rows_per_strip = dec
+        .find_tag_unsigned::<u32>(Tag::RowsPerStrip)
+        .map_err(tiff_err)?
+        .unwrap_or(u32::MAX);
+    let offsets = dec
+        .find_tag_unsigned_vec::<u64>(Tag::StripOffsets)
+        .map_err(tiff_err)?;
+    let byte_counts = dec
+        .find_tag_unsigned_vec::<u64>(Tag::StripByteCounts)
+        .map_err(tiff_err)?;
+    let (Some(offsets), Some(byte_counts)) = (offsets, byte_counts) else {
+        return Ok(None);
+    };
+    Ok(Some(strips::StripLayout {
+        width,
+        height,
+        samples_per_pixel,
+        bits,
+        planar: planar == 2,
+        big_endian: dec.byte_order() == tiff::tags::ByteOrder::BigEndian,
+        horizontal_predictor: predictor,
+        rows_per_strip,
+        offsets,
+        byte_counts,
+    }))
 }
 
 // ---------------------------------------------------------------- PNG

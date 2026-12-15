@@ -176,6 +176,59 @@ Conclusions:
   WASM. The SIMD gain did carry over to WASM (up to 1.57× vs stock; see the
   headroom paragraph above).
 
+## TIFF decode
+
+Measured 2026-12-15 on the same machine, under load (load average 9–15),
+so before and after runs were interleaved. Input: synthetic 6000×4000
+16-bit RGB (`photo_like`), ZIP (zlib level 6) with the horizontal
+predictor, 28 rows per strip: 115 MB, 80 % of the uncompressed size.
+Lightroom's ZIP exports of real 24 MP photos are 80–110 MB. Reproduce
+with `pixelpareto bench --suite decode` (native: median of `decode()`)
+and `node scripts/bench-wasm.mjs <wasm> <zip.tif> 1 3 '{"effort":"fast"}'`
+on a `gen-fixture --compression zip` file (WASM: mean of the pipeline's
+decode stage, column "decode ms"). "Before" is the same build with the
+fast path disabled.
+
+| ZIP + predictor, 24 MP 16-bit | before | after |
+|---|---:|---:|
+| native arm64, single thread | 1.08–1.11 s | 0.77–0.78 s |
+| WASM SIMD128 in V8 (Node 26) | 1.35–1.45 s | 1.03–1.23 s |
+
+Real photos: four of the maintainer's own 24 MP Lightroom exports (16-bit,
+uncompressed), re-saved by libtiff as ZIP + predictor (`tiffcp -c zip:2`,
+default, 32-row and single-strip layouts; 109–126 MB): all twelve decode
+to exactly the samples of the uncompressed originals, in 0.70–0.86 s
+native against 0.93–1.27 s for the `tiff` crate's `read_image` alone.
+
+For comparison: uncompressed 8–12 ms native, 20 ms WASM; LZW + predictor
+(unchanged, still the `tiff` crate) ~1.75 s native, ~2.2 s WASM. A whole
+WASM conversion at fast effort went from 2.6–2.8 s to 2.3–2.65 s per
+photo; peak memory is unchanged (453 MB).
+
+Where the time went before (native): inflate through flate2's streaming
+reader 0.86–0.98 s, the `tiff` crate's byte-wise predictor 0.08–0.17 s,
+and per-strip reader setup and copies the rest. The fast path
+(decisions.md #12) removes the copies and replaces the predictor with a
+plain `u16` loop (19–39 ms native, 37–40 ms WASM). Inflate remains, and
+it is the floor: on literal-heavy 16-bit data every pure-Rust inflater
+needs roughly one table lookup per output byte. Inflate alone into the
+final buffer, per strip (scratch harness, same 143 strips; flate2 streams
+through its window and copies out, zune-inflate returns a `Vec` that is
+copied):
+
+| inflater | native | WASM |
+|---|---:|---:|
+| flate2 `ZlibDecoder` (miniz_oxide 0.9, what the `tiff` crate uses) | 0.86–0.98 s | 1.25 s |
+| miniz_oxide 0.8 core, non-wrapping output | 0.88–0.96 s | 2.4–3.0 s |
+| **fdeflate 0.3 (chosen)** | 0.70–0.76 s | 0.95–1.04 s |
+| zlib-rs 0.6 | 0.79–0.86 s | 0.97–0.98 s |
+| zune-inflate 0.2 (returns a `Vec`, plus a copy) | 0.60–0.77 s | 1.7–2.1 s |
+
+Skipping fdeflate's Adler-32 check would save another ~5 %; it stays on.
+Multithreaded strip decoding would cut single-photo latency natively but
+not batch throughput, which already uses every core (one photo per job or
+worker), and WASM has no threads.
+
 ## Memory
 
 Peak WebAssembly memory of one conversion: 322 MiB (~340 MB) for an

@@ -123,17 +123,18 @@ impl Preview {
         }
     }
 
-    /// Encode with `settings` exactly as a batch would (the JPEG itself is
-    /// discarded) and keep its 8-bit decode for [`Preview::render`] and
-    /// [`Preview::measure`]. The report has metrics only in target mode
-    /// (the search measures anyway); measuring is a separate step because
-    /// it takes much longer than encoding. `settings.color` must be the
-    /// handling the photo was opened with.
+    /// Encode with `settings` exactly as a batch would, keep the JPEG's
+    /// 8-bit decode for [`Preview::render`], and return the report and the
+    /// JPEG. The report has metrics only in target mode (the search measures
+    /// anyway); otherwise [`Preview::measure`] measures the JPEG, in another
+    /// worker in the web app, because it takes much longer than encoding and
+    /// would block rendering. `settings.color` must be the handling the
+    /// photo was opened with.
     pub fn encode(
         &mut self,
         settings: &Settings,
         hooks: &mut dyn Hooks,
-    ) -> Result<ConversionReport> {
+    ) -> Result<(ConversionReport, Vec<u8>)> {
         // Release the previous decode before the encoder's memory peak.
         self.jpeg = None;
         let unmeasured = Settings {
@@ -141,20 +142,14 @@ impl Preview {
             ..settings.clone()
         };
         let conversion = pipeline::finish(&mut self.prepared, &unmeasured, hooks)?;
-        let pixels = metrics::decode_8bit(&self.view(), &conversion.jpeg)?;
-        drop(conversion.jpeg);
-        self.jpeg = Some(pixels);
-        Ok(conversion.report)
+        self.jpeg = Some(metrics::decode_8bit(&self.view(), &conversion.jpeg)?);
+        Ok((conversion.report, conversion.jpeg))
     }
 
-    /// PSNR and SSIMULACRA2 of the last encode, measured as a batch with
-    /// "measure" on does.
-    pub fn measure(&self) -> Result<Metrics> {
-        let pixels = self
-            .jpeg
-            .as_deref()
-            .ok_or_else(|| Error::InvalidSettings("nothing has been encoded yet".into()))?;
-        metrics::measure_decoded(&self.view(), pixels)
+    /// PSNR and SSIMULACRA2 of `jpeg` (made from this photo with the same
+    /// color handling), measured as a batch with "measure" on does.
+    pub fn measure(&self, jpeg: &[u8]) -> Result<Metrics> {
+        metrics::measure(&self.view(), jpeg)
     }
 
     fn view(&self) -> EncodeInput<'_> {
@@ -414,9 +409,10 @@ mod tests {
                 quality: q,
                 ..Settings::default()
             };
-            let r = p.encode(&settings, &mut NativeHooks::default()).unwrap();
+            let (r, jpeg) = p.encode(&settings, &mut NativeHooks::default()).unwrap();
             let batch = crate::convert(&tiff, &settings).unwrap();
-            assert_eq!(r.output.bytes, batch.jpeg.len(), "Q{q}");
+            assert_eq!(jpeg, batch.jpeg, "Q{q}");
+            assert_eq!(r.output.bytes, jpeg.len());
             assert!(r.metrics.is_none(), "measuring is a separate step");
         }
     }
@@ -436,16 +432,16 @@ mod tests {
             &mut NativeHooks::default(),
         )
         .unwrap();
-        assert!(p.measure().is_err(), "nothing encoded yet");
-        p.encode(&settings, &mut NativeHooks::default()).unwrap();
+        let (_, jpeg) = p.encode(&settings, &mut NativeHooks::default()).unwrap();
         let batch = crate::convert(&tiff, &settings).unwrap();
-        assert_eq!(Some(p.measure().unwrap()), batch.report.metrics);
+        assert_eq!(Some(p.measure(&jpeg).unwrap()), batch.report.metrics);
+        assert!(p.measure(b"not a jpeg").is_err());
         // Target mode measures during its search; the report says so.
         let target = Settings {
             target_ssimulacra2: Some(70.0),
             ..settings
         };
-        let r = p.encode(&target, &mut NativeHooks::default()).unwrap();
+        let (r, _) = p.encode(&target, &mut NativeHooks::default()).unwrap();
         assert!(r.metrics.is_some());
     }
 

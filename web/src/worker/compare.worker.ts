@@ -7,8 +7,7 @@
  * encodes (not before an `open`: they belong to the new image). A WASM call
  * cannot be interrupted, so cancellation works on the queue:
  * - a new `open` drops everything queued;
- * - a new `encode` drops every queued (not yet running) encode and
- *   measurement (they are for older settings);
+ * - a new `encode` drops every queued (not yet running) encode;
  * - a new `render` drops queued renders with the same `slot`.
  * Dropped requests are answered with `cancelled`. Between requests the
  * worker yields to its message queue, so a burst of messages is seen
@@ -102,10 +101,12 @@ async function run(job: Job): Promise<void> {
         info = r;
       }
       const r = c.previewEncode(job.settings);
-      if (r.ok) scope.postMessage({ type: 'encoded', id, report: r.value, ...(info ? { info } : {}) });
-      else failed(id, r.code, r.message);
+      if (r.ok) {
+        const { report, jpeg } = r.value;
+        scope.postMessage({ type: 'encoded', id, report, jpeg, ...(info ? { info } : {}) }, [jpeg]);
+      } else failed(id, r.code, r.message);
     } else if (job.type === 'measure') {
-      const r = c.previewMeasure();
+      const r = c.previewMeasure(job.jpeg);
       if (r.ok) scope.postMessage({ type: 'measured', id, metrics: r.value });
       else failed(id, r.code, r.message);
     } else if (prepared === null) {
@@ -189,10 +190,9 @@ scope.addEventListener('message', (e) => {
       drop(() => true);
       break;
     case 'encode':
-      drop((j) => j.type === 'encode' || j.type === 'measure');
+      drop((j) => j.type === 'encode');
       break;
     case 'measure':
-      drop((j) => j.type === 'measure');
       break;
     case 'render':
       drop((j) => j.type === 'render' && j.slot === msg.slot);

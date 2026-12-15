@@ -209,6 +209,75 @@ test('a wide-gamut source is shown color-managed, the same as its sRGB conversio
   expect(maxDiff).toBeLessThanOrEqual(1);
 });
 
+test('views switch and draw while the slow measurement runs', async ({ page }) => {
+  // SSIMULACRA2 takes about 2 s per megapixel in WASM: measuring this photo
+  // takes several seconds, drawing a view a fraction of one.
+  await gotoApp(page);
+  await writeFolder(page, 'slow', [{ path: 's.tif', tiff: { width: 2400, height: 1800, seed: 6 } }]);
+  await openFolder(page, 'slow');
+  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Compare' });
+  await expect(dlg).toHaveAttribute('data-state', 'measuring', { timeout: 30_000 });
+  const stage = dlg.getByRole('group', { name: /Original and JPEG/ });
+  await stage.focus();
+  for (const [key, layer] of [
+    ['d', 'difference'],
+    ['j', 'jpeg'],
+    ['o', 'source'],
+  ] as const) {
+    await page.keyboard.press(key);
+    await drawn(page, layer);
+  }
+  await page.keyboard.press('1');
+  await drawn(page, 'source', 'det');
+  // Pan beyond the crop's margin: a new crop is drawn too.
+  const rect = () => page.locator('dialog .cmp-layer[data-layer="source"] .cmp-det').getAttribute('data-rect');
+  const first = await rect();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(rect).not.toBe(first);
+  // All of that happened before the measurement finished.
+  await expect(dlg).toHaveAttribute('data-state', 'measuring');
+  await ready(dlg);
+});
+
+/** Press a view key on the stage; is `layer`'s canvas drawn and shown in that same frame? */
+function flipShows(page: Page, key: string, layer: 'source' | 'jpeg', kind: 'ov' | 'det'): Promise<boolean> {
+  return page.evaluate(
+    ({ key, layer, kind }) => {
+      const stage = document.querySelector('dialog .cmp-stage') as HTMLElement;
+      stage.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      const c = document.querySelector(`dialog .cmp-layer[data-layer="${layer}"] .cmp-${kind}`) as HTMLCanvasElement;
+      return !c.hidden && !(c.parentElement as HTMLElement).hidden && c.width > 0;
+    },
+    { key, layer, kind },
+  );
+}
+
+/** A canvas holds pixels, shown or not. */
+async function rendered(page: Page, layer: 'source' | 'jpeg', kind: 'ov' | 'det') {
+  await expect.poll(() => canvas(page, layer, kind).then((c) => c.w > 0)).toBe(true);
+}
+
+test('flipping between original and JPEG shows the other image at once, also at 100%', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(page, 'flip', [{ path: 'f.tif', tiff: { width: 1400, height: 1000, seed: 7 } }]);
+  await openFolder(page, 'flip');
+  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Compare' });
+  await ready(dlg);
+  await rendered(page, 'source', 'ov');
+  await rendered(page, 'jpeg', 'ov');
+  expect(await flipShows(page, 'o', 'source', 'ov')).toBe(true);
+  expect(await flipShows(page, 'j', 'jpeg', 'ov')).toBe(true);
+  // At 100% the hidden one keeps a sharp crop too.
+  await dlg.getByRole('group', { name: /Original and JPEG/ }).focus();
+  await page.keyboard.press('1');
+  await rendered(page, 'jpeg', 'det');
+  await rendered(page, 'source', 'det');
+  expect(await flipShows(page, 'o', 'source', 'det')).toBe(true);
+  expect(await flipShows(page, 'j', 'jpeg', 'det')).toBe(true);
+});
+
 test('@layout comparison: keyboard control and no serious axe violations', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'kbc', [{ path: 'k.tif', tiff: { width: 1400, height: 1000, seed: 4 } }]);

@@ -14,6 +14,8 @@ pixelpareto-core = { path = "crates/pixelpareto-core" }
 zenjpeg = { version = "0.9.0", default-features = false }
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "lzw"] }
 png = "0.18.1"
+# Already used by png (same version): no new crate.
+fdeflate = "0.3.7"
 moxcms = "0.9.3"
 fast-ssim2 = "0.10.1"
 quick-xml = "0.42.0"

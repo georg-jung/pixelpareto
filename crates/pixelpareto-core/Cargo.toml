@@ -12,6 +12,7 @@ publish = false
 zenjpeg.workspace = true
 tiff.workspace = true
 png.workspace = true
+fdeflate.workspace = true
 moxcms.workspace = true
 fast-ssim2.workspace = true
 quick-xml.workspace = true

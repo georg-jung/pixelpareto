@@ -11,6 +11,7 @@ use std::process::Command;
 
 use common::{psnr, read_pnm, require_tool, temp_dir, to_unit};
 use pixelpareto_core::convert;
+use pixelpareto_core::decode::decode;
 use pixelpareto_core::settings::{Chroma, Progressive, Settings};
 use pixelpareto_core::synth::{encode_tiff_raw, photo_like};
 
@@ -59,6 +60,61 @@ fn libtiff_variants_decode_to_identical_pixels() {
             assert_eq!(
                 jpeg, reference,
                 "{name} ({bits_label}-bit) decoded to different pixels"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The ZIP fast path (decode/strips.rs) against libtiff-written files: the
+/// decoded samples must equal the source exactly, in every strip layout,
+/// byte order and predictor combination Adobe-style writers produce.
+#[test]
+fn libtiff_zip_variants_decode_to_the_exact_source_samples() {
+    let Some(tiffcp) = require_tool("tiffcp") else {
+        return;
+    };
+    let dir = temp_dir("tiffcp-zip");
+    let rgb16 = photo_like(203, 117, 12);
+    for (label, img) in [
+        ("rgb16", rgb16.clone()),
+        ("rgb8", rgb16.to_8bit()),
+        ("gray16", rgb16.to_gray()),
+        ("gray8", rgb16.to_gray().to_8bit()),
+    ] {
+        let src = dir.join(format!("src-{label}.tif"));
+        std::fs::write(&src, encode_tiff_raw(&img, false, None)).unwrap();
+        let variants: &[(&str, &[&str])] = &[
+            ("pred2", &["-c", "zip:2"]),
+            ("no-predictor", &["-c", "zip"]),
+            ("big-endian-pred2", &["-B", "-c", "zip:2"]),
+            ("big-endian", &["-B", "-c", "zip"]),
+            ("1-row-strips", &["-r", "1", "-c", "zip:2"]),
+            ("odd-strips", &["-r", "13", "-c", "zip:2"]),
+            ("one-strip", &["-r", "117", "-c", "zip:2"]),
+            ("level-1", &["-c", "zip:p1:2"]),
+            ("level-9", &["-c", "zip:p9:2"]),
+            ("bigtiff", &["-8", "-B", "-c", "zip:2"]),
+            ("planar", &["-p", "separate", "-r", "10", "-c", "zip:2"]),
+        ];
+        for (name, args) in variants {
+            if *name == "planar" && label.ends_with("16") {
+                continue; // libtiff's tiffcp cannot write planar 16-bit.
+            }
+            let out = dir.join(format!("{label}-{name}.tif"));
+            let status = Command::new(&tiffcp)
+                .args(*args)
+                .arg(&src)
+                .arg(&out)
+                .status()
+                .unwrap();
+            assert!(status.success(), "tiffcp {label} {name}");
+            let decoded = decode(&std::fs::read(&out).unwrap())
+                .unwrap_or_else(|e| panic!("{label} {name}: {e}"));
+            assert_eq!(decoded.info.compression, "Deflate (ZIP)", "{label} {name}");
+            assert!(
+                decoded.samples == img.samples,
+                "{label} {name}: samples differ from the source"
             );
         }
     }
