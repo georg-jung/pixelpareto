@@ -1,0 +1,226 @@
+# PixelPareto web app
+
+The browser front end: pick a folder of TIFF exports, convert them in Web
+Workers running the Rust/WASM converter, and write the JPEGs next to the
+originals. Plain TypeScript and the DOM, no UI framework and no runtime npm
+dependencies.
+
+## Commands
+
+Run in `web/` (Node version in `.nvmrc`):
+
+| Command | What it does |
+| --- | --- |
+| `npm ci` | Install the pinned dev dependencies |
+| `npm run build:wasm` | Build the WASM module (`../scripts/build-wasm.sh`) into `src/wasm/pixelpareto.wasm` (gitignored). Needed before `dev`, `build` and the browser tests |
+| `npm run dev` | Vite dev server (the test hook is enabled in dev) |
+| `npm run build` | Type check, then production build into `dist/` |
+| `npm run typecheck` | `tsc` for app and test code |
+| `npm run lint` / `npm run format` | Biome |
+| `npm test` | Vitest unit tests (the WASM test is skipped if the module is not built) |
+| `npm run test:e2e` | Playwright (Chromium). Builds `--mode test` into `dist-test/` and serves it |
+| `SCREENSHOTS=1 npx playwright test screenshots` | Regenerate `screenshots/` (`SCREENSHOTS=all` for every state and size) |
+
+`npx playwright install chromium` once before the browser tests.
+
+`dist/` is static and uses relative URLs (`base: './'`), so it works under any
+path (GitHub Pages subpath, Cloudflare static assets, any web server). It needs
+no special headers. `public/third-party-licenses.html` is generated in CI by
+`scripts/third-party-licenses.sh`; the app links to it when present and says so
+when it is not (dev builds).
+
+## Layout
+
+```
+src/
+  main.ts              bootstrap; test hook (test/dev builds only)
+  capabilities.ts      WASM SIMD, workers, showDirectoryPicker detection
+  batch/
+    naming.ts          port of crates/pixelpareto-core/src/naming.rs
+    pool.ts            bounded worker pool with backpressure
+    controller.ts      scan → plan → convert state machine, stats, retry
+  fs/
+    types.ts           DirectoryAdapter interface, error classification
+    fsa.ts             File System Access API adapter (atomic writes)
+    fallback.ts        <input webkitdirectory> + downloads (Firefox, Safari)
+    drop.ts            drag and drop → handle (Chromium) or file entries
+  settings/            Settings model (mirrors settings.rs), presets, localStorage
+  worker/
+    convert.worker.ts  module worker: one WASM instance, one image at a time
+    wasm.ts            wrapper around the C ABI of crates/pixelpareto-wasm
+    client.ts          main-thread side of a worker
+    protocol.ts        messages and the ConversionReport type
+  ui/                  views (h() builder + explicit update functions), styles.css
+test/
+  unit/                Vitest
+  e2e/                 Playwright
+  support/             synthetic TIFF writer, in-memory file system, fake workers
+```
+
+### How a batch runs
+
+1. The folder is enumerated once (snapshot); `naming.ts` plans every output
+   per directory. Subdirectory names occupy output names too (a folder called
+   `print.jpg` makes the JPEG `print (2).jpg`). JPEGs created during the run
+   are never inputs. The plan records the options it was made with; Start
+   refuses a plan that no longer matches them (the app re-plans first).
+2. Start sets a run ID and the `starting` state synchronously, then asks for
+   write access, takes the batch lock and removes stale partial files.
+   Continuations of an older or superseded operation are ignored.
+3. The pool pulls the next file only when a worker is free. The worker
+   receives the `File` (a cheap reference) and streams it straight into WASM
+   memory, so each input exists in memory once; at most N inputs and N outputs
+   are alive for N workers. Inputs above 2,000,000,000 bytes fail with
+   `too-large` before anything is allocated. The auto worker count assumes
+   ~100 MB + 17 bytes per pixel per worker (pixels ≈ largest input / 6) and
+   keeps workers × that ≤ max(1 GB, half of `navigator.deviceMemory`).
+4. Revoked permission and full disks pause the batch (the file goes back to
+   the queue) with an explanation and, for permission, a "Grant access again"
+   button that receives focus. A vanished file fails only that file.
+5. A WASM trap (panic, out of memory) fails the file with code `crashed`; the
+   worker re-instantiates the module before its next job. A worker that cannot
+   start or loses its message channel fails its job (`worker-failed`) and is
+   retired.
+6. Cancel terminates the workers, discards conversions that were not yet
+   being published, waits for publications already under way (they count as
+   written), and removes this run's partial files. Continue converts the
+   remaining files of the *same* plan with the *same* settings; "Check folder
+   again" makes a new plan that has to be started explicitly.
+
+Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
+`{version, settings, prefs}` and validated field by field on load. Nothing
+about files or folders is stored. (The native folder picker remembers its
+last location by itself, keyed by the id `pixelpareto`; that is browser
+state, not app storage, and Reset does not clear it.)
+
+## File safety
+
+Sources are only read. Outputs are published as follows (`src/fs/fsa.ts`):
+
+- Each JPEG is written to a per-writer hidden partial file,
+  `.<name>.jpg.<token>-<n>.pixelpareto-partial` (a hashed short form when the
+  name would exceed 240 bytes), then renamed with `FileSystemHandle.move()`
+  after re-checking that the destination is still free. The final name never
+  holds a half-written JPEG.
+- Without `move()`, or when it reports `NotSupportedError`, the final name is
+  written directly; Chromium commits the bytes atomically on `close()`. If
+  that fails, the empty reservation is removed only if this run created it
+  and it is still empty. Other `move()` errors fail just that file.
+- An existing **0-byte** JPEG (an interrupted direct write) is not counted as
+  converted: under Skip it is planned as "empty leftover → will be replaced",
+  and replaced only while it is still empty. Non-empty files are never
+  treated this way.
+- Cleanup deletes only partial files this run created, and other writers'
+  partial files older than 15 minutes (the CLI's rule). Fresh foreign partials
+  may belong to a run in progress and are kept. Nothing else is ever deleted.
+  Files that could not be removed are listed in the summary.
+- Only one batch runs at a time per browser profile and origin (Web Locks
+  API, lock `pixelpareto-batch`); a second tab is told that another tab is
+  converting.
+
+**Residual race (documented, not solvable with this API).** The File System
+Access API has no "rename only if the destination is absent" and no
+exclusive create. Between the final absence check and `move()` (or
+`getFileHandle({create: true})` on the direct path) there is a window of a
+few milliseconds. If another program creates a file with exactly the same
+JPEG name inside that window, it can be replaced (Skip, Keep both) or, on
+the direct path, written into. Tabs of this app cannot cause this (lock);
+the CLI writing into the same folder at the same moment, or a sync client
+materializing the same name, could.
+
+## Privacy guarantees in code
+
+- A Content Security Policy in `index.html` restricts every fetch directive
+  (`connect-src` included) to `'self'`. The encoder is compiled once on the
+  page and handed to the workers, which fetch nothing. In production builds
+  the worker script itself is started from a `blob:` URL so that the page's
+  CSP applies to the worker too (a worker loaded from a same-origin URL would
+  need its own CSP response header, which GitHub Pages cannot send). The dev
+  server loads the worker by URL.
+- The browser tests assert that no request leaves the origin during load and
+  conversion, and that the worker is started from a fetched blob.
+- No web fonts, CDNs or analytics. The only fetches are the app's own assets
+  and a `HEAD` request for `third-party-licenses.html`.
+- Download mode (Firefox, Safari): choosing a folder may be called an
+  "upload" by the browser; the files are only read locally.
+
+## Test hook
+
+Browser tests cannot drive the native folder picker, so a hook lets them hand
+an OPFS directory (`navigator.storage.getDirectory()`, a real
+`FileSystemDirectoryHandle`) to the app:
+`window.__pixelparetoTest.openDirectory(handle, { useMove? })`.
+
+It is guarded by the build-time constant `__TEST_HOOKS__`, which is true only
+for `vite --mode test` and the dev server. In production builds the guarded
+block is removed by dead-code elimination (`grep __pixelparetoTest dist/assets/*.js`
+finds nothing). Even if it were present it would grant nothing: it only
+accepts handles that page script already holds.
+
+## What is automated
+
+- Unit (Vitest): naming against `testdata/naming-cases.json` plus the web
+  extensions (directories, partial names); settings validation, persistence
+  and migration; presets and "Custom"; pool scheduling with fake workers
+  (bounded concurrency, pause, resume, cancel, resize, retry, worker
+  construction failure); the controller (stale plans, superseded scans,
+  overlapping Start, the batch lock, Continue without rescan, publication
+  during Cancel, permission loss, disk full, vanished inputs, appearing
+  outputs, empty leftovers, worker transport failures, download names); the
+  FSA adapter against a contract-faithful in-memory file system with
+  per-step failures and interleavings (a competing writer, cancellation at
+  each awaited step, missing or failing `move()`, empty reservations, long
+  names, stale vs. fresh partials); the WASM wrapper (size limit before
+  allocation, allocation ownership, traps) and the real module.
+- Browser (Playwright, Chromium at 1440×900, layout/a11y/keyboard also at
+  1024×768 and 390×844): startup with real WASM; real conversions through
+  workers into OPFS (names, collisions, existing files, valid JPEGs decoded by
+  `createImageBitmap`, sources byte-identical); re-runs skip finished files;
+  keep-both and replace; invalid files fail while others succeed, retry;
+  cancel keeps foreign partials and Continue (no reload) finishes without
+  duplicates under Keep both; the no-`move()` write path; subfolders; quality
+  measurement; target-SSIMULACRA2 mode; the Lightroom-style metadata fixture
+  (`crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif`: Exif kept,
+  GPS IFD and place names gone, checked by parsing the JPEG); settings
+  persistence, corrupt storage, reset; presets; settings lock, pause and
+  resume; keyboard-only primary flow, dialogs and Tab across the virtualized
+  table; axe-core (no serious or critical violations); no foreign network
+  requests; download fallback without `showDirectoryPicker` (unique names
+  across subfolders); the no-SIMD message.
+
+## Manual checks (not automatable)
+
+Run `npm run dev` (or serve `dist/`) and use Chrome or Edge on a desktop.
+
+1. **Native folder picker.** Click "Choose folder…", pick a folder of TIFF
+   exports, allow "View and edit files" when asked. Expect the plan with the
+   folder name; Start; JPEGs appear next to the TIFFs in the file manager. No
+   `.pixelpareto-partial` files remain. The footer shows the exact commit for
+   CI builds and "local build (modified)" for uncommitted or unpushed trees.
+2. **Drag and drop.** Drag a folder from Finder/Explorer onto the drop zone
+   (and once onto the page outside it). Expect the same plan. Dropping single
+   files explains that a folder is needed.
+3. **Permission prompt on Start.** Reload, open the same folder by drag and
+   drop, Start: the browser asks for edit permission once; denying shows a
+   notice and starts nothing.
+4. **Permission revoked mid-batch.** During a large batch, revoke the site's
+   file access (site settings, or the folder icon in the address bar). Expect
+   "Access to the folder was lost" with "Grant access again"; granting
+   resumes and the interrupted file is converted again.
+5. **Second tab.** Start a long batch, open the app in a second tab and press
+   Start there: expect "Another PixelPareto tab is converting".
+6. **Disk full.** Convert onto a nearly full USB stick or disk image. Expect a
+   pause with "The disk is full", no partial files, Resume after freeing
+   space.
+7. **Firefox and Safari.** Expect the "Download mode" banner. "Choose
+   folder…" opens a folder dialog the browser may call "upload" (nothing
+   leaves the computer); each JPEG is offered as a download as it finishes
+   (allow multiple downloads when asked). Equal names from different
+   subfolders get the subfolder as a prefix.
+8. **Rename on picker-backed folders.** Convert into a folder on a local disk
+   and, if available, a network share or cloud-synced folder. Check that no
+   `.pixelpareto-partial` files stay behind and that a failing `move()` falls
+   back as described in "File safety" (DevTools console shows no errors).
+9. **Memory.** With 100 MP files and many workers, a worker may run out of
+   memory: the file fails with an explanation and the batch continues; fewer
+   workers fix it.

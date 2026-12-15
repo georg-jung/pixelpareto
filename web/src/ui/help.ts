@@ -1,0 +1,253 @@
+/**
+ * Explanations behind the "?" buttons. Concise and accurate; no marketing.
+ */
+
+import { type Child, h } from './dom';
+
+export interface HelpTopic {
+  title: string;
+  body: () => Child[];
+}
+
+const p = (...c: Child[]) => h('p', null, ...c);
+const li = (...c: Child[]) => h('li', null, ...c);
+const b = (t: string) => h('strong', null, t);
+
+export const HELP: Record<string, HelpTopic> = {
+  preset: {
+    title: 'Presets',
+    body: () => [
+      p(
+        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort. It turns off target quality. Enabling a target or changing a preset control by hand shows "Custom". Presets leave metadata, color and measurement settings alone.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Balanced'),
+          ' — quality 90, automatic chroma, standard progressive, balanced effort. High quality: on real 24 MP exports it scores SSIMULACRA2 ≈ 83–87, with differences visible only on close inspection. The default.',
+        ),
+        li(b('High Fidelity'), ' — quality 95, full chroma (4:4:4). For prints, client deliveries and pixel-peeping.'),
+        li(
+          b('Fine Detail'),
+          ' — quality 92, 4:4:4, progressive search, balanced effort. Keeps textures crisp; the scan search makes it slower to encode.',
+        ),
+        li(
+          b('Compact'),
+          ' — quality 80, 4:2:0, progressive search, balanced effort. Small files for web galleries and messaging; artifacts may show in smooth gradients under scrutiny.',
+        ),
+      ),
+    ],
+  },
+  quality: {
+    title: 'Quality',
+    body: () => [
+      p(
+        'This is zenjpeg’s quality scale, derived from jpegli. Each value maps to a ',
+        h('em', null, 'perceptual distance'),
+        ', so the same number means about the same visible loss on every photo. It is ',
+        b('not'),
+        ' the libjpeg or Photoshop quality scale: 90 here is not the same file as "90" elsewhere.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('~90'),
+          ' — high quality: real 24 MP exports score SSIMULACRA2 ≈ 83–87; differences show only on close inspection.',
+        ),
+        li(b('95 and above'), ' — for close scrutiny and printing.'),
+        li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
+      ),
+    ],
+  },
+  chroma: {
+    title: 'Chroma subsampling',
+    body: () => [
+      p('JPEG can store color detail at lower resolution than brightness detail.'),
+      h(
+        'ul',
+        null,
+        li(
+          b('Auto'),
+          ' — 4:4:4 at quality 85 and above, 4:2:0 below. Based on jpegli’s study with human ratings: at high quality, full-resolution color is the more efficient choice; at lower quality, the bits are better spent on brightness.',
+        ),
+        li(b('4:4:4'), ' — full color resolution. Best for saturated edges, red/blue detail and text.'),
+        li(b('4:2:2'), ' — half horizontal color resolution; a middle ground.'),
+        li(b('4:2:0'), ' — quarter color resolution; smallest.'),
+      ),
+    ],
+  },
+  progressive: {
+    title: 'Progressive mode',
+    body: () => [
+      h(
+        'ul',
+        null,
+        li(
+          b('Standard'),
+          ' — progressive JPEG with jpegli’s scan script. Loads coarse-to-fine and is usually smaller than baseline. The default.',
+        ),
+        li(
+          b('Search'),
+          ' — tries 64 scan scripts and keeps the smallest result: about 1 % smaller, several times slower to encode.',
+        ),
+        li(
+          b('Sequential'),
+          ' — baseline JPEG for maximum compatibility with very old decoders and some embedded devices.',
+        ),
+      ),
+    ],
+  },
+  effort: {
+    title: 'Effort',
+    body: () => [
+      p('How hard the encoder works to make the file smaller at the same visual quality.'),
+      h(
+        'ul',
+        null,
+        li(
+          b('Fast'),
+          ' — skips trellis optimization: about 3× faster in the browser. At the same quality setting, files come out a little smaller but with measurably lower quality; for the same measured quality they need ~2–3 % more bytes.',
+        ),
+        li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
+      ),
+    ],
+  },
+  color: {
+    title: 'Color',
+    body: () => [
+      h(
+        'ul',
+        null,
+        li(
+          b('Preserve'),
+          ' — keeps the source color space (sRGB, Display P3, Adobe RGB, ProPhoto RGB). When the profile is a recognized standard one, a compact equivalent ICC profile is embedded; otherwise the original profile is. Colors look right in color-managed viewers.',
+        ),
+        li(
+          b('Convert wide-gamut to sRGB'),
+          ' — converts Display P3, Adobe RGB and ProPhoto RGB pixels to sRGB. Choose this when viewers may not be color-managed (some web services, older devices). sRGB sources are unchanged.',
+        ),
+      ),
+    ],
+  },
+  metadata: {
+    title: 'Metadata',
+    body: () => [
+      p('Choose what is copied from each source image into its JPEG.'),
+      h(
+        'ul',
+        null,
+        li(
+          b('ICC profile'),
+          ' — the color profile. When off, sRGB JPEGs get none; a wide-gamut source (Display P3, Adobe RGB, ProPhoto) still keeps its profile under "Preserve", because its colors would be wrong without it.',
+        ),
+        li(
+          b('Camera & capture EXIF'),
+          ' — capture date and time, camera, lens, exposure. Photo libraries such as Google Photos sort by EXIF DateTimeOriginal.',
+        ),
+        li(
+          b('GPS location'),
+          ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation) from XMP and IPTC. Free text is not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
+        ),
+        li(b('XMP'), ' — title, caption, keywords, rating, creator and copyright as written by Lightroom.'),
+        li(
+          b('Edit history'),
+          ' — Lightroom/Camera Raw develop settings and history inside XMP. Large and rarely useful in a delivered JPEG; off by default.',
+        ),
+        li(b('IPTC'), ' — the legacy IPTC-IIM block (captions, keywords, copyright) for older software.'),
+        li(b('Print resolution'), ' — the DPI value. Does not change pixels.'),
+        li(
+          b('Serial numbers'),
+          ' — camera body and lens serial numbers. They can identify you across photos; off by default.',
+        ),
+      ),
+      p(
+        'Always: TIFF storage tags are rebuilt for the JPEG, the EXIF orientation is applied to the pixels (the JPEG is stored upright), and maker notes are dropped.',
+      ),
+    ],
+  },
+  measure: {
+    title: 'Quality measurement',
+    body: () => [
+      p(
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Roughly triples conversion time for 24 MP photos; off by default. In target mode the scores are always measured.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('SSIMULACRA2'),
+          ' — a perceptual score: 90+ is very hard to tell from the original at normal viewing, 70–90 high quality, below 50 visibly degraded.',
+        ),
+        li(
+          b('PSNR'),
+          ' — classic signal-to-noise ratio in dB. Higher is better but it correlates poorly with what you see.',
+        ),
+      ),
+      p(
+        'Note on file sizes: a reduction of around 97% compared to an uncompressed 16-bit TIFF is expected and says little about JPEG efficiency: most of it comes from 16 → 8 bits and from any lossy compression at all.',
+      ),
+    ],
+  },
+  target: {
+    title: 'Target quality (SSIMULACRA2)',
+    body: () => [
+      p(
+        'Searches for a small file that reaches this measured score: up to 7 encodes and measurements per photo, keeping the smallest attempt that reaches the target. Expect 5–10× slower conversion.',
+      ),
+      p(
+        'The Quality value becomes the starting point of the search. Automatic chroma uses 4:4:4 for targets of 75 and above.',
+      ),
+      h(
+        'ul',
+        null,
+        li(b('90'), ' — very hard to tell from the original at normal viewing.'),
+        li(b('83–87'), ' is what real Lightroom exports at quality 90 typically score.'),
+      ),
+      p(
+        'If no attempt reaches the target, the one with the highest score is kept and the file is flagged with a warning.',
+      ),
+    ],
+  },
+  existing: {
+    title: 'Existing JPEGs',
+    body: () => [
+      p(
+        'What to do when the JPEG for a source image already exists (names are compared ignoring case and Unicode normalization).',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Skip'),
+          ' — leave the existing JPEG alone and do not convert. Re-running a batch continues where it stopped. The default.',
+        ),
+        li(b('Keep both'), ' — write the new JPEG as "name (2).jpg".'),
+        li(b('Replace'), ' — overwrite the existing JPEG.'),
+      ),
+      p(
+        'Originals are never modified. JPEGs are first written as hidden ".name.jpg.….pixelpareto-partial" files and renamed when complete, so an interrupted batch does not leave a half-written JPEG under the final name. An empty JPEG left by an interrupted write is replaced, not skipped.',
+      ),
+    ],
+  },
+  recursive: {
+    title: 'Subfolders',
+    body: () => [
+      p(
+        'When on, images in subfolders are converted too. Hidden folders (starting with ".") are skipped. The folder is listed once when the batch is planned. JPEGs created during the run are never picked up as inputs.',
+      ),
+    ],
+  },
+  workers: {
+    title: 'Parallel workers',
+    body: () => [
+      p(
+        'How many photos are converted at the same time. Auto estimates about 500 MB per worker for a 24-megapixel image. It samples the dimensions of up to 16 of the largest files. Auto leaves one CPU core free when possible and limits the count to 6 or fewer based on available memory.',
+      ),
+      p(
+        'If conversions fail with "out of memory" or the tab crashes, reduce this number. Changes apply to the running batch as workers become free.',
+      ),
+    ],
+  },
+};

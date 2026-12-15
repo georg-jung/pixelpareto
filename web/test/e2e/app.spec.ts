@@ -1,0 +1,187 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test } from '@playwright/test';
+import { makeTiff } from '../support/tiff';
+import { gotoApp, guardNetwork, openFolder, startAndFinish, writeFolder } from './helpers';
+
+async function seriousViolations(page: Page) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  return r.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+}
+
+async function noHorizontalOverflow(page: Page) {
+  const { sw, w } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
+  expect(sw).toBeLessThanOrEqual(w);
+}
+
+test('@layout starts, initializes the WASM engine and stays on its own origin', async ({ page, baseURL }) => {
+  const foreign = guardNetwork(page, baseURL as string);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await gotoApp(page);
+  await expect(page.getByRole('heading', { name: 'Drop a folder of photos here' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose folder…' })).toBeVisible();
+  await expect(page.locator('.engine')).toContainText('zenjpeg');
+  await expect(page.locator('.engine')).toContainText('SIMD');
+  await expect(page.getByText('Everything happens on this computer. No image ever leaves it.')).toBeVisible();
+  await noHorizontalOverflow(page);
+  // The worker script is fetched and started from a blob: URL, so the page CSP applies to it.
+  const workerLoads = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .filter((e) => e.name.includes('convert.worker'))
+      .map((e) => (e as PerformanceResourceTiming).initiatorType),
+  );
+  expect(workerLoads).toContain('fetch');
+  expect(errors).toEqual([]);
+  expect(foreign).toEqual([]);
+});
+
+test('@layout keyboard: Tab walks the file rows in order across the virtualized window', async ({ page }) => {
+  await gotoApp(page);
+  const files = Array.from({ length: 60 }, (_, i) => ({
+    path: `f${String(i).padStart(3, '0')}.tif`,
+    text: 'placeholder, not converted in this test',
+  }));
+  await writeFolder(page, 'many', files);
+  await openFolder(page, 'many');
+  const first = page.getByRole('button', { name: /^f000\.tif/ });
+  await first.focus();
+  for (let i = 1; i <= 40; i++) {
+    await page.keyboard.press('Tab');
+    const name = await page.evaluate(() => document.activeElement?.textContent ?? '');
+    expect(name).toContain(`f${String(i).padStart(3, '0')}.tif`);
+  }
+  for (let i = 39; i >= 30; i--) {
+    await page.keyboard.press('Shift+Tab');
+    const name = await page.evaluate(() => document.activeElement?.textContent ?? '');
+    expect(name).toContain(`f${String(i).padStart(3, '0')}.tif`);
+  }
+});
+
+test('@layout accessibility: no serious or critical axe violations', async ({ page }) => {
+  await gotoApp(page);
+  expect(await seriousViolations(page)).toEqual([]);
+
+  await writeFolder(page, 'a11y', [
+    { path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } },
+    { path: 'b.tif', text: 'broken' },
+  ]);
+  await openFolder(page, 'a11y');
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await noHorizontalOverflow(page);
+
+  await startAndFinish(page);
+  await page.getByRole('button', { name: /a\.tif ?, Done/ }).click();
+  await expect(page.locator('.tdetail')).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+  await noHorizontalOverflow(page);
+
+  await page.getByRole('button', { name: 'Explain: Metadata' }).click();
+  await expect(page.getByRole('dialog', { name: 'Metadata' })).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test('@layout keyboard only: choose folder, start, read the result, open help', async ({ page }) => {
+  // The native picker cannot be automated; stand in with an OPFS folder.
+  await page.addInitScript(() => {
+    (window as unknown as { showDirectoryPicker: () => Promise<unknown> }).showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle('kb');
+  });
+  await gotoApp(page);
+  await writeFolder(page, 'kb', [
+    { path: 'one.tif', tiff: { width: 64, height: 48, seed: 1 } },
+    { path: 'two.tif', tiff: { width: 64, height: 48, seed: 2 } },
+  ]);
+
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+  for (let i = 0; i < 8 && (await focused()) !== 'Choose folder…'; i++) await page.keyboard.press('Tab');
+  expect(await focused()).toBe('Choose folder…');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
+  await expect(page.locator('.sum-title')).toHaveText(/Converted 2 photos/);
+  await expect(page.locator('.summary button').first()).toBeFocused();
+
+  // Open a row's details with the keyboard.
+  const row = page.getByRole('button', { name: /one\.tif ?, Done/ });
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.tdetail')).toContainText('one.jpg');
+
+  // Help dialog: opens, traps focus, Esc closes and focus returns.
+  const help = page.getByRole('button', { name: 'Explain: Presets' });
+  await help.focus();
+  await page.keyboard.press('Enter');
+  const dlg = page.getByRole('dialog', { name: 'Presets' });
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('dialog'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await expect(help).toBeFocused();
+});
+
+test('fallback mode without showDirectoryPicker: folder input and downloads', async ({ page, baseURL }, testInfo) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.showDirectoryPicker;
+    delete (Object.getPrototypeOf(window) as Record<string, unknown>).showDirectoryPicker;
+    delete (Window.prototype as unknown as Record<string, unknown>).showDirectoryPicker;
+  });
+  const foreign = guardNetwork(page, baseURL as string);
+  await gotoApp(page);
+  await expect(page.getByText('Download mode.')).toBeVisible();
+
+  const dir = testInfo.outputPath('Export');
+  mkdirSync(join(dir, 'nested'), { recursive: true });
+  writeFileSync(join(dir, 'first.tif'), makeTiff({ width: 80, height: 60, seed: 1 }));
+  writeFileSync(join(dir, 'second.tif'), makeTiff({ width: 60, height: 80, seed: 2 }));
+  writeFileSync(join(dir, 'second.jpg'), 'existing');
+  writeFileSync(join(dir, 'nested', 'third.tif'), makeTiff({ width: 40, height: 40, seed: 3 }));
+  writeFileSync(join(dir, 'nested', 'first.tif'), makeTiff({ width: 40, height: 30, seed: 4 }));
+  await page.locator('#folder-input').setInputFiles(dir);
+
+  await expect(page.locator('.dest')).toContainText('offered as a download');
+  await expect(page.locator('.fact-main .fact-n')).toHaveText('1');
+  // With subfolders, equal names from different folders get distinct download names.
+  await page.getByRole('switch', { name: 'Include subfolders' }).check();
+  await expect(page.locator('.fact-main .fact-n')).toHaveText('3');
+  const nested = page.locator('.rowbtn').filter({ hasText: 'nested/first.tif' });
+  await expect(nested.locator('.fout')).toHaveText('→ nested_first.jpg');
+  await nested.click();
+  await expect(page.locator('.tdetail')).toContainText('Will be downloaded as nested_first.jpg.');
+  const downloads: { name: string; bytes: Buffer }[] = [];
+  page.on('download', async (d) => {
+    const path = await d.path();
+    const { readFileSync } = await import('node:fs');
+    downloads.push({ name: d.suggestedFilename(), bytes: readFileSync(path) });
+  });
+  await startAndFinish(page);
+  await expect(page.locator('.sum-title')).toHaveText(/Offered 3 JPEGs for download/);
+  await expect(page.locator('.tdetail').getByText('nested_first.jpg', { exact: true })).toBeVisible();
+  await expect.poll(() => downloads.length).toBe(3);
+  expect(downloads.map((d) => d.name).sort()).toEqual(['first.jpg', 'nested_first.jpg', 'third.jpg']);
+  for (const d of downloads) expect([...d.bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);
+  expect(foreign).toEqual([]);
+});
+
+test('explains clearly when WebAssembly SIMD is missing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = WebAssembly.validate;
+    WebAssembly.validate = (bytes: BufferSource) => {
+      const b = new Uint8Array(bytes instanceof ArrayBuffer ? bytes : (bytes as ArrayBufferView).buffer);
+      // The SIMD probe contains the 0xfd (SIMD) opcode prefix.
+      return b.includes(0xfd) ? false : original(bytes);
+    };
+  });
+  await page.goto('./');
+  await expect(page.getByRole('alert').filter({ hasText: 'SIMD' })).toContainText('lacks WebAssembly SIMD');
+});
