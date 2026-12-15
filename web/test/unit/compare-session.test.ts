@@ -145,7 +145,11 @@ describe('comparison session', () => {
     // The measurement goes to its own worker, which gets the JPEG.
     const measurer = latest();
     expect(measurer).not.toBe(view);
-    expect(measurer.take('open').arg).toBe('preserve');
+    const mopen = measurer.take('open');
+    expect(mopen.arg).toBe('preserve');
+    mopen.resolve({ ok: true, value: info });
+    await flush();
+    expect(measurer.take('measure').arg).toBe(jpeg);
     expect(view.pending('measure')).toBe(0);
     // Rendering is not stuck behind it.
     void session.render('ov-jpeg', { layer: 'jpeg', x: 0, y: 0, w: 40, h: 30, outW: 40, outH: 30, gain: 1 });

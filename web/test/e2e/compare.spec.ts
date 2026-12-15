@@ -213,7 +213,7 @@ test('views switch and draw while the slow measurement runs', async ({ page }) =
   // SSIMULACRA2 takes about 2 s per megapixel in WASM: measuring this photo
   // takes several seconds, drawing a view a fraction of one.
   await gotoApp(page);
-  await writeFolder(page, 'slow', [{ path: 's.tif', tiff: { width: 2000, height: 1500, seed: 6 } }]);
+  await writeFolder(page, 'slow', [{ path: 's.tif', tiff: { width: 2400, height: 1800, seed: 6 } }]);
   await openFolder(page, 'slow');
   await page.getByRole('button', { name: 'Compare a photo…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });

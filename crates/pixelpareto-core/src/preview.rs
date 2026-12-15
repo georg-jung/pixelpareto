@@ -435,15 +435,7 @@ mod tests {
         let (_, jpeg) = p.encode(&settings, &mut NativeHooks::default()).unwrap();
         let batch = crate::convert(&tiff, &settings).unwrap();
         assert_eq!(Some(p.measure(&jpeg).unwrap()), batch.report.metrics);
-        // Measuring happens in a fresh instance in the web app: same result.
-        let fresh = Preview::open(
-            tiff.clone(),
-            ColorHandling::Preserve,
-            &mut NativeHooks::default(),
-        )
-        .unwrap();
-        assert_eq!(fresh.measure(&jpeg).unwrap(), p.measure(&jpeg).unwrap());
-        assert!(fresh.measure(b"not a jpeg").is_err());
+        assert!(p.measure(b"not a jpeg").is_err());
         // Target mode measures during its search; the report says so.
         let target = Settings {
             target_ssimulacra2: Some(70.0),

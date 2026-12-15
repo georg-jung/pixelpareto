@@ -233,7 +233,9 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   finishes. The JPEG then goes to a second, short-lived worker that opens
   the photo itself and measures it, so panning, zooming and switching views
   keep drawing meanwhile (they wait only for a running encode). That
-  worker is terminated afterwards, which frees its memory.
+  worker is terminated afterwards, which frees its memory. The price: each
+  measurement reads and decodes the photo again first (a second or two for
+  a large TIFF), and while it runs a second copy of the photo is in memory.
 - **Cancellation.** A WASM call cannot be interrupted without shared
   memory (needs cross-origin isolation, see 8). Changes are debounced; the
   worker drops queued requests that newer ones replace; outdated results
@@ -247,7 +249,9 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   worker renders a whole-image overview (fit size, ≤ 2560 px) and 1:1 crops
   of the visible area plus a margin (≤ 16 MP), as sRGB RGBA: overviews of
   all three views and crops of the original and the JPEG stay drawn even
-  when hidden, so flipping between them has no gap. The comparison
+  when hidden, so flipping between them has no gap (this raises the page's
+  canvas memory to at most about 250 MB in difference view at 100%). The
+  comparison
   has its own worker (one prepared image plus one 8-bit decode), plus the
   measuring worker while a measurement runs, and is only available while
   no batch runs. It keeps the pixels during encoding, which

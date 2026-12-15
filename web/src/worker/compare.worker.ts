@@ -193,7 +193,6 @@ scope.addEventListener('message', (e) => {
       drop((j) => j.type === 'encode');
       break;
     case 'measure':
-      drop((j) => j.type === 'measure');
       break;
     case 'render':
       drop((j) => j.type === 'render' && j.slot === msg.slot);

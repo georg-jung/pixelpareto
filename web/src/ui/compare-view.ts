@@ -559,7 +559,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     if (s.sourceGeneration !== lastSourceGen || s.jpegGeneration !== lastJpegGen) {
       lastSourceGen = s.sourceGeneration;
       lastJpegGen = s.jpegGeneration;
-      refresh(true);
+      refresh();
     }
   }
 
@@ -612,15 +612,6 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       case 'difference':
         return ['difference'];
     }
-  }
-
-  /**
-   * Layers kept sharp at 100%/200%: the visible ones, plus original and JPEG
-   * always, so flipping between them never shows a gap or a blurry frame.
-   */
-  function croppedLayers(): RenderLayer[] {
-    const shown = visibleLayers();
-    return [...shown, ...(['source', 'jpeg'] as const).filter((l) => !shown.includes(l))];
   }
 
   /** What a layer should show now; null when there is nothing to show yet. */
@@ -727,51 +718,50 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     layout();
   }
 
-  /**
-   * Lay out, then request whatever the visible layers lack. `now`: request
-   * crops at once (a new encode: before the worker starts measuring) instead
-   * of after the short pan delay.
-   */
-  function refresh(now = false): void {
+  /** Lay out, then request whatever the layers lack. */
+  function refresh(): void {
     if (closed) return;
     layout();
     if (!img) return;
     const shown = visibleLayers();
-    const cropped = croppedLayers();
-    for (const [name, l] of Object.entries(layers) as [RenderLayer, LayerEl][]) {
-      if (cropped.includes(name)) continue;
-      // A hidden difference layer keeps its overview but gives back its crop.
-      if (l.detKey) {
-        clearCanvas(l.det);
-        l.detKey = '';
-        l.detRect = null;
-      }
+    // A hidden difference layer gives back its crop, which only fits this view.
+    const diff = layers.difference;
+    if (!shown.includes('difference') && diff.detKey) {
+      clearCanvas(diff.det);
+      diff.detKey = '';
+      diff.detRect = null;
     }
     // Overviews of all layers, visible ones first: switching views is then
     // instant, even while the worker is busy encoding.
-    const all = [...shown, ...RENDER_LAYERS.filter((l) => !shown.includes(l))];
-    for (const layer of all) {
+    for (const layer of [...shown, ...RENDER_LAYERS.filter((l) => !shown.includes(l))]) {
       const key = keyFor(layer);
-      if (key === null) continue;
       // An overview of an older key stays visible until the new one arrives.
-      void requestOverview(layer, key);
+      if (key !== null) void requestOverview(layer, key);
     }
-    if (view.zoom !== 'fit') {
-      const details = () => {
-        for (const layer of croppedLayers()) {
-          const key = keyFor(layer);
-          if (key !== null) void requestDetail(layer, key);
-        }
-      };
-      if (detailTimer !== null) clearTimeout(detailTimer);
+    if (view.zoom === 'fit') return;
+    if (detailTimer !== null) clearTimeout(detailTimer);
+    detailTimer = setTimeout(() => {
       detailTimer = null;
-      if (now) details();
-      else
-        detailTimer = setTimeout(() => {
-          detailTimer = null;
-          details();
-        }, DETAIL_DELAY_MS);
-    }
+      void details();
+    }, DETAIL_DELAY_MS);
+  }
+
+  let detailRound = 0;
+  /**
+   * 1:1 crops: the visible layers first; then, once the view is at rest, the
+   * hidden one of original and JPEG, so flipping between them stays sharp
+   * without delaying what is on screen.
+   */
+  async function details(): Promise<void> {
+    const round = ++detailRound;
+    const crop = (layer: RenderLayer) => {
+      const key = keyFor(layer);
+      return key === null ? undefined : requestDetail(layer, key);
+    };
+    const shown = visibleLayers();
+    await Promise.all(shown.map(crop));
+    if (round !== detailRound || drag !== null || closed) return;
+    for (const layer of (['source', 'jpeg'] as const).filter((l) => !shown.includes(l))) void crop(layer);
   }
 
   // ------------------------------------------------------------ interaction
@@ -819,7 +809,9 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     drag.y = e.clientY;
   });
   const endDrag = (e: PointerEvent) => {
-    if (drag?.id === e.pointerId) drag = null;
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    refresh(); // the hidden crop, skipped while dragging
   };
   stage.addEventListener('pointerup', endDrag);
   stage.addEventListener('pointercancel', endDrag);

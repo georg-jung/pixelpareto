@@ -80,13 +80,6 @@ export interface SessionDeps {
   debounceMs?: number;
 }
 
-/** What the worker is doing for this session. */
-interface Busy {
-  kind: 'open' | 'encode';
-  /** A target search (several encodes and measurements). */
-  slow: boolean;
-}
-
 export class CompareSession {
   private settings: Settings;
   private backend: CompareBackend;
@@ -94,7 +87,8 @@ export class CompareSession {
   private timer: unknown = null;
   /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
-  private busy: Busy | null = null;
+  /** Marks a target search (many encodes and measurements) running in the view worker. */
+  private search: object | null = null;
   /** The worker measuring the last encode, if any. */
   private measurer: CompareBackend | null = null;
   /** The worker failed as a whole; the next run replaces it. */
@@ -176,25 +170,20 @@ export class CompareSession {
     const file = this.file;
     if (!file) return;
     const stale = () => n !== this.request || this.closed;
+    // Its photo copy would only compete for memory with what follows.
+    this.stopMeasuring();
 
-    if (this.broken || this.busy?.slow) {
+    if (this.broken || this.search) {
       // Abandon an outdated target search (a new worker is faster than
       // waiting), or replace a worker that failed.
       this.backend.terminate();
       this.backend = this.deps.backend();
-      this.busy = null;
+      this.search = null;
       this.broken = false;
       reopen = true;
     }
     const backend = this.backend;
     const current = () => backend === this.backend && file === this.file && !this.closed;
-    /** Mark the worker busy with `b` until the returned function is called. */
-    const working = (b: Busy) => {
-      this.busy = b;
-      return () => {
-        if (this.busy === b) this.busy = null;
-      };
-    };
     const failed = (r: { cancelled: boolean; code: string; message: string }) => {
       if (r.code === 'worker-failed' && current()) this.broken = true;
       if (!stale() && !r.cancelled) this.fail(r);
@@ -207,9 +196,7 @@ export class CompareSession {
       this.state.progress = 0;
       this.state.error = null;
       this.emit();
-      const done = working({ kind: 'open', slow: false });
       const r = await backend.open(file, this.settings.color);
-      done();
       if (r.ok && current()) {
         // Prepared, even if this request is outdated: renders use it.
         this.state.info = r.value;
@@ -224,7 +211,8 @@ export class CompareSession {
     this.state.progress = 0;
     this.state.error = null;
     this.emit();
-    const encoded = working({ kind: 'encode', slow: settings.targetSsimulacra2 !== null });
+    const search = settings.targetSsimulacra2 !== null ? {} : null;
+    if (search) this.search = search;
     const e = await backend.encode(settings, (stage, fraction) => {
       if (stale()) return;
       // Encode (stage 2) is nearly all the work; decode and color run only
@@ -232,7 +220,7 @@ export class CompareSession {
       this.state.progress = stage < 2 ? 0 : stage === 2 ? 0.9 * fraction : 0.9 + 0.1 * fraction;
       this.emit();
     });
-    encoded();
+    if (search && this.search === search) this.search = null;
     if (!e.ok) return failed(e);
     if (!current()) return;
     // The worker now holds this JPEG (and, after a color change, this
@@ -260,7 +248,6 @@ export class CompareSession {
 
     this.state.phase = 'measuring';
     this.emit();
-    this.stopMeasuring();
     const measurer = this.deps.backend();
     this.measurer = measurer;
     const opened = await measurer.open(file, settings.color);
