@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { makeTiff } from '../support/tiff';
-import { gotoApp, guardNetwork, openFolder, startAndFinish, writeFolder } from './helpers';
+import { gotoApp, guardNetwork, openFolder, setLevel, startAndFinish, writeFolder } from './helpers';
 
 async function seriousViolations(page: Page) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -65,6 +65,10 @@ test('@layout keyboard: Tab walks the file rows in order across the virtualized 
 test('@layout accessibility: no serious or critical axe violations', async ({ page }) => {
   await gotoApp(page);
   expect(await seriousViolations(page)).toEqual([]);
+  for (const level of ['Photographer', 'Expert', 'Simple'] as const) {
+    await setLevel(page, level);
+    expect(await seriousViolations(page)).toEqual([]);
+  }
 
   await writeFolder(page, 'a11y', [
     { path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } },
@@ -81,7 +85,7 @@ test('@layout accessibility: no serious or critical axe violations', async ({ pa
   expect(await seriousViolations(page)).toEqual([]);
   await noHorizontalOverflow(page);
 
-  await page.getByRole('button', { name: 'Explain: Metadata' }).click();
+  await page.getByRole('button', { name: 'Explain: Photo information' }).click();
   await expect(page.getByRole('dialog', { name: 'Metadata' })).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 });
@@ -105,7 +109,7 @@ test('@layout keyboard only: choose folder, start, read the result, open help', 
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
-  await expect(page.locator('.sum-title')).toHaveText(/Converted 2 photos/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
   await expect(page.locator('.summary button').first()).toBeFocused();
 
   // Open a row's details with the keyboard.
@@ -116,10 +120,10 @@ test('@layout keyboard only: choose folder, start, read the result, open help', 
   await expect(page.locator('.tdetail')).toContainText('one.jpg');
 
   // Help dialog: opens, traps focus, Esc closes and focus returns.
-  const help = page.getByRole('button', { name: 'Explain: Presets' });
+  const help = page.getByRole('button', { name: 'Explain: JPEG quality' });
   await help.focus();
   await page.keyboard.press('Enter');
-  const dlg = page.getByRole('dialog', { name: 'Presets' });
+  const dlg = page.getByRole('dialog', { name: 'Quality presets' });
   await expect(dlg).toBeVisible();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
@@ -152,6 +156,7 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
   await expect(page.locator('.dest')).toContainText('offered as a download');
   await expect(page.locator('.fact-main .fact-n')).toHaveText('1');
   // With subfolders, equal names from different folders get distinct download names.
+  await setLevel(page, 'Photographer');
   await page.getByRole('switch', { name: 'Include subfolders' }).check();
   await expect(page.locator('.fact-main .fact-n')).toHaveText('3');
   const nested = page.locator('.rowbtn').filter({ hasText: 'nested/first.tif' });
@@ -165,7 +170,7 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
     downloads.push({ name: d.suggestedFilename(), bytes: readFileSync(path) });
   });
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText(/Offered 3 JPEGs for download/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 3 JPEGs offered for download');
   await expect(page.locator('.tdetail').getByText('nested_first.jpg', { exact: true })).toBeVisible();
   await expect.poll(() => downloads.length).toBe(3);
   expect(downloads.map((d) => d.name).sort()).toEqual(['first.jpg', 'nested_first.jpg', 'third.jpg']);

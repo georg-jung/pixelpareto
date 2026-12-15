@@ -5,6 +5,7 @@
  */
 
 import type { ExistingPolicy } from '../batch/naming';
+import { DEFAULT_PRESET, presetById } from './presets';
 
 export type Chroma = 'auto' | '444' | '422' | '420';
 export type Progressive = 'search' | 'standard' | 'sequential';
@@ -42,10 +43,14 @@ export interface Settings {
 /** `'auto'` sizes the pool from the hardware; a number is a fixed size. */
 export type WorkerCount = 'auto' | number;
 
+/** Which controls and result details are shown (docs/ux.md). Never changes settings. */
+export type Level = 'simple' | 'photographer' | 'expert';
+
 export interface Prefs {
   workers: WorkerCount;
   existingPolicy: ExistingPolicy;
   recursive: boolean;
+  level: Level;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -54,6 +59,7 @@ export const EFFORT_VALUES: readonly Effort[] = ['fast', 'balanced'];
 export const COLOR_VALUES: readonly ColorHandling[] = ['preserve', 'convertToSrgb'];
 export const MEASURE_VALUES: readonly Measure[] = ['off', 'full'];
 export const POLICY_VALUES: readonly ExistingPolicy[] = ['skip', 'keepBoth', 'replace'];
+export const LEVEL_VALUES: readonly Level[] = ['simple', 'photographer', 'expert'];
 
 export const MIN_WORKERS = 1;
 export const MAX_WORKERS = 16;
@@ -93,12 +99,13 @@ export function defaultMetadata(): MetadataSettings {
   };
 }
 
+/**
+ * The Balanced preset with default metadata. (The CLI's defaults in
+ * settings.rs are older; see docs/decisions.md #16.)
+ */
 export function defaultSettings(): Settings {
   return {
-    quality: 90,
-    chroma: 'auto',
-    progressive: 'standard',
-    effort: 'balanced',
+    ...presetById(DEFAULT_PRESET).values,
     adaptiveQuantization: true,
     color: 'preserve',
     metadata: defaultMetadata(),
@@ -108,7 +115,7 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultPrefs(): Prefs {
-  return { workers: 'auto', existingPolicy: 'skip', recursive: false };
+  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple' };
 }
 
 /** The chroma subsampling `auto` resolves to (mirrors `Chroma::resolve`). */
@@ -195,6 +202,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
           : d.workers,
     existingPolicy: oneOf(POLICY_VALUES, raw.existingPolicy, d.existingPolicy),
     recursive: bool(raw.recursive, d.recursive),
+    level: oneOf(LEVEL_VALUES, raw.level, d.level),
   };
 }
 

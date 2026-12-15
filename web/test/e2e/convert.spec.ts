@@ -11,6 +11,7 @@ import {
   listFolder,
   openFolder,
   readBytes,
+  setLevel,
   setStoredPrefs,
   startAndFinish,
   writeFolder,
@@ -49,7 +50,7 @@ test('converts a folder: names, valid JPEGs, collisions, existing files, sources
   await expect(page.getByText('renamed to avoid a name collision')).toBeVisible();
 
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText(/Converted 4 photos/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 4 photos converted');
 
   const names = (await listFolder(page, 'shoot')).map((e) => e.path);
   expect(names).toEqual([
@@ -177,6 +178,7 @@ test('Start distinguishes an empty leftover from one existing JPEG', async ({ pa
   await startAndFinish(page);
 
   await writeFolder(page, 'leftover', [{ path: 'b.tif', tiff: small(2) }]);
+  await setLevel(page, 'Photographer');
   await page.getByRole('group', { name: 'Existing JPEGs' }).getByText('Replace', { exact: true }).click();
   await openFolder(page, 'leftover');
   await expect(page.locator('#start')).toHaveText('Replace 1 JPEG and start');
@@ -192,7 +194,7 @@ test('invalid files fail with a reason, valid ones succeed, retry works', async 
   ]);
   await openFolder(page, 'mixed');
   await startAndFinish(page);
-  await expect(page.locator('.sum-title')).toHaveText(/Converted 2 photos/);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
   await expect(page.locator('.failed-box')).toContainText('2 files failed');
   const names = (await listFolder(page, 'mixed')).map((e) => e.path);
   expect(names).toEqual(['cut.tif', 'fake.tif', 'good.jpg', 'good.tif', 'good2.jpg', 'good2.tif']);
@@ -321,6 +323,7 @@ test('subfolders are converted in place when enabled; measurement shows metrics'
 
 test('target SSIMULACRA2 mode: quality is only the start, details show the search', async ({ page }) => {
   await gotoApp(page);
+  await setLevel(page, 'Expert');
   await page.getByText('Encoder details').click();
   await page.getByRole('switch', { name: /Target quality/ }).check();
   await expect(page.getByRole('spinbutton', { name: 'Target SSIMULACRA2 score' })).toHaveValue('85');

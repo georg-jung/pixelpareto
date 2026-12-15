@@ -2,6 +2,8 @@
  * Explanations behind the "?" buttons. Concise and accurate; no marketing.
  */
 
+import { chromaLabel } from '../settings/model';
+import { DETAIL_STOPS, PRESETS } from '../settings/presets';
 import { type Child, h } from './dom';
 
 export interface HelpTopic {
@@ -15,26 +17,52 @@ const b = (t: string) => h('strong', null, t);
 
 export const HELP: Record<string, HelpTopic> = {
   preset: {
-    title: 'Presets',
+    title: 'Quality presets',
     body: () => [
       p(
-        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort. It turns off target quality. Enabling a target or changing a preset control by hand shows "Custom". Presets leave metadata, color and measurement settings alone.',
+        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort, and turns off target quality. It leaves photo information (metadata), color and the quality check alone. Settings that match no preset show as "Custom"; switching between Simple, Photographer and Expert never changes them.',
       ),
       h(
         'ul',
         null,
-        li(
-          b('Balanced'),
-          ' — quality 90, automatic chroma, standard progressive, balanced effort. High quality: on real 24 MP exports it scores SSIMULACRA2 ≈ 83–87, with differences visible only on close inspection. The default.',
+        ...PRESETS.map((x) =>
+          li(
+            b(x.name),
+            ` — quality ${x.values.quality}, ${chromaLabel(x.values.chroma)}, ${x.values.progressive} progressive, ${x.values.effort} effort; typically ${x.typicalSize} for a 24 MP photo. ${x.summary}`,
+          ),
         ),
-        li(b('High Fidelity'), ' — quality 95, full chroma (4:4:4). For prints, client deliveries and pixel-peeping.'),
+      ),
+      p(
+        'Sizes are typical values for 24-megapixel photos; the real size depends on the photo (fine texture and noise need more bytes). "Compare quality on one of your photos…" shows the presets on your own picture.',
+      ),
+    ],
+  },
+  detail: {
+    title: 'How much detail?',
+    body: () => [
+      p(
+        'Each stop is a quality value and a chroma subsampling. More detail means larger files. From Balanced up, color is kept at full resolution (4:4:4).',
+      ),
+      h('ul', null, ...DETAIL_STOPS.map((d) => li(b(d.label), ` — quality ${d.quality}, ${chromaLabel(d.chroma)}`))),
+      p(
+        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you move the slider.',
+      ),
+    ],
+  },
+  speed: {
+    title: 'Speed',
+    body: () => [
+      h(
+        'ul',
+        null,
         li(
-          b('Fine Detail'),
-          ' — quality 92, 4:4:4, progressive search, balanced effort. Keeps textures crisp; the scan search makes it slower to encode.',
+          b('Fast'),
+          ' — fast effort (no trellis optimization): about 3× faster. Quality is not re-calibrated: at the same detail stop the JPEG has slightly lower quality.',
         ),
+        li(b('Optimized'), ' — balanced effort with trellis optimization. The default.'),
         li(
-          b('Compact'),
-          ' — quality 80, 4:2:0, progressive search, balanced effort. Small files for web galleries and messaging; artifacts may show in smooth gradients under scrutiny.',
+          b('Maximum compression'),
+          ' — balanced effort plus a search over 64 progressive scan scripts: about 1 % smaller, several times slower.',
         ),
       ),
     ],
@@ -53,8 +81,8 @@ export const HELP: Record<string, HelpTopic> = {
         'ul',
         null,
         li(
-          b('~90'),
-          ' — high quality: real 24 MP exports score SSIMULACRA2 ≈ 83–87; differences show only on close inspection.',
+          b('~86–90'),
+          ' — high quality: real 24 MP exports at 90 score SSIMULACRA2 ≈ 83–87; differences show only on close inspection.',
         ),
         li(b('95 and above'), ' — for close scrutiny and printing.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
@@ -134,7 +162,9 @@ export const HELP: Record<string, HelpTopic> = {
   metadata: {
     title: 'Metadata',
     body: () => [
-      p('Choose what is copied from each source image into its JPEG.'),
+      p(
+        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus GPS location) and Minimal (color profile and capture data only).',
+      ),
       h(
         'ul',
         null,
@@ -282,6 +312,11 @@ export const HELP: Record<string, HelpTopic> = {
       ),
       p(
         'The original is shown color-managed in the same space as the JPEG. A wide-gamut source kept in its color space (Adobe RGB, ProPhoto, Display P3) is converted to sRGB for the screen with the same conversion as "Convert to sRGB". Both sides are converted, so they stay comparable. Very saturated colors may then look clipped on both sides, even though the JPEG keeps them.',
+      ),
+      p(
+        'The preset buttons (',
+        PRESETS.map((x) => x.name).join(', '),
+        ') set quality, chroma, progressive mode and effort to that preset, so you can flip between them on this photo.',
       ),
       p(
         b('Apply to batch'),

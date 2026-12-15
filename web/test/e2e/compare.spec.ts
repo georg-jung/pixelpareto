@@ -8,7 +8,16 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { gotoApp, guardNetwork, hashFile, listFolder, openFolder, startAndFinish, writeFolder } from './helpers';
+import {
+  gotoApp,
+  guardNetwork,
+  hashFile,
+  listFolder,
+  openFolder,
+  setLevel,
+  startAndFinish,
+  writeFolder,
+} from './helpers';
 
 async function seriousViolations(page: Page) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -78,6 +87,7 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
 }) => {
   const foreign = guardNetwork(page, baseURL as string);
   await gotoApp(page);
+  await setLevel(page, 'Expert');
   await writeFolder(page, 'cmp', [
     { path: 'a.tif', tiff: { width: 480, height: 320, seed: 1 } },
     { path: 'b.tif', tiff: { width: 200, height: 150, seed: 2, bits: 8 } },
@@ -89,7 +99,7 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   await page.getByRole('button', { name: 'Compare a photo…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await expect(dlg).toBeVisible();
-  await ready(dlg, /^Q90 /);
+  await ready(dlg, /^Q86 /);
   await drawn(page, 'source');
   await drawn(page, 'jpeg');
   const q90 = Number(await dlg.getAttribute('data-bytes'));
@@ -108,13 +118,13 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   // Live settings: lower quality → smaller file, lower score.
   const ssim90 = Number(await dlg.locator('[data-result="ssimulacra2"]').textContent());
   await dlg.getByRole('slider', { name: 'Quality', exact: true }).fill('40');
-  await ready(dlg, /^Q40 · 4:2:0/);
+  await ready(dlg, /^Q40 · 4:4:4/);
   const q40 = Number(await dlg.getAttribute('data-bytes'));
   expect(q40).toBeLessThan(q90);
   await expect(dlg.locator('[data-result="ssimulacra2"]')).not.toHaveText('measuring…');
   expect(Number(await dlg.locator('[data-result="ssimulacra2"]').textContent())).toBeLessThan(ssim90);
   await dlg.getByLabel('Progressive').selectOption('sequential');
-  await ready(dlg, /^Q40 · 4:2:0 · sequential/);
+  await ready(dlg, /^Q40 · 4:4:4 · sequential/);
   const chosen = Number(await dlg.getAttribute('data-bytes'));
   expect(chosen).not.toBe(q40);
 
@@ -156,6 +166,25 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   expect(foreign).toEqual([]);
 });
 
+test('Simple: the sidebar button opens the comparison; preset buttons flip between presets', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(page, 'presets', [{ path: 'p.tif', tiff: { width: 160, height: 120, seed: 3 } }]);
+  await openFolder(page, 'presets');
+  await page.getByRole('button', { name: 'Compare quality on one of your photos…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Compare' });
+  await ready(dlg, /^Q86 · 4:4:4/);
+  const presets = dlg.getByRole('group', { name: 'Presets' });
+  await expect(presets.getByRole('button', { name: 'Balanced' })).toHaveAttribute('aria-pressed', 'true');
+  await presets.getByRole('button', { name: 'Smaller files' }).click();
+  await ready(dlg, /^Q78 · 4:2:0/);
+  await expect(presets.getByRole('button', { name: 'Smaller files' })).toHaveAttribute('aria-pressed', 'true');
+  await presets.getByRole('button', { name: 'Higher quality' }).click();
+  await ready(dlg, /^Q92 · 4:4:4/);
+  await dlg.getByRole('button', { name: 'Apply to batch' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByRole('radio', { name: /^Higher quality/ })).toBeChecked();
+});
+
 test('opens the photo of a file row, switches photos, and closes without writing', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'rows', [
@@ -181,7 +210,7 @@ test('opens the photo of a file row, switches photos, and closes without writing
   await expect(dlg).toBeHidden();
   expect(await listFolder(page, 'rows')).toEqual(before);
   // The batch settings are unchanged by merely comparing.
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
+  await expect(page.locator('.settings-line')).toContainText('Balanced · Q86');
 });
 
 test('a wide-gamut source is shown color-managed, the same as its sRGB conversion', async ({ page }) => {

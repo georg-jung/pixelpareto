@@ -1,22 +1,25 @@
-import { expect, test } from '@playwright/test';
-import { gotoApp, openFolder, writeFolder } from './helpers';
+import { expect, type Page, test } from '@playwright/test';
+import { gotoApp, openFolder, setLevel, startAndFinish, writeFolder } from './helpers';
 
 const KEY = 'pixelpareto:settings:v1';
 
+const storedDoc = (page: Page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
+
 test('settings persist across reloads, never include file names, and reset', async ({ page }) => {
   await gotoApp(page);
+  await setLevel(page, 'Expert');
   const quality = page.getByRole('spinbutton', { name: 'Quality value' });
-  await expect(quality).toHaveValue('90');
+  await expect(quality).toHaveValue('86');
   await quality.fill('80');
   await quality.press('Enter');
   await page.getByText('Encoder details').click();
   await page
-    .locator('label')
+    .locator('label:visible')
     .filter({ hasText: /^4:2:2$/ })
     .click();
   await page.getByRole('switch', { name: 'GPS location' }).check();
   await page
-    .locator('label')
+    .locator('label:visible')
     .filter({ hasText: /^Keep both$/ })
     .click();
   await page.getByLabel('Parallel workers', { exact: true }).selectOption('3');
@@ -36,15 +39,16 @@ test('settings persist across reloads, never include file names, and reset', asy
   await page.getByText('Encoder details').click();
   await expect(page.getByRole('radio', { name: '4:2:2' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toHaveValue('3');
-  const doc = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
-  expect(doc).toMatchObject({
-    version: 1,
+  expect(await storedDoc(page)).toMatchObject({
+    version: 2,
     settings: { quality: 80, chroma: '422', metadata: { location: true } },
-    prefs: { existingPolicy: 'keepBoth', workers: 3 },
+    prefs: { existingPolicy: 'keepBoth', workers: 3, level: 'expert' },
   });
 
+  // Reset restores settings and preferences, but stays in the chosen level.
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
-  await expect(quality).toHaveValue('90');
+  await expect(quality).toHaveValue('86');
+  await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toHaveValue('auto');
@@ -54,7 +58,8 @@ test('corrupt or unknown stored settings fall back to defaults per field', async
   await gotoApp(page);
   await page.evaluate((k) => localStorage.setItem(k, '{not json'), KEY);
   await page.reload();
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
+  await expect(page.getByRole('radio', { name: 'Simple' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
 
   await page.evaluate(
     (k) =>
@@ -69,51 +74,178 @@ test('corrupt or unknown stored settings fall back to defaults per field', async
     KEY,
   );
   await page.reload();
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
+  // Not a preset with default metadata → Expert; invalid fields take the defaults.
+  await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('86');
   await expect(page.getByRole('switch', { name: 'Camera & capture EXIF' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(page.getByRole('switch', { name: 'Include subfolders' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toHaveValue('auto');
 });
 
-test('presets: selecting, custom state, metadata untouched', async ({ page }) => {
+test('Expert presets: selecting, custom state, metadata untouched', async ({ page }) => {
   await gotoApp(page);
+  await setLevel(page, 'Expert');
   const custom = page.locator('.custom-tag');
-  await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Balanced Q86/ })).toBeChecked();
   await expect(custom).toBeHidden();
 
   await page.getByRole('switch', { name: 'GPS location' }).check();
-  await page.locator('.preset').filter({ hasText: 'Compact' }).click();
-  await expect(page.getByRole('radio', { name: /^Compact Q/ })).toBeChecked();
-  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('80');
+  await page.locator('.preset').filter({ hasText: 'Smaller files' }).click();
+  await expect(page.getByRole('radio', { name: /^Smaller files Q/ })).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('78');
   await expect(page.getByRole('switch', { name: 'GPS location' })).toBeChecked();
 
   // Any covered control changed by hand → Custom.
   await page.getByRole('spinbutton', { name: 'Quality value' }).fill('81');
   await page.getByRole('spinbutton', { name: 'Quality value' }).press('Enter');
   await expect(custom).toHaveText('Custom');
-  for (const name of ['Balanced', 'High Fidelity', 'Fine Detail', 'Compact']) {
+  for (const name of ['Smaller files', 'Balanced', 'Higher quality']) {
     await expect(page.getByRole('radio', { name: new RegExp(`^${name} Q`) })).not.toBeChecked();
   }
   // Effort is covered by presets too.
-  await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
+  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
   await expect(custom).toBeHidden();
   await page.getByText('Encoder details').click();
   await page
-    .locator('label')
+    .locator('label:visible')
     .filter({ hasText: /^Fast$/ })
     .click();
   await expect(custom).toHaveText('Custom');
   // Measurement is not part of presets.
-  await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
+  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
   await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
   await expect(custom).toBeHidden();
   const target = page.getByRole('switch', { name: /Target quality/ });
   await target.check();
   await expect(custom).toHaveText('Custom');
-  await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
+  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
   await expect(target).not.toBeChecked();
   await expect(custom).toBeHidden();
+});
+
+test('levels: Simple by default, presets, Customize, Expert, persistence; switching never changes settings', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  const levels = page.getByRole('group', { name: 'Settings level' });
+  await expect(levels.getByRole('radio', { name: 'Simple' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveCount(0);
+  const compare = page.getByRole('button', { name: 'Compare quality on one of your photos…' });
+  await expect(compare).toBeDisabled();
+
+  await writeFolder(page, 'lv', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
+  await openFolder(page, 'lv');
+  await expect(compare).toBeEnabled();
+  const line = page.locator('.settings-line');
+  await expect(line).toContainText('Balanced · Q86 · 4:4:4');
+  await page.locator('.choice').filter({ hasText: 'Higher quality' }).click();
+  await expect(line).toContainText('Higher quality · Q92 · 4:4:4');
+
+  // Customize → Photographer, on the stop that equals the preset.
+  await page.getByRole('button', { name: 'Customize settings' }).click();
+  await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
+  const detail = page.getByRole('slider', { name: 'How much detail?' });
+  await expect(detail).toHaveAttribute('aria-valuetext', /^Custom \(Q92 · 4:4:4\)/);
+  await detail.press('ArrowRight'); // nearest stop is High (Q90); one step right is Very high
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Very high, Quality 95 · 4:4:4');
+  await expect(line).toContainText('Custom · Q95 · 4:4:4');
+  await page.getByRole('group', { name: 'Speed' }).getByText('Fast', { exact: true }).click();
+  await page.getByRole('group', { name: 'Photo information' }).getByText('Personal library', { exact: true }).click();
+
+  // Switching levels changes nothing in the settings.
+  const before = (await storedDoc(page)).settings;
+  expect(before).toMatchObject({ quality: 95, effort: 'fast', metadata: { location: true } });
+  await setLevel(page, 'Simple');
+  await expect(page.locator('.custom-line').filter({ hasText: 'Q95 · 4:4:4 · Fast' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Include GPS location' })).toBeChecked();
+  await setLevel(page, 'Expert');
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('95');
+  await expect(page.getByRole('switch', { name: 'Edit history (Lightroom develop settings)' })).toBeVisible();
+  await expect(page.getByLabel('Parallel workers', { exact: true })).toBeVisible();
+  expect((await storedDoc(page)).settings).toEqual(before);
+
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
+  await expect(levels.getByRole('radio', { name: 'Expert' })).toBeChecked();
+  expect((await storedDoc(page)).settings).toEqual(before);
+});
+
+test('an old version-1 document with custom settings opens in Expert, unchanged', async ({ page }) => {
+  await gotoApp(page);
+  const old = {
+    quality: 90,
+    chroma: 'auto',
+    progressive: 'search',
+    effort: 'balanced',
+    adaptiveQuantization: true,
+    color: 'convertToSrgb',
+    metadata: {
+      icc: true,
+      exif: true,
+      location: true,
+      xmp: false,
+      editHistory: false,
+      iptc: true,
+      dpi: true,
+      serialNumbers: false,
+    },
+    measure: 'full',
+    targetSsimulacra2: null,
+  };
+  await page.evaluate(
+    ({ k, old }) =>
+      localStorage.setItem(
+        k,
+        JSON.stringify({
+          version: 1,
+          settings: old,
+          prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: true },
+        }),
+      ),
+    { k: KEY, old },
+  );
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
+  await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
+  await expect(page.locator('.custom-tag')).toHaveText('Custom');
+  // The first save writes version 2 with the same settings.
+  await page.getByRole('switch', { name: 'Include subfolders' }).uncheck();
+  expect(await storedDoc(page)).toEqual({
+    version: 2,
+    settings: old,
+    prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: false, level: 'expert' },
+  });
+});
+
+test('Simple: hidden slow settings are named and can be turned off; brief summary', async ({ page }) => {
+  await gotoApp(page);
+  await setLevel(page, 'Expert');
+  await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
+  await setLevel(page, 'Simple');
+  const note = page.locator('.hidden-note:visible');
+  await expect(note).toContainText('Quality check');
+  await note.getByRole('button', { name: 'Turn off' }).click();
+  await expect(note).toHaveCount(0);
+  expect((await storedDoc(page)).settings.measure).toBe('off');
+
+  await writeFolder(page, 'brief', [
+    { path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } },
+    { path: 'b.tif', tiff: { width: 64, height: 48, seed: 2 } },
+  ]);
+  await openFolder(page, 'brief');
+  await startAndFinish(page);
+  await expect(page.locator('.sum-title')).toHaveText('✓ 2 photos converted');
+  await expect(page.locator('.summary')).toContainText('per photo');
+  await expect(page.locator('.summary')).toContainText('Full resolution. Originals untouched.');
+  await expect(page.locator('.summary')).not.toContainText('of source images became');
+  // Simple hides the source size column; Expert shows it and today's summary.
+  await expect(page.locator('.files')).toHaveAttribute('data-level', 'simple');
+  await expect(page.locator('.th .c-in')).toBeHidden();
+  await setLevel(page, 'Expert');
+  await expect(page.locator('.th .c-in')).toBeVisible();
+  await expect(page.locator('.sum-title')).toHaveText(/^Converted 2 photos/);
 });
 
 test('settings are locked while a batch runs', async ({ page }) => {

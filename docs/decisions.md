@@ -416,7 +416,40 @@ in the panel, or confirming once, counts for the rest of the visit (the
 start button keeps saying "Replace N JPEGs and start" on every plan).
 Download mode overwrites nothing on disk and never asks.
 
-## 16. Things deliberately not done
+## 16. Three UI levels over one settings model
+
+The settings sidebar has three levels, Simple, Photographer and Expert
+(docs/ux.md). They are views over the one `Settings` model that the worker
+receives; nothing about encoding is stored per level, and the level itself
+is a UI preference (`prefs.level`). Alternatives were separate settings per
+level (two sources of truth, and an output that would change on a mere view
+switch) and a wizard (configures once, hides what is active afterwards).
+
+- **Switching never changes settings.** A level that cannot express the
+  current settings says "Custom (Q88 · 4:4:4 · Fast)" instead of snapping
+  them to the nearest choice. Only an explicit choice (preset, slider stop,
+  speed, photo-information preset, Reset) writes settings.
+- **Choices are detected by effective values.** Chroma `auto` is resolved
+  before comparing, so the old default (Q90 auto = 4:4:4) and an explicit
+  4:4:4 are the same choice. Target mode never matches a preset or stop.
+- **Presets are provisional and live in one table** (`presets.ts`) with
+  their one-line purpose and a typical 24 MP size. Balanced (Q86 4:4:4) is
+  the web app's default; the CLI's `Settings::default()` (Q90 auto) is
+  unchanged until the preset benchmark settles the values.
+- **Storage moves to version 2** (same key) and keeps settings exactly: an
+  update must not change the bytes a user's next batch writes. Version-1
+  users whose settings are a new preset with default metadata, measurement
+  off and no target open in Simple; everyone else in Expert, where their
+  choices are visible. Reset restores settings and preferences but keeps
+  the level, which is a view choice.
+- **Hidden but active**: Simple and Photographer do not show the quality
+  check or target mode, so when either is on they say so in one line with a
+  "Turn off" button. Results are shown by level too: Simple and
+  Photographer report size per photo and time instead of the source-vs-JPEG
+  percentage, and the file table hides columns with a level attribute (CSS)
+  rather than being rebuilt.
+
+## 17. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

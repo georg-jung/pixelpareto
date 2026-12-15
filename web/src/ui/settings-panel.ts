@@ -1,6 +1,9 @@
 /**
- * Settings sidebar: presets, quality, encoder, color, metadata, measurement
- * and batch preferences. Built once; `sync()` reflects the current state.
+ * Settings sidebar: the level switch (Simple · Photographer · Expert), then
+ * the controls of the chosen level. All three views are built once over the
+ * same settings and shown or hidden; `sync()` reflects the current state.
+ * Expert (this file) has every control; Simple and Photographer live in
+ * settings-levels.ts.
  */
 
 import type { ExistingPolicy } from '../batch/naming';
@@ -13,6 +16,7 @@ import {
   DEFAULT_TARGET,
   type Effort,
   effectiveChroma,
+  type Level,
   MAX_TARGET,
   MAX_WORKERS,
   type MetadataSettings,
@@ -25,6 +29,7 @@ import {
 import { applyPreset, detectPreset, PRESETS } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setAttr, setText } from './dom';
+import { type Kit, type Option, photographerView, simpleView } from './settings-levels';
 
 export interface SettingsPanelDeps {
   get(): { settings: Settings; prefs: Prefs };
@@ -32,6 +37,10 @@ export interface SettingsPanelDeps {
   setPrefs(p: Prefs): void;
   reset(): void;
   autoWorkers: number;
+  /** JPEGs are downloaded instead of written next to the originals. */
+  downloads: boolean;
+  /** Open the comparison view (the button in Simple and Photographer). */
+  compare(): void;
 }
 
 export interface SettingsPanel {
@@ -39,12 +48,8 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
-}
-
-interface Option<T extends string> {
-  value: T;
-  label: string;
-  hint?: string;
+  /** Whether a folder with images is open and the comparison can start. */
+  setCompareEnabled(enabled: boolean): void;
 }
 
 export function qualityHint(q: number): string {
@@ -61,11 +66,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   const updS = (patch: Partial<Settings>) => deps.setSettings({ ...st(), ...patch });
   const updP = (patch: Partial<Prefs>) => deps.setPrefs({ ...pf(), ...patch });
 
-  function sectionHead(title: string, topic: string | null, extra?: Child): HTMLElement {
+  function sectionHead(title: string, topic: string | null, extra?: Child, id?: string): HTMLElement {
     return h(
       'div',
       { class: 'sec-head' },
-      h('h3', { class: 'label' }, title),
+      h('h3', { class: 'label', id }, title),
       extra ?? null,
       topic ? helpButton(topic, title) : null,
     );
@@ -75,7 +80,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   function segmented<T extends string>(
     legend: string,
     options: readonly Option<T>[],
-    get: () => T,
+    get: () => T | null,
     set: (v: T) => void,
     opts: { topic?: string; cols?: number; visibleLegend?: boolean } = {},
   ): HTMLFieldSetElement {
@@ -163,7 +168,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
             { class: 'preset-face' },
             h('span', { class: 'preset-name' }, p.name),
             h('span', { class: 'preset-meta mono' }, `Q${p.values.quality} · ${chromaLabel(p.values.chroma)}`),
-            h('span', { class: 'preset-sum' }, p.summary),
+            h('span', { class: 'preset-sum' }, p.typicalSize),
           ),
         ),
       ),
@@ -408,6 +413,36 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- batch prefs
+  /** Existing JPEGs and subfolders (Photographer and Expert each get their own). */
+  function filesFields(): HTMLElement {
+    return h(
+      'fieldset',
+      { class: 'lockable' },
+      h('legend', { class: 'sr-only' }, 'Folder options'),
+      segmented<ExistingPolicy>(
+        'Existing JPEGs',
+        [
+          { value: 'skip', label: 'Skip' },
+          { value: 'keepBoth', label: 'Keep both' },
+          { value: 'replace', label: 'Replace' },
+        ],
+        () => pf().existingPolicy,
+        (v) => updP({ existingPolicy: v }),
+        { topic: 'existing' },
+      ),
+      h(
+        'div',
+        { class: 'field field-inline' },
+        toggle(
+          'Include subfolders',
+          () => pf().recursive,
+          (v) => updP({ recursive: v }),
+        ),
+        helpButton('recursive', 'Subfolders'),
+      ),
+    );
+  }
+
   const workersId = nextId('workers');
   const autoOption = h('option', { value: 'auto' }, `Auto (${deps.autoWorkers})`);
   const workers = h(
@@ -424,38 +459,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     workers.value = w === 'auto' ? 'auto' : String(w);
   });
 
-  const prefsFieldset = h(
-    'fieldset',
-    { class: 'lockable' },
-    h('legend', { class: 'sr-only' }, 'Folder options'),
-    segmented<ExistingPolicy>(
-      'Existing JPEGs',
-      [
-        { value: 'skip', label: 'Skip' },
-        { value: 'keepBoth', label: 'Keep both' },
-        { value: 'replace', label: 'Replace' },
-      ],
-      () => pf().existingPolicy,
-      (v) => updP({ existingPolicy: v }),
-      { topic: 'existing' },
-    ),
-    h(
-      'div',
-      { class: 'field field-inline' },
-      toggle(
-        'Include subfolders',
-        () => pf().recursive,
-        (v) => updP({ recursive: v }),
-      ),
-      helpButton('recursive', 'Subfolders'),
-    ),
-  );
-
   const filesSection = h(
     'section',
     { class: 'sec' },
     sectionHead('Files & performance', null),
-    prefsFieldset,
+    filesFields(),
     h(
       'div',
       { class: 'field field-row' },
@@ -465,6 +473,57 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     ),
   );
 
+  // ---------------------------------------------------------- levels
+  const compareButtons: HTMLButtonElement[] = [];
+  const kit: Kit = {
+    st,
+    pf,
+    setS: (s) => deps.setSettings(s),
+    updS,
+    updP,
+    setLevel: (level) => updP({ level }),
+    onSync: (f) => syncers.push(f),
+    downloads: deps.downloads,
+    sectionHead,
+    segmented,
+    toggle,
+    filesFields,
+    compareButton() {
+      const b = h(
+        'button',
+        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
+        'Compare quality on one of your photos…',
+      );
+      b.addEventListener('click', () => deps.compare());
+      compareButtons.push(b);
+      return b;
+    },
+  };
+  const views: Record<Level, HTMLElement> = {
+    simple: simpleView(kit),
+    photographer: photographerView(kit),
+    expert: h('div', { class: 'level-view' }, encoderFieldset, filesSection),
+  };
+  const levelSwitch = h(
+    'div',
+    { class: 'level-switch' },
+    segmented<Level>(
+      'Settings level',
+      [
+        { value: 'simple', label: 'Simple' },
+        { value: 'photographer', label: 'Photographer' },
+        { value: 'expert', label: 'Expert' },
+      ],
+      () => pf().level,
+      (level) => updP({ level }),
+      { visibleLegend: false },
+    ),
+  );
+  syncers.push(() => {
+    const level = pf().level;
+    for (const [k, v] of Object.entries(views)) v.hidden = k !== level;
+  });
+
   const lockNote = h('p', { class: 'lock-note', hidden: true }, 'Settings are locked while a batch runs.');
   const resetBtn = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'Reset to defaults');
   resetBtn.addEventListener('click', () => deps.reset());
@@ -473,23 +532,35 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'aside',
     { class: 'sidebar', 'aria-label': 'Settings' },
     h('div', { class: 'sidebar-head' }, h('h2', { class: 'sidebar-title' }, 'Settings'), resetBtn),
+    levelSwitch,
     lockNote,
-    encoderFieldset,
-    filesSection,
+    views.simple,
+    views.photographer,
+    views.expert,
   );
 
   // Disable the settings themselves so the explanation buttons remain usable.
-  const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.lockable input, .lockable select');
+  const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+    '.lockable input, .lockable select, .lockable button:not(.help)',
+  );
+  let compareEnabled = false;
+  let locked = false;
   return {
     el,
     sync() {
       for (const f of syncers) f();
     },
-    setLocked(locked: boolean) {
-      if (resetBtn.disabled === locked) return;
-      for (const control of controls) control.disabled = locked;
-      resetBtn.disabled = locked;
-      lockNote.hidden = !locked;
+    setLocked(on: boolean) {
+      if (locked === on) return;
+      locked = on;
+      for (const control of controls) control.disabled = on;
+      resetBtn.disabled = on;
+      lockNote.hidden = !on;
+    },
+    setCompareEnabled(enabled: boolean) {
+      if (compareEnabled === enabled) return;
+      compareEnabled = enabled;
+      for (const b of compareButtons) b.disabled = !enabled;
     },
   };
 }

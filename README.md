@@ -48,7 +48,10 @@ make dev     # builds the WebAssembly module and starts the app
 ```
 
 Open the printed URL, drop your export folder (or click **Choose folder…**),
-check the plan, and press **Convert**.
+check the plan, and press **Start**. The settings start in **Simple**: pick
+*Smaller files*, *Balanced* (default) or *Higher quality*, and whether GPS
+location is kept. **Photographer** and **Expert** show more controls over the
+same settings.
 
 Requirements: [rustup](https://rustup.rs), Node.js 26 (see `web/.nvmrc`).
 Optional for the full test suite: ExifTool, libtiff tools, libjpeg-turbo
@@ -83,14 +86,34 @@ Lightroom again instead.
 
 ## Settings in brief
 
+Three levels show the same settings with more or less detail; switching
+levels never changes them ([docs/ux.md](docs/ux.md)).
+
+| Level | Shows |
+|---|---|
+| Simple | Quality preset, GPS location on/off, a comparison on one of your photos |
+| Photographer | Detail (six stops), speed, color, photo information, existing JPEGs, subfolders |
+| Expert | Every control below, all metadata switches, quality check, workers |
+
+| Preset | Settings | Typical 24 MP JPEG |
+|---|---|---|
+| Smaller files | Q78 · 4:2:0 | ≈1.8 MB |
+| Balanced (default) | Q86 · 4:4:4 | ≈3 MB |
+| Higher quality | Q92 · 4:4:4 | ≈4.5 MB |
+
+Preset values and sizes are provisional until the preset benchmark
+(docs/benchmarks.md) settles them.
+
 | Setting | Default | What it does |
 |---|---|---|
-| Quality | 90 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
-| Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
+| Quality | 86 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
+| Chroma | 4:4:4 | Auto: 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
 | Progressive | Standard | Search tries 64 scan scripts (~1 % smaller, slower); Sequential for very old decoders. |
 | Effort | Balanced | Fast skips trellis optimization: ~3× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
+
+The CLI keeps its own defaults (quality 90, automatic chroma).
 
 ## How it works
 

@@ -19,7 +19,7 @@ import {
   type Prefs,
   type Settings,
 } from '../settings/model';
-import { detectPreset, PRESETS } from '../settings/presets';
+import { presetName } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
@@ -210,8 +210,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   }
 
   function settingsSummary(): string {
-    const id = detectPreset(settings);
-    const name = id === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === id)?.name ?? '');
+    const name = presetName(settings);
     const chroma =
       settings.chroma === 'auto' ? `${chromaLabel(effectiveChroma(settings))} (auto)` : chromaLabel(settings.chroma);
     const t = settings.targetSsimulacra2;
@@ -220,10 +219,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     return `${name} · ${q} · ${chroma} · ${settings.effort} effort${measuring}`;
   }
 
+  const canCompare = () => !controller.isBusy && !!controller.adapter && controller.items.length > 0 && !engineFailed;
+
   /** The comparison view for the planned photos, starting at item `id`. */
   function compare(id?: number): void {
     const adapter = controller.adapter;
-    if (controller.isBusy || !adapter || controller.items.length === 0 || engineFailed) return;
+    if (!canCompare() || !adapter) return;
     const items = controller.items;
     openCompare({
       photos: items.map((i) => ({
@@ -257,10 +258,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     setPrefs(p) {
       const rescan = p.existingPolicy !== prefs.existingPolicy || p.recursive !== prefs.recursive;
       const resize = p.workers !== prefs.workers;
+      const relevel = p.level !== prefs.level;
       if (p.existingPolicy === 'replace' && prefs.existingPolicy !== 'replace') replaceConfirmed = true;
       prefs = p;
       persist();
       panel.sync();
+      if (relevel) schedule(true);
       if (resize) controller.resizePool();
       // A plan in view (or being made) must always match the options shown.
       if (rescan && (controller.phase === 'ready' || controller.phase === 'scanning')) {
@@ -268,14 +271,17 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       }
     },
     reset() {
+      // The level is a view choice, not a setting: it stays.
       settings = defaultSettings();
-      prefs = defaultPrefs();
-      store.clear();
+      prefs = { ...defaultPrefs(), level: prefs.level };
+      persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
       schedule(true);
     },
     autoWorkers,
+    downloads: !caps.directoryPicker,
+    compare: () => compare(),
   });
 
   const batch = batchView({
@@ -287,6 +293,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     checkAgain,
     continueRun: () => controller.continueRun(),
     settingsSummary,
+    level: () => prefs.level,
     fallbackInput,
     compare: () => compare(),
   });
@@ -377,6 +384,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
+    panel.setCompareEnabled(canCompare());
+    table.el.dataset.level = prefs.level;
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
   }

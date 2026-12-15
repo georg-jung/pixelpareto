@@ -7,17 +7,22 @@
  */
 
 import {
+  defaultMetadata,
   defaultPrefs,
   defaultSettings,
+  type Level,
+  METADATA_KEYS,
   type Prefs,
   type Settings,
   sanitizePrefs,
   sanitizeSettings,
   toWireSettings,
 } from './model';
+import { detectPreset } from './presets';
 
+/** The key keeps its name across document versions; `version` inside says which. */
 export const STORAGE_KEY = 'pixelpareto:settings:v1';
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 export interface Stored {
   settings: Settings;
@@ -45,6 +50,22 @@ export function parseStored(text: string | null): Stored {
   return migrate(raw);
 }
 
+/**
+ * The level a version-1 document opens in (it had none): Simple when its
+ * settings are a new preset (by effective values) with default metadata,
+ * measurement off and no target; otherwise Expert, where every choice is
+ * visible. The settings themselves are kept exactly.
+ */
+export function levelForV1(s: Settings): Level {
+  const d = defaultMetadata();
+  const plain =
+    detectPreset(s) !== 'custom' &&
+    METADATA_KEYS.every((k) => s.metadata[k] === d[k]) &&
+    s.measure === 'off' &&
+    s.targetSsimulacra2 === null;
+  return plain ? 'simple' : 'expert';
+}
+
 /** Bring any stored shape to the current version. */
 export function migrate(raw: unknown): Stored {
   if (typeof raw !== 'object' || raw === null) {
@@ -54,16 +75,20 @@ export function migrate(raw: unknown): Stored {
   if (r.version === STORAGE_VERSION) {
     return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
   }
+  if (r.version === 1) {
+    const settings = sanitizeSettings(r.settings);
+    return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings) } };
+  }
   // Unknown (e.g. newer) versions: do not guess, start from defaults.
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 
 export function serialize(s: Stored): string {
-  const { workers, existingPolicy, recursive } = s.prefs;
+  const { workers, existingPolicy, recursive, level } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: { workers, existingPolicy, recursive },
+    prefs: { workers, existingPolicy, recursive, level },
   });
 }
 

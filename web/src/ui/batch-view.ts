@@ -6,6 +6,7 @@
 import type { BatchController, Phase, Stats } from '../batch/controller';
 import { itemProgress } from '../batch/controller';
 import type { Capabilities } from '../capabilities';
+import type { Level } from '../settings/model';
 import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { h, replace, setAttr, setText } from './dom';
@@ -25,6 +26,8 @@ export interface BatchViewDeps {
   /** Continue a cancelled run with its original plan and settings. */
   continueRun(): void;
   settingsSummary(): string;
+  /** The settings level, which also decides how much of the result is shown. */
+  level(): Level;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
   /** Open the comparison view on the first planned photo. */
@@ -438,16 +441,44 @@ export function batchView(deps: BatchViewDeps): BatchView {
     retry.addEventListener('click', () => ctrl.retryFailed());
     const buttons = [cont, again, another, retry];
 
+    // Simple and Photographer: what was made, not how it compares to the
+    // source (that mostly measures TIFF vs. JPEG; docs/ux.md).
+    const brief = deps.level() !== 'expert';
     const verb = downloads ? 'offered for download' : 'written';
-    const headline = cancelled
-      ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${verb}.`
-      : st.done === 0 && st.failed === 0
-        ? 'Nothing to convert.'
-        : downloads
-          ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`
-          : `Converted ${fmt.plural(st.done, 'photo')}${st.elapsedMs ? ` in ${fmt.duration(st.elapsedMs / 1000)}` : ''}.`;
+    const nothingToDo = st.done === 0 && st.failed === 0;
+    const took = st.elapsedMs ? fmt.duration(st.elapsedMs / 1000) : '';
+    const headline = brief
+      ? cancelled
+        ? `Cancelled. ${fmt.plural(st.done, downloads ? 'JPEG' : 'photo')} ${downloads ? 'offered for download' : 'converted'}.`
+        : nothingToDo
+          ? 'Nothing to convert.'
+          : st.done === 0
+            ? 'No photos converted.'
+            : downloads
+              ? `✓ ${fmt.plural(st.done, 'JPEG')} offered for download`
+              : `✓ ${fmt.plural(st.done, 'photo')} converted`
+      : cancelled
+        ? `Cancelled. ${fmt.plural(st.done, 'JPEG')} ${verb}.`
+        : nothingToDo
+          ? 'Nothing to convert.'
+          : downloads
+            ? `Offered ${fmt.plural(st.done, 'JPEG')} for download${took ? ` in ${took}` : ''}.`
+            : `Converted ${fmt.plural(st.done, 'photo')}${took ? ` in ${took}` : ''}.`;
     const lines: HTMLElement[] = [];
-    if (st.done) {
+    if (st.done && brief) {
+      lines.push(
+        h(
+          'p',
+          { class: 'sum-size' },
+          h('span', { class: 'mono strong accent' }, fmt.bytes(st.outputBytesDone)),
+          ' total · ',
+          h('span', { class: 'mono strong' }, fmt.bytes(st.outputBytesDone / st.done)),
+          ' per photo',
+          took ? ` · ${took}` : '',
+        ),
+        h('p', null, 'Full resolution. Originals untouched.'),
+      );
+    } else if (st.done) {
       lines.push(
         h(
           'p',
@@ -511,14 +542,15 @@ export function batchView(deps: BatchViewDeps): BatchView {
             retry,
           )
         : null;
-    const sizeNote = st.done
-      ? h(
-          'p',
-          { class: 'muted small' },
-          'File size savings depend on the original format, bit depth and compression. ',
-          h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
-        )
-      : null;
+    const sizeNote =
+      st.done && !brief
+        ? h(
+            'p',
+            { class: 'muted small' },
+            'File size savings depend on the original format, bit depth and compression. ',
+            h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
+          )
+        : null;
     const verify =
       !cancelled && st.done
         ? h(
@@ -567,10 +599,11 @@ export function batchView(deps: BatchViewDeps): BatchView {
       case 'paused':
       case 'cancelling':
         return { key: 'progress', make: progressView };
+      // The level is part of the key: switching it rebuilds the summary.
       case 'finished':
-        return { key: 'finished', make: () => summaryView(false) };
+        return { key: `finished:${deps.level()}`, make: () => summaryView(false) };
       case 'cancelled':
-        return { key: 'cancelled', make: () => summaryView(true) };
+        return { key: `cancelled:${deps.level()}`, make: () => summaryView(true) };
     }
   }
 
