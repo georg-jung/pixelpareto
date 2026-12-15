@@ -14,13 +14,19 @@ Requirements for the host:
 - No special headers are needed (the app does not use SharedArrayBuffer, so
   no COOP/COEP).
 
-## GitHub Pages
+## GitHub Pages (production: https://pixelpareto.gjung.com/)
 
-1. Repository Settings → Pages → Source: **GitHub Actions** (one-time).
-2. Actions → **Deploy to GitHub Pages** → *Run workflow* (manual by design).
+Configured in the repository settings: Pages source **GitHub Actions**,
+custom domain `pixelpareto.gjung.com` (HTTPS enforced), and the
+`github-pages` environment only accepts deployments from `main`.
 
-The workflow builds the WASM module, generates third-party notices and
-publishes `web/dist`.
+`.github/workflows/pages.yml` deploys automatically when the CI workflow
+succeeds for a push to `main`, checking out exactly the commit that passed;
+it can also be run manually (Actions → **Deploy to GitHub Pages**). It builds
+the WASM module, generates third-party notices and publishes `web/dist`. No
+`CNAME` file is needed for Actions-based Pages. The same build also works
+under a project subpath (`https://<user>.github.io/pixelpareto/`) because all
+asset URLs are relative.
 
 ## Cloudflare Workers (static assets)
 

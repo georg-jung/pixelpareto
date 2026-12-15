@@ -1,7 +1,12 @@
 name: Deploy to GitHub Pages
 
-# Manual only: publishing is a deliberate decision.
+# Deploys https://pixelpareto.gjung.com/ (custom domain configured in the
+# repository's Pages settings) after CI passed on main, or manually.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,11 +18,18 @@ concurrency:
 
 jobs:
   build:
+    # Only a CI run that succeeded for a push to main deploys automatically.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Deploy exactly the commit that passed CI.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
@@ -32,6 +44,8 @@ jobs:
       - run: scripts/build-wasm.sh
       - run: scripts/third-party-licenses.sh
       - working-directory: web
+        env:
+          GITHUB_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: npm run build
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

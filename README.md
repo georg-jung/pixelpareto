@@ -2,6 +2,8 @@
 
 **Perceptually optimized JPEGs from your Lightroom exports — locally, in your browser.**
 
+**Use it:** https://pixelpareto.gjung.com/ (Chrome or Edge on a desktop computer)
+
 Drop a folder of 16-bit TIFFs exported from Lightroom Classic onto
 PixelPareto and get small, high-quality, universally compatible JPEGs next to
 the originals, with the photographic metadata you want to keep (capture time
