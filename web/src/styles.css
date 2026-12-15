@@ -1466,7 +1466,8 @@ fieldset {
   color: var(--accent-ink);
 }
 
-.lockable input:disabled + .choice-face {
+.lockable input:disabled + .choice-face,
+.lockable input:disabled + .toggle-label {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -1683,6 +1684,17 @@ fieldset {
   display: none;
 }
 
+/* Hints that change with the selection keep two lines of room, so the
+   controls below don't move when the text gets shorter or longer. */
+.hint-steady {
+  min-height: 2lh;
+}
+
+/* A plan being replaced after changed options. */
+.plan[aria-busy="true"] .facts {
+  opacity: 0.55;
+}
+
 .sec-details > summary {
   list-style: none;
   display: flex;
@@ -1768,6 +1780,8 @@ fieldset {
 .seg-face {
   display: grid;
   place-items: center;
+  /* Fill the row when another option's label wraps. */
+  height: 100%;
   min-height: 36px;
   padding: 4px 6px;
   font-size: 13px;
@@ -1775,6 +1789,22 @@ fieldset {
   color: var(--muted);
   text-align: center;
   line-height: 1.2;
+}
+
+/* The label and an invisible bold copy share one cell (see segFace). */
+.seg-text,
+.seg-face::after {
+  grid-area: 1 / 1;
+}
+
+.seg-face::after {
+  /* Empty alt text: never part of the accessible name. The alt-text syntax
+     needs Safari 17.4 / Firefox 128; older browsers drop the declaration and
+     only lose the size reservation. No plain fallback: it would add the
+     label to the accessible name a second time. */
+  content: attr(data-label) / "";
+  font-weight: 750;
+  visibility: hidden;
 }
 
 .seg-opt:hover .seg-face {
@@ -1852,8 +1882,8 @@ fieldset {
   background: var(--bg);
 }
 
-.switch:hover,
-.toggle:hover .switch {
+.switch:not(:disabled):hover,
+.toggle:hover .switch:not(:disabled) {
   border-color: var(--edge);
 }
 

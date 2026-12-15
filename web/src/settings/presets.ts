@@ -204,7 +204,7 @@ export const METADATA_PRESETS: readonly { id: MetadataPresetId; name: string; su
   {
     id: 'photography',
     name: 'Photography',
-    summary: 'Capture data, camera, lens, creator and copyright, keywords. No serial numbers or edit history.',
+    summary: 'Camera, lens, capture data, creator, copyright, keywords. No serials or edit history.',
   },
   { id: 'personal', name: 'Personal library', summary: 'Photography plus serial numbers; turns GPS location on.' },
   { id: 'minimal', name: 'Minimal', summary: 'Color profile, creator and copyright only. No capture data.' },

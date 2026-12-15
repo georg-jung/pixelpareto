@@ -220,7 +220,13 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     return `${name} · ${q} · ${chroma} · ${settings.effort} effort${measuring}`;
   }
 
-  const canCompare = () => !controller.isBusy && !!controller.adapter && controller.items.length > 0 && !engineFailed;
+  // Not while re-planning: the items may belong to the previous plan.
+  const canCompare = () =>
+    !controller.isBusy &&
+    controller.phase !== 'scanning' &&
+    !!controller.adapter &&
+    controller.items.length > 0 &&
+    !engineFailed;
 
   /** The comparison view for the planned photos, starting at item `id`. */
   function compare(id?: number): void {

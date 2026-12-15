@@ -279,7 +279,7 @@ function detailSection(k: Kit): HTMLElement {
       choose();
     }
   });
-  const hint = h('p', { class: 'hint', id: `${dId}-hint` });
+  const hint = h('p', { class: 'hint hint-steady', id: `${dId}-hint` });
   k.onSync(() => {
     const s = k.st();
     const at = detectStop(s);
@@ -368,7 +368,7 @@ export function photographerView(k: Kit): HTMLElement {
     ),
   );
 
-  const infoHint = h('p', { class: 'hint' });
+  const infoHint = h('p', { class: 'hint hint-steady' });
   k.onSync(() => {
     const id = detectMetadataPreset(k.st().metadata);
     setText(

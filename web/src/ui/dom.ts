@@ -93,3 +93,11 @@ export function nextId(prefix: string): string {
   uid += 1;
   return `${prefix}-${uid}`;
 }
+
+/**
+ * Face of a segmented-control option. An invisible bold copy of the label
+ * shares the cell, so selecting the option (bold) never changes its size.
+ */
+export function segFace(label: string): HTMLSpanElement {
+  return h('span', { class: 'seg-face', 'data-label': label }, h('span', { class: 'seg-text' }, label));
+}

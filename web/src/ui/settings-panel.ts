@@ -29,7 +29,7 @@ import {
 } from '../settings/model';
 import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
-import { type Child, h, nextId, setAttr, setText } from './dom';
+import { type Child, h, nextId, segFace, setAttr, setText } from './dom';
 import {
   gpsNeedsExifHint,
   hiddenNote,
@@ -76,6 +76,10 @@ export function qualityHint(q: number): string {
 
 export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   const syncers: (() => void)[] = [];
+  const syncAll = () => {
+    for (const f of syncers) f();
+  };
+  let locked = false;
   const st = () => deps.get().settings;
   const pf = () => deps.get().prefs;
   const updS = (patch: Partial<Settings>) => deps.setSettings({ ...st(), ...patch });
@@ -115,9 +119,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       h(
         'div',
         { class: 'seg', style: `--cols:${opts.cols ?? options.length}` },
-        ...inputs.map(({ o, input }) =>
-          h('label', { class: 'seg-opt' }, input, h('span', { class: 'seg-face' }, o.label)),
-        ),
+        ...inputs.map(({ o, input }) => h('label', { class: 'seg-opt' }, input, segFace(o.label))),
       ),
     );
     syncers.push(() => {
@@ -214,7 +216,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'aria-label': 'Quality value',
     inputmode: 'numeric',
   });
-  const qHint = h('p', { class: 'hint', id: `${qId}-hint` });
+  const qHint = h('p', { class: 'hint hint-steady', id: `${qId}-hint` });
   range.addEventListener('input', () => updS({ quality: clampQuality(Number(range.value)) }));
   num.addEventListener('change', () => {
     const v = Number(num.value);
@@ -407,17 +409,20 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- measurement
-  const measureSection = h(
-    'section',
-    { class: 'sec' },
-    sectionHead('Quality check', 'measure'),
-    toggle(
-      'Measure SSIMULACRA2 & PSNR',
-      () => st().measure === 'full',
-      (v) => updS({ measure: v ? 'full' : 'off' }),
-      'Roughly triples conversion time (much more in Safari). Always on in target mode.',
-    ),
+  // Target mode always measures: show the switch on and disabled there,
+  // without changing the stored `measure` setting.
+  const measureToggle = toggle(
+    'Measure SSIMULACRA2 & PSNR',
+    () => st().measure === 'full' || st().targetSsimulacra2 !== null,
+    (v) => updS({ measure: v ? 'full' : 'off' }),
+    'Roughly triples conversion time (much more in Safari). Always on in target mode.',
   );
+  const measureInput = measureToggle.querySelector('input') as HTMLInputElement;
+  syncers.push(() => {
+    measureInput.disabled = locked || st().targetSsimulacra2 !== null;
+  });
+
+  const measureSection = h('section', { class: 'sec' }, sectionHead('Quality check', 'measure'), measureToggle);
 
   const encoderFieldset = h(
     'fieldset',
@@ -538,12 +543,9 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   let compareEnabled = false;
-  let locked = false;
   return {
     el,
-    sync() {
-      for (const f of syncers) f();
-    },
+    sync: syncAll,
     setLocked(on: boolean) {
       if (locked === on) return;
       locked = on;
@@ -554,6 +556,8 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       for (const control of controls) control.disabled = on;
       resetBtn.disabled = on;
       lockNote.hidden = !on;
+      // Controls disabled for their own reasons (target mode) re-apply them.
+      syncAll();
     },
     setCompareEnabled(enabled: boolean) {
       if (compareEnabled === enabled) return;

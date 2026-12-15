@@ -257,6 +257,75 @@ describe('BatchController: authority of operations', () => {
     expect(ctrl.phase).toBe('ready');
   });
 
+  it('opening another folder drops the previous plan at once', async () => {
+    const { ctrl, adapter } = setup({ 'a.tif': 'a' });
+    await ctrl.open(adapter, skip);
+    expect(ctrl.items).toHaveLength(1);
+    const other = setup({ 'b.tif': 'b', 'c.tif': 'c' });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    other.root.faults.before = async (s) => {
+      if (s === 'values') await gate;
+    };
+    const pending = ctrl.open(other.adapter, skip);
+    await flush();
+    expect(ctrl.phase).toBe('scanning');
+    expect(ctrl.items).toHaveLength(0);
+    expect(ctrl.summary).toBeNull();
+    release();
+    await pending;
+    expect(ctrl.items.map((i) => i.input)).toEqual(['b.tif', 'c.tif']);
+  });
+
+  it('a rescan keeps the previous plan until the new one replaces it', async () => {
+    const { ctrl, adapter, root } = setup({ 'a.tif': 'a', 'a.jpg': 'x' });
+    await ctrl.open(adapter, skip);
+    const before = ctrl.summary;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    root.faults.before = async (s) => {
+      if (s === 'values') await gate;
+    };
+    const pending = ctrl.rescan({ existingPolicy: 'replace', recursive: false });
+    await flush();
+    expect(ctrl.phase).toBe('scanning');
+    expect(ctrl.summary).toBe(before);
+    expect(ctrl.items).toHaveLength(1);
+    expect(ctrl.planOptions).toBeNull();
+    release();
+    await pending;
+    expect(ctrl.phase).toBe('ready');
+    expect(ctrl.items[0]?.action).toBe('replace');
+  });
+
+  it('a rescan after a finished run drops the old plan at once', async () => {
+    const { ctrl, adapter, root, farm } = setup({ 'a.tif': 'a' });
+    await ctrl.open(adapter, skip);
+    await run(ctrl);
+    await finishAll(farm);
+    expect(ctrl.phase).toBe('finished');
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    root.faults.before = async (s) => {
+      if (s === 'values') await gate;
+    };
+    const pending = ctrl.rescan(skip);
+    await flush();
+    expect(ctrl.phase).toBe('scanning');
+    expect(ctrl.items).toHaveLength(0);
+    expect(ctrl.summary).toBeNull();
+    release();
+    await pending;
+    expect(ctrl.phase).toBe('ready');
+    expect(ctrl.summary).toMatchObject({ toConvert: 0, alreadyConverted: 1 });
+  });
+
   it('a superseded scan never becomes the plan', async () => {
     const { ctrl, adapter, root } = setup({ 'a.tif': 'a', 'a.jpg': 'x' });
     let release: () => void = () => undefined;

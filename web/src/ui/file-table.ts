@@ -129,7 +129,8 @@ export function fileTable(ctrl: BatchController, options: FileTableOptions = {})
   const detailCell = h('div', { role: 'cell', 'aria-colspan': '9', class: 'tdetail-cell' });
   const detailId = 'file-details';
   const detail = h('div', { class: 'tdetail', role: 'row', hidden: true, id: detailId }, detailCell);
-  let lastPlanId = -1;
+  /** The controller assigns a new array for every plan (and when it clears one). */
+  let lastItems: BatchItem[] | null = null;
   const empty = h('p', { class: 'tempty', hidden: true }, 'No files in this view.');
   const viewport = h('div', { class: 'tviewport', role: 'rowgroup', tabindex: '-1' }, spacer, detail);
   const table = h(
@@ -413,6 +414,8 @@ export function fileTable(ctrl: BatchController, options: FileTableOptions = {})
         { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog' },
         'Compare original and JPEG…',
       );
+      // While options are re-planned, the items may belong to the old plan.
+      btn.disabled = ctrl.phase === 'scanning';
       btn.addEventListener('click', () => compare(i.id));
       blocks.push(h('div', { class: 'dblock dblock-actions' }, btn));
     }
@@ -435,8 +438,8 @@ export function fileTable(ctrl: BatchController, options: FileTableOptions = {})
   function render(force = false): void {
     const versionChanged = ctrl.version !== lastVersion;
     if (!force && !versionChanged) return;
-    if (ctrl.planId !== lastPlanId) {
-      lastPlanId = ctrl.planId;
+    if (ctrl.items !== lastItems) {
+      lastItems = ctrl.items;
       resetForPlan();
     }
     if (versionChanged) {
@@ -538,7 +541,7 @@ export function fileTable(ctrl: BatchController, options: FileTableOptions = {})
 
     if (expIndex >= 0) {
       const item = filtered[expIndex] as BatchItem;
-      const dkey = `${item.id}|${item.status}|${item.outputBytes}|${ctrl.isBusy}`;
+      const dkey = `${item.id}|${item.status}|${item.outputBytes}|${ctrl.isBusy}|${ctrl.phase === 'scanning'}`;
       if (detail.dataset.key !== dkey) {
         detail.dataset.key = dkey;
         renderDetail(item);
