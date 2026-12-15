@@ -302,6 +302,30 @@ describe('BatchController: authority of operations', () => {
     expect(ctrl.items[0]?.action).toBe('replace');
   });
 
+  it('a rescan after a finished run drops the old plan at once', async () => {
+    const { ctrl, adapter, root, farm } = setup({ 'a.tif': 'a' });
+    await ctrl.open(adapter, skip);
+    await run(ctrl);
+    await finishAll(farm);
+    expect(ctrl.phase).toBe('finished');
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    root.faults.before = async (s) => {
+      if (s === 'values') await gate;
+    };
+    const pending = ctrl.rescan(skip);
+    await flush();
+    expect(ctrl.phase).toBe('scanning');
+    expect(ctrl.items).toHaveLength(0);
+    expect(ctrl.summary).toBeNull();
+    release();
+    await pending;
+    expect(ctrl.phase).toBe('ready');
+    expect(ctrl.summary).toMatchObject({ toConvert: 0, alreadyConverted: 1 });
+  });
+
   it('a superseded scan never becomes the plan', async () => {
     const { ctrl, adapter, root } = setup({ 'a.tif': 'a', 'a.jpg': 'x' });
     let release: () => void = () => undefined;

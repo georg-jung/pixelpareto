@@ -76,6 +76,10 @@ export function qualityHint(q: number): string {
 
 export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   const syncers: (() => void)[] = [];
+  const syncAll = () => {
+    for (const f of syncers) f();
+  };
+  let locked = false;
   const st = () => deps.get().settings;
   const pf = () => deps.get().prefs;
   const updS = (patch: Partial<Settings>) => deps.setSettings({ ...st(), ...patch });
@@ -539,12 +543,9 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   let compareEnabled = false;
-  let locked = false;
   return {
     el,
-    sync() {
-      for (const f of syncers) f();
-    },
+    sync: syncAll,
     setLocked(on: boolean) {
       if (locked === on) return;
       locked = on;
@@ -556,7 +557,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       resetBtn.disabled = on;
       lockNote.hidden = !on;
       // Controls disabled for their own reasons (target mode) re-apply them.
-      for (const f of syncers) f();
+      syncAll();
     },
     setCompareEnabled(enabled: boolean) {
       if (compareEnabled === enabled) return;

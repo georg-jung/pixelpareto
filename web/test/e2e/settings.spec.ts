@@ -125,16 +125,17 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await expect(custom).toHaveText('Custom');
   // Measurement is not part of presets.
   await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
-  await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
+  const measure = page.getByRole('switch', { name: /Measure SSIMULACRA2/ });
+  await measure.check();
   await expect(custom).toBeHidden();
   const target = page.getByRole('switch', { name: /Target quality/ });
-  const measure = page.getByRole('switch', { name: /Measure SSIMULACRA2/ });
   await measure.uncheck();
   await target.check();
   await expect(custom).toHaveText('Custom');
   // Target mode always measures: shown on and disabled, stored setting untouched.
   await expect(measure).toBeChecked();
   await expect(measure).toBeDisabled();
+  await expect.poll(async () => (await storedDoc(page)).settings.measure).toBe('off');
   await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
   await expect(target).not.toBeChecked();
   await expect(custom).toBeHidden();
@@ -397,23 +398,71 @@ test('changing folder options re-plans in place, without flashing the folder pic
   await writeFolder(page, 'replan', [
     { path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } },
     { path: 'a.jpg', text: 'old' },
+    { path: 'sub/b.tif', tiff: { width: 64, height: 48, seed: 2 } },
   ]);
   await setLevel(page, 'Photographer');
   await openFolder(page, 'replan');
-  await expect(page.locator('#start')).toBeDisabled(); // everything skipped
-  // Record whether the empty/scanning drop view ever appears.
+  const start = page.locator('#start');
+  await expect(start).toBeDisabled(); // everything skipped
+  // Slow every enumeration down so each re-plan spans many frames, and record
+  // whether the plan was marked busy and whether the drop view ever appeared.
   await page.evaluate(() => {
-    const w = window as unknown as { sawDrop: boolean };
+    const w = window as unknown as {
+      sawDrop: boolean;
+      sawBusy: boolean;
+      __pixelparetoTest: { controller: { adapter: { enumerate: (r: boolean) => Promise<unknown> } } };
+    };
+    const adapter = w.__pixelparetoTest.controller.adapter;
+    const enumerate = adapter.enumerate.bind(adapter);
+    adapter.enumerate = async (recursive) => {
+      await new Promise((r) => setTimeout(r, 300));
+      return enumerate(recursive);
+    };
     w.sawDrop = false;
+    w.sawBusy = false;
     new MutationObserver(() => {
       if (document.querySelector('.phase-empty')) w.sawDrop = true;
-    }).observe(document.body, { subtree: true, childList: true });
+      if (document.querySelector('.plan[aria-busy="true"]')) w.sawBusy = true;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-busy'] });
   });
+  const plan = page.locator('.plan');
   const policy = page.getByRole('group', { name: 'Existing JPEGs' });
-  for (const option of ['Keep both', 'Replace', 'Skip', 'Keep both']) {
-    await policy.getByText(option, { exact: true }).click();
-    await expect(page.locator('.plan')).not.toHaveAttribute('aria-busy', 'true');
+  const subfolders = page.getByRole('switch', { name: 'Include subfolders' });
+  const steps: [() => Promise<void>, string | null][] = [
+    [() => policy.getByText('Keep both', { exact: true }).click(), 'Start'],
+    [() => policy.getByText('Replace', { exact: true }).click(), 'Replace 1 JPEG and start'],
+    [() => policy.getByText('Skip', { exact: true }).click(), null],
+    [() => subfolders.check(), 'Start'], // sub/b.tif has no JPEG yet
+    [() => subfolders.uncheck(), null],
+  ];
+  // The click starts the rescan synchronously; wait until its plan is published.
+  const planned = () =>
+    page.evaluate(() => {
+      const t = (
+        window as unknown as {
+          __pixelparetoTest: {
+            controller: { phase: string; planMatches: (p: unknown) => boolean };
+            getPrefs: () => unknown;
+          };
+        }
+      ).__pixelparetoTest;
+      return t.controller.phase === 'ready' && t.controller.planMatches(t.getPrefs());
+    });
+  for (const [act, label] of steps) {
+    await act();
+    await expect.poll(planned).toBe(true);
+    await expect(plan).not.toHaveAttribute('aria-busy', 'true');
+    if (label) {
+      await expect(start).toBeEnabled();
+      await expect(start).toHaveText(label);
+    } else {
+      await expect(start).toBeDisabled();
+    }
   }
-  await expect(page.locator('#start')).toBeEnabled();
-  expect(await page.evaluate(() => (window as unknown as { sawDrop: boolean }).sawDrop)).toBe(false);
+  const flags = await page.evaluate(() => {
+    const w = window as unknown as { sawDrop: boolean; sawBusy: boolean };
+    return { sawDrop: w.sawDrop, sawBusy: w.sawBusy };
+  });
+  expect(flags.sawBusy).toBe(true);
+  expect(flags.sawDrop).toBe(false);
 });

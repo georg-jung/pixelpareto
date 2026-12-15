@@ -256,9 +256,15 @@ export class BatchController {
     if (!adapter || this.isBusy) return;
     const options: PlanOptions = { existingPolicy: prefs.existingPolicy, recursive: prefs.recursive };
     const token = ++this.scanToken;
-    // Re-planning the same folder keeps the previous plan visible until the
+    // Re-planning an active plan (changed options) keeps it visible until the
     // new one replaces it (no flash back to the folder picker); planOptions =
-    // null makes planMatches refuse it meanwhile. open() clears the plan first.
+    // null makes planMatches refuse it meanwhile. After a run ("Check folder
+    // again") or from open(), the old plan must not stay on screen.
+    if (this.phase !== 'ready' && this.phase !== 'scanning') {
+      this.items = [];
+      this.summary = null;
+      this.dirs = [];
+    }
     this.phase = 'scanning';
     this.notice = null;
     this.cleanupProblems = [];
@@ -279,6 +285,7 @@ export class BatchController {
       const err = classifyFsError(e);
       this.items = [];
       this.summary = null;
+      this.dirs = [];
       this.phase = 'empty';
       this.notice =
         err.kind === 'permission'

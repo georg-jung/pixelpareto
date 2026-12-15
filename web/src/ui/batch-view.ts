@@ -627,14 +627,21 @@ export function batchView(deps: BatchViewDeps): BatchView {
 
   let lastPhase: Phase | null = null;
   let lastSummary: unknown = null;
+  let lastAdapter: unknown = null;
   function render(): void {
     const phase = ctrl.phase;
     const g = group(phase);
+    // A scan can finish within one frame, so a new plan is told by its summary, not the phase.
+    const newPlan = phase === 'ready' && !!ctrl.summary && ctrl.summary !== lastSummary;
     // A new plan (rescan) rebuilds the plan view; otherwise views persist within their group.
-    if (!current || current.key !== g.key || (phase === 'ready' && ctrl.summary !== lastSummary)) {
+    if (!current || current.key !== g.key || newPlan) {
+      // Re-planned in place (changed options in the sidebar): focus stays in
+      // the sidebar. Safari leaves the body focused after such a click.
+      const inPlace = current?.key === 'ready' && g.key === 'ready' && ctrl.adapter === lastAdapter;
       lastSummary = ctrl.summary;
+      lastAdapter = ctrl.adapter;
       const view = g.make();
-      const hadFocus = slot.contains(document.activeElement) || document.activeElement === document.body;
+      const hadFocus = slot.contains(document.activeElement) || (!inPlace && document.activeElement === document.body);
       replace(slot, view.el);
       current = { key: g.key, view };
       // A summary rebuilt for a level switch keeps the focus where it is.
@@ -647,9 +654,11 @@ export function batchView(deps: BatchViewDeps): BatchView {
         )?.focus();
       }
     }
+    if (ctrl.summary && (newPlan || (phase === 'ready' && phase !== lastPhase))) {
+      announce(`${fmt.plural(ctrl.summary.toConvert, 'image')} to convert.`);
+    }
     if (phase !== lastPhase) {
       const st = ctrl.stats();
-      if (phase === 'ready' && ctrl.summary) announce(`${fmt.plural(ctrl.summary.toConvert, 'image')} to convert.`);
       if (phase === 'running' && lastPhase !== 'paused') announce('Conversion started.');
       if (phase === 'finished') announce(`Finished. ${st.done} converted, ${st.failed} failed, ${st.skipped} skipped.`);
       if (phase === 'cancelled') announce('Cancelled.');
