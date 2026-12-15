@@ -1,3 +1,121 @@
 # PixelPareto
 
-Local-first, browser-based perceptual JPEG encoder for photographers.
+**Perceptually optimized JPEGs from your Lightroom exports — locally, in your browser.**
+
+Drop a folder of 16-bit TIFFs exported from Lightroom Classic onto
+PixelPareto and get small, high-quality, universally compatible JPEGs next to
+the originals, with the photographic metadata you want to keep (capture time
+with time zone, camera, lens, exposure, copyright, keywords) — ready for
+Google Photos or any other service.
+
+- **Local-first.** Everything runs in your browser via WebAssembly. No upload,
+  no account, no analytics, no third-party requests.
+- **Better compression at the same quality.** The encoder is
+  [zenjpeg](https://github.com/imazen/zenjpeg): jpegli's perceptual adaptive
+  quantization plus trellis coefficient optimization. In our measurements
+  JPEGs are 21–29 % smaller than libjpeg-turbo's at the same SSIMULACRA2
+  score (see [docs/benchmarks.md](docs/benchmarks.md)). Output is plain
+  8-bit JPEG that every device opens.
+- **Full precision.** 16-bit samples reach the encoder without an 8-bit
+  intermediate; colors are carried exactly (sRGB, Display P3, Adobe RGB,
+  ProPhoto RGB) with a compact embedded ICC profile.
+- **Metadata done carefully.** Photographic EXIF/XMP/IPTC is carried over;
+  TIFF storage details are rebuilt; GPS, location names, serial numbers and
+  Lightroom edit history are removed from *every* container unless you keep
+  them. Verified with ExifTool.
+- **Safe with your files.** Originals are only read. JPEGs are written
+  atomically; existing files are skipped by default; interrupted batches
+  resume where they stopped.
+
+## Quick start
+
+Use a current Chrome or Edge (desktop): they can write the JPEGs straight
+into your folder. Other browsers work too, with downloads instead.
+
+```bash
+git clone https://github.com/georg-jung/pixelpareto && cd pixelpareto
+make setup   # Rust (pinned via rust-toolchain.toml), npm packages, Playwright
+make dev     # builds the WebAssembly module and starts the app
+```
+
+Open the printed URL, drop your export folder (or click **Choose folder…**),
+check the plan, and press **Convert**.
+
+Requirements: [rustup](https://rustup.rs), Node.js 26 (see `web/.nvmrc`).
+Optional for the full test suite: ExifTool, libtiff tools, libjpeg-turbo
+(`brew install exiftool libtiff jpeg-turbo`).
+
+### Command line
+
+The same engine as a native CLI:
+
+```bash
+cargo run --release -p pixelpareto-cli -- convert ~/Exports/2026-trip
+cargo run --release -p pixelpareto-cli -- convert --quality 93 --measure --report report.json ~/Exports/2026-trip
+cargo run --release -p pixelpareto-cli -- --help
+```
+
+## Lightroom Classic export settings
+
+1. Finish your edits; select the photos; **File → Export**.
+2. **Export Location:** a dedicated folder.
+3. **File Settings:** Image Format **TIFF**, Compression **ZIP** or **None**
+   (Lightroom offers no LZW at 16 bit), Color Space **sRGB** (or Display P3 /
+   Adobe RGB if your viewers are color-managed), Bit Depth
+   **16 bits/component**.
+4. **Image Sizing:** off (full resolution).
+5. **Metadata:** include what you want to keep (e.g. *All Metadata*).
+   PixelPareto's own switches decide what ends up in the JPEG.
+6. Open the folder in PixelPareto, convert, and check the results.
+
+Keep the RAW files and the catalog as your editable archive. Don't convert
+JPEGs to JPEGs again: every lossy generation loses detail. Export from
+Lightroom again instead.
+
+## Settings in brief
+
+| Setting | Default | What it does |
+|---|---|---|
+| Quality | 90 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
+| Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (where full chroma stops paying off). |
+| Progressive | Standard | Search tries 64 scan scripts (~1 % smaller, slower); Sequential for very old decoders. |
+| Effort | Balanced | Fast: no trellis (~3× faster, ~4 % larger). Max: perceptual multi-pass trellis (~3× slower, ~1 % smaller). |
+| Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
+| Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
+
+## How it works
+
+```
+TIFF/PNG ─► decode (stored 16-bit code values) ─► upright ─► color (ICC)
+        ─► zenjpeg (f32, full precision) ─► EXIF/XMP/IPTC/ICC segments ─► JPEG
+```
+
+A Rust core (`crates/pixelpareto-core`) does all image and metadata work. It
+is compiled to WebAssembly and run in a pool of Web Workers, one photo per
+worker; the UI is plain TypeScript. See
+[docs/architecture.md](docs/architecture.md),
+[docs/pipeline.md](docs/pipeline.md), [docs/metadata.md](docs/metadata.md)
+and the reasoning behind each choice in [docs/decisions.md](docs/decisions.md).
+
+## Limitations
+
+- Inputs: TIFF and PNG with 8/16-bit RGB or gray. No CMYK, Lab, 32-bit float,
+  JPEG-in-TIFF, layered files or RAW.
+- Up to 120 megapixels per image; roughly 0.5–1 GB of memory per parallel
+  worker for 24 MP 16-bit images.
+- Writing into folders requires the File System Access API (Chrome, Edge).
+- Quality measurements use SSIMULACRA2 and PSNR, not human studies.
+
+## Development
+
+`make help` lists the commands (`make test`, `make lint`, `make e2e`,
+`make bench`, …). Contributors and AI agents: start with
+[AGENTS.md](AGENTS.md).
+
+## License
+
+GNU Affero General Public License v3.0 or later ([LICENSE](LICENSE)),
+required by the zenjpeg encoder (AGPL-3.0 or commercial). The source of any
+deployed version must be available; the app links to it. Bundled compact ICC
+profiles: CC0 ([assets/icc](assets/icc)). Third-party notices are generated
+into the web build (`third-party-licenses.html`).
