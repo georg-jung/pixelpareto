@@ -1,16 +1,31 @@
 /**
- * Bounded worker pool with backpressure.
+ * Bounded worker pool with backpressure and memory-budgeted admission.
  *
  * The pool pulls the next job only when a worker slot is free, and the job
  * function reads its input only then, so at most `size` inputs and `size`
  * outputs are in memory. Pausing stops dispatching (in-flight jobs finish);
  * cancelling terminates all workers immediately.
+ *
+ * Memory: every job has an estimated peak (`cost`). A WASM instance never
+ * gives memory back, so each worker holds its high-water mark until it is
+ * terminated. A job starts only while the high-water marks of all workers
+ * (with running jobs counted at max(high-water, cost)) stay within
+ * `budgetBytes`. A job that does not fit waits at the head of the line (no
+ * smaller job overtakes it, so it cannot starve); once nothing else runs it
+ * starts alone, even if it exceeds the budget on its own. Workers that grew
+ * far beyond what recent jobs needed are recycled after their job.
+ * docs/decisions.md #11 ("Worker memory budget") has the reasoning.
  */
 
 import type { ConvertWorker } from '../worker/client';
 
 export interface PoolOptions<J> {
+  /** Most jobs at once (cores, or the user's worker count). */
   size: number;
+  /** Memory all workers together may hold. Default: unlimited. */
+  budgetBytes?: number;
+  /** Estimated peak WASM memory of a job on a fresh worker. Default: 0. */
+  cost?: (job: J) => number;
   createWorker: () => ConvertWorker;
   /** The next job to run, or undefined when there is none right now. */
   next: () => J | undefined;
@@ -25,81 +40,138 @@ export interface PoolOptions<J> {
   onError?: (job: J, error: unknown) => void;
 }
 
-export const MAX_AUTO_WORKERS = 6;
-/** Assume a 24 MP photo before a folder is scanned. */
-export const TYPICAL_INPUT_PIXELS = 24_000_000;
-
-/**
- * Peak memory of one worker, matching ~0.5 GB measured for 24 MP.
- */
-export function estimateWorkerBytes(pixels: number): number {
-  return 100 * 1024 ** 2 + 17 * pixels;
-}
-
-/**
- * Default pool size: one core left for the page, at most MAX_AUTO_WORKERS,
- * and workers × estimated peak ≤ max(1 GB, half the device memory).
- * `navigator.deviceMemory` is capped at 8 (GB) and absent outside Chromium;
- * 8 is assumed when it is missing.
- */
-export function autoPoolSize(
-  hardwareConcurrency: number | undefined,
-  deviceMemoryGb: number | undefined,
-  largestInputPixels: number = TYPICAL_INPUT_PIXELS,
-): number {
-  const cpu = Math.max(1, (hardwareConcurrency ?? 4) - 1);
-  const gb = deviceMemoryGb && deviceMemoryGb > 0 ? deviceMemoryGb : 8;
-  const budget = Math.max(1024 ** 3, 0.5 * gb * 1024 ** 3);
-  const mem = Math.max(1, Math.floor(budget / estimateWorkerBytes(Math.max(0, largestInputPixels))));
-  return Math.max(1, Math.min(cpu, mem, MAX_AUTO_WORKERS));
-}
+/** A worker is recycled when its high-water mark exceeds this many times the typical job. */
+export const RECYCLE_FACTOR = 2;
+/** Jobs whose costs define "typical" (median) for recycling. */
+const RECENT_COSTS = 16;
 
 interface Running {
   worker: ConvertWorker;
+  /** Memory this job may hold: max(worker high-water, cost). */
+  reserved: number;
   ctrl: AbortController;
   done: Promise<void>;
 }
 
+interface Pick {
+  /** An idle worker to reuse, or null for a new one. */
+  worker: ConvertWorker | null;
+  /** Committed memory if the job starts on it. */
+  total: number;
+}
+
 export class WorkerPool<J> {
   private size: number;
+  private budget: number;
   private readonly idle: ConvertWorker[] = [];
   private readonly running = new Map<J, Running>();
+  /** Known high-water mark of each live worker. */
+  private readonly highWater = new Map<ConvertWorker, number>();
+  private readonly recentCosts: number[] = [];
+  /** A job taken from `next` that waits for memory. */
+  private head: { job: J; cost: number } | null = null;
   private paused = false;
   private disposed = false;
 
   constructor(private readonly opts: PoolOptions<J>) {
     this.size = Math.max(1, Math.floor(opts.size));
+    this.budget = opts.budgetBytes ?? Number.POSITIVE_INFINITY;
   }
 
   get inFlight(): number {
     return this.running.size;
   }
 
-  /** Start as many jobs as there are free slots. */
+  /** Memory the live workers hold or may grow to (running jobs at their reservation). */
+  get committedBytes(): number {
+    let total = 0;
+    for (const r of this.running.values()) total += r.reserved;
+    for (const w of this.idle) total += this.hw(w);
+    return total;
+  }
+
+  /** Start as many jobs as slots and memory allow. */
   pump(): void {
     if (this.disposed) return;
     while (!this.paused && this.running.size < this.size) {
-      const job = this.opts.next();
-      if (job === undefined) break;
-      this.start(job);
+      if (!this.head) {
+        const job = this.opts.next();
+        if (job === undefined) break;
+        this.head = { job, cost: Math.max(0, this.opts.cost?.(job) ?? 0) };
+      }
+      const pick = this.admit(this.head.cost);
+      if (!pick) break; // waits until a running job finishes
+      const { job, cost } = this.head;
+      this.head = null;
+      this.start(job, cost, pick.worker);
     }
     if (this.running.size === 0) this.opts.onDrain?.();
   }
 
-  private acquire(): ConvertWorker {
-    return this.idle.pop() ?? this.opts.createWorker();
+  private hw(worker: ConvertWorker): number {
+    return this.highWater.get(worker) ?? 0;
   }
 
-  private start(job: J): void {
-    let worker: ConvertWorker;
-    try {
-      worker = this.acquire();
-    } catch (e) {
-      this.opts.onError?.(job, e);
-      return;
+  /**
+   * Choose a worker for a job of this cost, or null if it must wait.
+   * Prefers the idle worker that already has room (smallest such), else the
+   * largest idle one, else a new one. Idle workers other than the chosen one
+   * are terminated when that makes the job fit (or when it runs alone).
+   */
+  private admit(cost: number): Pick | null {
+    let fits: ConvertWorker | null = null;
+    let largest: ConvertWorker | null = null;
+    for (const w of this.idle) {
+      const h = this.hw(w);
+      if (h >= cost && (!fits || h < this.hw(fits))) fits = w;
+      if (!largest || h > this.hw(largest)) largest = w;
     }
+    const worker = fits ?? largest;
+    const committed = this.committedBytes;
+    const total = (worker ? committed - this.hw(worker) : committed) + Math.max(worker ? this.hw(worker) : 0, cost);
+    if (total <= this.budget) return { worker, total };
+
+    const others = this.idle.filter((w) => w !== worker).sort((a, b) => this.hw(b) - this.hw(a));
+    const alone = this.running.size === 0;
+    let freed = 0;
+    let n = 0;
+    while (total - freed > this.budget && n < others.length) freed += this.hw(others[n++] as ConvertWorker);
+    if (total - freed > this.budget && !alone) return null;
+    for (const w of alone ? others : others.slice(0, n)) this.retire(w);
+    return { worker, total: total - freed };
+  }
+
+  /** Terminate an idle worker and forget it. */
+  private retire(worker: ConvertWorker): void {
+    const i = this.idle.indexOf(worker);
+    if (i >= 0) this.idle.splice(i, 1);
+    this.highWater.delete(worker);
+    worker.terminate();
+  }
+
+  private typicalCost(): number {
+    const sorted = [...this.recentCosts].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)] ?? 0;
+  }
+
+  private start(job: J, cost: number, reuse: ConvertWorker | null): void {
+    let worker: ConvertWorker;
+    if (reuse) {
+      this.idle.splice(this.idle.indexOf(reuse), 1);
+      worker = reuse;
+    } else {
+      try {
+        worker = this.opts.createWorker();
+      } catch (e) {
+        this.opts.onError?.(job, e);
+        return;
+      }
+      this.highWater.set(worker, 0);
+    }
+    this.recentCosts.push(cost);
+    if (this.recentCosts.length > RECENT_COSTS) this.recentCosts.shift();
     const ctrl = new AbortController();
-    const entry: Running = { worker, ctrl, done: Promise.resolve() };
+    const entry: Running = { worker, reserved: Math.max(this.hw(worker), cost), ctrl, done: Promise.resolve() };
     this.running.set(job, entry);
     entry.done = (async () => {
       try {
@@ -109,12 +181,23 @@ export class WorkerPool<J> {
         if (!ctrl.signal.aborted) this.opts.onError?.(job, e);
       } finally {
         this.running.delete(job);
-        if (ctrl.signal.aborted || this.disposed || worker.broken) {
+        // The worker reports its real WASM memory; otherwise assume the estimate was reached.
+        const measured = worker.memoryBytes;
+        const high = measured !== undefined && measured > 0 ? measured : Math.max(this.hw(worker), cost);
+        this.highWater.set(worker, high);
+        const typical = this.typicalCost();
+        const oversized = typical > 0 && high > RECYCLE_FACTOR * typical;
+        if (
+          ctrl.signal.aborted ||
+          this.disposed ||
+          worker.broken ||
+          oversized ||
+          this.idle.length + this.running.size >= this.size
+        ) {
+          this.highWater.delete(worker);
           worker.terminate();
-        } else if (this.idle.length + this.running.size < this.size) {
-          this.idle.push(worker);
         } else {
-          worker.terminate();
+          this.idle.push(worker);
         }
       }
       if (!ctrl.signal.aborted) this.pump();
@@ -130,11 +213,12 @@ export class WorkerPool<J> {
     this.pump();
   }
 
-  /** Change the number of slots; extra idle workers are released. */
-  resize(n: number): void {
+  /** Change the number of slots (and the budget); extra idle workers are released. */
+  resize(n: number, budgetBytes: number = this.budget): void {
     this.size = Math.max(1, Math.floor(n));
+    this.budget = budgetBytes;
     while (this.idle.length > 0 && this.idle.length + this.running.size > this.size) {
-      this.idle.pop()?.terminate();
+      this.retire(this.idle[this.idle.length - 1] as ConvertWorker);
     }
     this.pump();
   }
@@ -142,27 +226,36 @@ export class WorkerPool<J> {
   /**
    * Abort every running job and terminate all workers at once. Resolves when
    * the job functions have finished their cleanup. The pool can be reused:
-   * new workers are created on demand.
+   * new workers are created on demand, and a job that was waiting for memory
+   * (never started) starts first.
    */
   async cancel(): Promise<void> {
     const entries = [...this.running.values()];
     for (const r of entries) r.ctrl.abort(new DOMException('Cancelled', 'AbortError'));
-    for (const r of entries) r.worker.terminate();
+    for (const r of entries) {
+      this.highWater.delete(r.worker);
+      r.worker.terminate();
+    }
     this.releaseIdle();
     await Promise.all(entries.map((r) => r.done));
   }
 
   /** Terminate idle workers (frees their WASM memory). */
   releaseIdle(): void {
-    for (const w of this.idle.splice(0)) w.terminate();
+    for (const w of this.idle.splice(0)) {
+      this.highWater.delete(w);
+      w.terminate();
+    }
   }
 
   dispose(): void {
     this.disposed = true;
+    this.head = null;
     for (const r of this.running.values()) {
       r.ctrl.abort();
       r.worker.terminate();
     }
+    this.highWater.clear();
     this.releaseIdle();
   }
 }

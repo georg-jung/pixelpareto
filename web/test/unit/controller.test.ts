@@ -30,7 +30,7 @@ function setup(files: Record<string, string>, size = 2, opts: { noMove?: boolean
   const l = opts.lock ?? lock();
   const ctrl = new BatchController({
     createWorker: farm.create,
-    poolSize: () => size,
+    poolLimits: () => ({ workers: size, budgetBytes: Number.POSITIVE_INFINITY }),
     now: () => (t += 10),
     acquireLock: l.acquire,
   });
@@ -416,7 +416,7 @@ describe('BatchController: download mode', () => {
     );
     const ctrl = new BatchController({
       createWorker: farm.create,
-      poolSize: () => 1,
+      poolLimits: () => ({ workers: 1, budgetBytes: Number.POSITIVE_INFINITY }),
       acquireLock: async () => () => undefined,
     });
     await ctrl.open(adapter, { existingPolicy: 'skip', recursive: true });

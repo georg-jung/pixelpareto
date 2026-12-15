@@ -87,6 +87,11 @@ export class Converter {
     return !this.dead;
   }
 
+  /** Current size of the instance's linear memory, which only ever grows: its high-water mark. */
+  get memoryBytes(): number {
+    return this.x.memory.buffer.byteLength;
+  }
+
   private readJson(): unknown {
     const ptr = this.x.pp_result_json_ptr() >>> 0;
     const len = this.x.pp_result_json_len() >>> 0;

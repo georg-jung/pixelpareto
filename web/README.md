@@ -37,7 +37,9 @@ src/
   capabilities.ts      WASM SIMD, workers, showDirectoryPicker detection
   batch/
     naming.ts          port of crates/pixelpareto-core/src/naming.rs
-    pool.ts            bounded worker pool with backpressure
+    dimensions.ts      pixel count from TIFF/BigTIFF/PNG headers
+    memory.ts          per-file memory estimates, budget, worker cap
+    pool.ts            worker pool: backpressure, memory-budgeted admission
     controller.ts      scan → plan → convert state machine, stats, retry
   fs/
     types.ts           DirectoryAdapter interface, error classification
@@ -71,9 +73,16 @@ test/
    receives the `File` (a cheap reference) and streams it straight into WASM
    memory, so each input exists in memory once; at most N inputs and N outputs
    are alive for N workers. Inputs above 2,000,000,000 bytes fail with
-   `too-large` before anything is allocated. The auto worker count assumes
-   ~100 MB + 17 bytes per pixel per worker (pixels ≈ largest input / 6) and
-   keeps workers × that ≤ max(1 GB, half of `navigator.deviceMemory`).
+   `too-large` before anything is allocated. Shortly before a file is
+   dispatched, its header is read for the pixel count (`dimensions.ts`, a
+   few files ahead), and `memory.ts` estimates its peak WASM memory (more
+   for measurement and target mode). The pool starts it only while all
+   workers' high-water marks plus the reservations of running files stay
+   within max(1 GiB, half of `navigator.deviceMemory`); a file that does not
+   fit waits at the head of the queue, and one larger than the budget runs
+   alone. The worker count (auto: cores − 1, at most 6; or the user's
+   choice) is the upper bound. Workers that grew far beyond typical files
+   are recycled. See docs/decisions.md, "Worker memory budget".
 4. Revoked permission and full disks pause the batch (the file goes back to
    the queue) with an explanation and, for permission, a "Grant access again"
    button that receives focus. A vanished file fails only that file.

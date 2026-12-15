@@ -4,7 +4,7 @@
  */
 
 import { BatchController } from '../batch/controller';
-import { autoPoolSize, TYPICAL_INPUT_PIXELS } from '../batch/pool';
+import { autoWorkerCap, memoryBudget, typicalAutoWorkers } from '../batch/memory';
 import type { Capabilities } from '../capabilities';
 import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
@@ -36,18 +36,25 @@ export interface App {
   openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void>;
   getSettings(): Settings;
   getPrefs(): Prefs;
+  /** Replace the device-derived memory budget (null restores it); for browser tests. */
+  setMemoryBudget(bytes: number | null): void;
 }
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
-  const autoWorkersFor = (pixels: number) =>
-    autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory, pixels || TYPICAL_INPUT_PIXELS);
-  const poolSize = (pixels: number) => (prefs.workers === 'auto' ? autoWorkersFor(pixels) : prefs.workers);
+  const autoWorkers = typicalAutoWorkers(caps.hardwareConcurrency, caps.deviceMemory);
+  let budgetOverride: number | null = null;
+  // The worker count caps concurrency; the memory budget decides per file
+  // how many of those slots can run at once (see batch/pool.ts).
+  const poolLimits = () => ({
+    workers: prefs.workers === 'auto' ? autoWorkerCap(caps.hardwareConcurrency) : prefs.workers,
+    budgetBytes: budgetOverride ?? memoryBudget(caps.deviceMemory),
+  });
   let engineFailed = false;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
-    poolSize,
+    poolLimits,
   });
 
   const persist = () => store.save({ settings, prefs });
@@ -184,7 +191,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
       schedule(true);
     },
-    autoWorkers: autoWorkersFor(0),
+    autoWorkers,
   });
 
   const batch = batchView({
@@ -283,7 +290,6 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
-    panel.setAutoWorkers(autoWorkersFor(controller.summary?.largestInputPixels ?? 0));
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
   }
@@ -350,5 +356,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openDirectoryHandle,
     getSettings: () => settings,
     getPrefs: () => prefs,
+    setMemoryBudget: (bytes) => {
+      budgetOverride = bytes;
+    },
   };
 }

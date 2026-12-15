@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BatchController } from '../../src/batch/controller';
 import { readPixelCount } from '../../src/batch/dimensions';
-import { autoPoolSize } from '../../src/batch/pool';
-import { FallbackAdapter } from '../../src/fs/fallback';
-import { defaultSettings } from '../../src/settings/model';
-import { FakeWorkerFarm, flush } from '../support/fake-worker';
 
 function tiff(le: boolean, type: number): ArrayBuffer {
   const view = new DataView(new ArrayBuffer(42));
@@ -34,12 +29,60 @@ function png(): ArrayBuffer {
   return bytes.buffer;
 }
 
+/** BigTIFF with IFD0 at 16; `type` 3, 4 or 16 (LONG8) for both dimensions. */
+function bigTiff(le: boolean, type: number, width = 12_000, height = 9_000): ArrayBuffer {
+  const view = new DataView(new ArrayBuffer(16 + 8 + 2 * 20 + 8));
+  view.setUint16(0, le ? 0x4949 : 0x4d4d);
+  view.setUint16(2, 43, le);
+  view.setUint16(4, 8, le);
+  view.setBigUint64(8, 16n, le);
+  view.setBigUint64(16, 2n, le);
+  for (const [offset, tag, value] of [
+    [24, 256, width],
+    [44, 257, height],
+  ] as const) {
+    view.setUint16(offset, tag, le);
+    view.setUint16(offset + 2, type, le);
+    view.setBigUint64(offset + 4, 1n, le);
+    if (type === 3) view.setUint16(offset + 12, value, le);
+    else if (type === 4) view.setUint32(offset + 12, value, le);
+    else view.setBigUint64(offset + 12, BigInt(value), le);
+  }
+  return view.buffer;
+}
+
 const read = (bytes: ArrayBuffer) => readPixelCount(new File([bytes], 'image'));
 
 describe('readPixelCount', () => {
   it.each([true, false])('reads classic TIFF SHORT and LONG dimensions (little endian: %s)', async (le) => {
     expect(await read(tiff(le, 3))).toBe(24_000_000);
     expect(await read(tiff(le, 4))).toBe(24_000_000);
+  });
+
+  it.each([true, false])('reads BigTIFF SHORT, LONG and LONG8 dimensions (little endian: %s)', async (le) => {
+    expect(await read(bigTiff(le, 3, 6000, 4000))).toBe(24_000_000);
+    expect(await read(bigTiff(le, 4))).toBe(108_000_000);
+    expect(await read(bigTiff(le, 16))).toBe(108_000_000);
+  });
+
+  it('rejects BigTIFF with a bad header, IFD offset, entry count, value count or LONG8 overflow', async () => {
+    const le = true;
+    const cases: ((v: DataView) => void)[] = [
+      (v) => v.setUint16(4, 4, le), // offset size must be 8
+      (v) => v.setUint16(6, 1, le), // reserved must be 0
+      (v) => v.setBigUint64(8, 8n, le), // IFD inside the header
+      (v) => v.setBigUint64(8, 1n << 60n, le), // beyond the file
+      (v) => v.setBigUint64(16, 5000n, le), // too many entries
+      (v) => v.setBigUint64(16, 3n, le), // entries beyond the slice
+      (v) => v.setBigUint64(28, 2n, le), // width count 2
+      (v) => v.setBigUint64(36, 1n << 33n, le), // LONG8 width over 32 bits
+    ];
+    for (const mutate of cases) {
+      const bytes = bigTiff(le, 16);
+      mutate(new DataView(bytes));
+      expect(await read(bytes)).toBeNull();
+    }
+    expect(await read(bigTiff(le, 16).slice(0, 15))).toBeNull();
   });
 
   it('reads an IFD0 written after the image data, beyond the first slice', async () => {
@@ -77,7 +120,7 @@ describe('readPixelCount', () => {
     expect(await readPixelCount(file)).toBeNull();
   });
 
-  it('rejects truncated headers, garbage, BigTIFF and invalid IFD offsets, counts and types', async () => {
+  it('rejects truncated headers, garbage, unknown versions and invalid IFD offsets, counts and types', async () => {
     for (const bytes of [
       tiff(true, 4).slice(0, 37),
       png().slice(0, 23),
@@ -110,61 +153,5 @@ describe('readPixelCount', () => {
     const bytes = png();
     new Uint8Array(bytes).fill(255, 16, 24);
     expect(await read(bytes)).toBeNull();
-  });
-});
-
-describe('worker sizing', () => {
-  const prefs = { existingPolicy: 'skip', recursive: false } as const;
-  const input = (name: string, ...parts: BlobPart[]) => ({ segments: [name], file: new File(parts, name) });
-
-  it('uses the maximum pixel count among the 16 largest planned conversions, including on resize', async () => {
-    const large = tiff(true, 4);
-    const view = new DataView(large);
-    view.setUint32(22, 10_000, true);
-    view.setUint32(34, 10_000, true);
-    const adapter = new FallbackAdapter('Folder', [
-      input('small.tif', large),
-      input('skip.tif', large, new ArrayBuffer(300)),
-      input('skip.jpg', 'exists'),
-      input('compressed.tif', large, new ArrayBuffer(10)),
-      ...Array.from({ length: 15 }, (_, i) => input(`${i}.png`, png(), new ArrayBuffer(100 + i))),
-    ]);
-    const getFile = vi.spyOn(adapter, 'getFile');
-    const farm = new FakeWorkerFarm();
-    const poolSize = vi.fn((pixels: number) => autoPoolSize(16, 8, pixels));
-    const ctrl = new BatchController({ createWorker: farm.create, poolSize, acquireLock: async () => () => {} });
-    await ctrl.open(adapter, prefs);
-    expect(getFile).toHaveBeenCalledTimes(16);
-    expect(getFile).not.toHaveBeenCalledWith([], 'skip.tif');
-    expect(getFile).not.toHaveBeenCalledWith([], 'small.tif');
-    expect(ctrl.summary?.largestInputPixels).toBe(100_000_000);
-    ctrl.start(defaultSettings(), prefs);
-    await flush();
-    expect(farm.active).toBe(2);
-    ctrl.resizePool();
-    expect(poolSize.mock.calls).toEqual([[100_000_000], [100_000_000]]);
-    await ctrl.cancel();
-  });
-
-  it('falls back to largest bytes / 6 if headers are unreadable, invalid or stalled', async () => {
-    vi.useFakeTimers();
-    try {
-      const adapter = new FallbackAdapter('Folder', [
-        input('a.tif', new ArrayBuffer(600)),
-        input('b.tif', 'invalid'),
-        input('c.tif', 'invalid'),
-      ]);
-      vi.spyOn(adapter, 'getFile')
-        .mockRejectedValueOnce(new Error('unreadable'))
-        .mockReturnValueOnce(new Promise(() => {}));
-      const ctrl = new BatchController({ createWorker: new FakeWorkerFarm().create, poolSize: () => 1 });
-      const scan = ctrl.open(adapter, prefs);
-      await vi.advanceTimersByTimeAsync(1000);
-      await scan;
-      expect(ctrl.phase).toBe('ready');
-      expect(ctrl.summary?.largestInputPixels).toBe(100);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

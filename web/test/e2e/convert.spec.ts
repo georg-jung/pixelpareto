@@ -186,6 +186,50 @@ test('cancel discards unfinished work, keeps foreign files, and Continue finishe
   expect(after.filter((n) => n.endsWith('.pixelpareto-partial'))).toEqual(['.other.jpg.f00d-1.pixelpareto-partial']);
 });
 
+test('memory budget: photos that do not fit together run one at a time, never deadlock', async ({ page }) => {
+  await gotoApp(page);
+  const photos = (folder: string): FileSpec[] =>
+    Array.from({ length: 4 }, (_, i) => ({
+      path: `${folder}${i}.tif`,
+      tiff: small(20 + i, { width: 640, height: 480 }),
+    }));
+  await writeFolder(page, 'tight', photos('t'));
+  await writeFolder(page, 'roomy', photos('r'));
+  await setStoredPrefs(page, { workers: 4 });
+  const track = (budget: number | null) =>
+    page.evaluate((budget) => {
+      type Hook = {
+        setMemoryBudget(b: number | null): void;
+        controller: { subscribe(f: () => void): () => void; stats(): { active: number } };
+      };
+      const w = window as unknown as { __pixelparetoTest: Hook; __maxActive: number; __unsub?: () => void };
+      const hook = w.__pixelparetoTest;
+      hook.setMemoryBudget(budget);
+      w.__maxActive = 0;
+      w.__unsub?.();
+      w.__unsub = hook.controller.subscribe(() => {
+        w.__maxActive = Math.max(w.__maxActive, hook.controller.stats().active);
+      });
+    }, budget);
+  const maxActive = () => page.evaluate(() => (window as unknown as { __maxActive: number }).__maxActive);
+
+  // Every photo alone exceeds a 1-byte budget: they run one after another, and all finish.
+  await track(1);
+  await openFolder(page, 'tight');
+  await startAndFinish(page);
+  await expect(page.locator('.sum-title')).toHaveText(/Converted 4 photos/);
+  expect(await maxActive()).toBe(1);
+
+  // With the device's budget the same photos run in parallel, up to the worker count.
+  await track(null);
+  await openFolder(page, 'roomy');
+  await startAndFinish(page);
+  await expect(page.locator('.sum-title')).toHaveText(/Converted 4 photos/);
+  const roomy = await maxActive();
+  expect(roomy).toBeGreaterThan(1);
+  expect(roomy).toBeLessThanOrEqual(4);
+});
+
 test('writes without FileSystemHandle.move (direct atomic write path)', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'nomove', [{ path: 'a.tif', tiff: small(1) }]);

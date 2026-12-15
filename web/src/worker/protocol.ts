@@ -100,5 +100,6 @@ export type FromWorker =
   | { type: 'ready'; info: WasmInfo }
   | { type: 'init-failed'; message: string }
   | { type: 'progress'; id: number; stage: number; fraction: number }
-  | { type: 'done'; id: number; jpeg: ArrayBuffer; report: ConversionReport }
-  | { type: 'failed'; id: number; code: string; message: string };
+  | { type: 'done'; id: number; jpeg: ArrayBuffer; report: ConversionReport; memoryBytes: number }
+  /** memoryBytes is 0 after a crash (the instance was discarded). */
+  | { type: 'failed'; id: number; code: string; message: string; memoryBytes: number };

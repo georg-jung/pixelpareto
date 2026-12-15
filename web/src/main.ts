@@ -18,6 +18,7 @@ if (root) {
       controller: app.controller,
       getSettings: app.getSettings,
       getPrefs: app.getPrefs,
+      setMemoryBudget: app.setMemoryBudget,
     };
   }
 }

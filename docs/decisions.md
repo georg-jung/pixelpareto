@@ -214,7 +214,80 @@ Names are planned deterministically from the directory listing
 (docs/pipeline.md, "Naming"), so an interrupted batch re-plans to the same
 names and, with the default "skip existing" policy, resumes.
 
-## 11. Things deliberately not done
+## 11. Worker memory budget: admission per file, not pool size
+
+**Decision.** The web app does not size its worker pool up front. Shortly
+before a file is dispatched, its header is read for the pixel count
+(`web/src/batch/dimensions.ts`: classic TIFF, BigTIFF, PNG; a few files
+ahead), and `web/src/batch/memory.ts` estimates the peak WASM memory of that
+file: `BASE + bytes-per-pixel × pixels`, with separate per-pixel factors for
+plain encodes, measurement and target search. The pool
+(`web/src/batch/pool.ts`) starts the file only while
+
+    Σ idle workers' high-water marks + Σ running files' max(high-water, estimate)
+
+stays within max(1 GiB, half of `navigator.deviceMemory`) (8 GB assumed
+when the browser does not say). The worker count is only the upper bound:
+cores − 1, at most 6, in auto mode, or the user's choice.
+
+- **High-water marks.** WASM memory never shrinks, so a worker keeps what
+  its largest job needed. Workers report `memory.buffer.byteLength` after
+  every job; the pool counts that for idle workers, reuses the smallest idle
+  worker that already has room, and terminates other idle workers when that
+  makes the next file fit.
+- **Recycling.** A worker whose high-water mark exceeds 2× the median
+  estimate of the last 16 files is terminated after its job: a panorama
+  must not pin 1.2 GB for the rest of a batch of 24 MP photos.
+- **No deadlock, no starvation.** A file that does not fit waits at the
+  head of the queue; smaller files do not overtake it. Once nothing else
+  runs, it starts alone, even if it exceeds the budget on its own.
+- **Unknown dimensions.** An unreadable header, or one that takes longer
+  than 2 s, falls back to max(24 MP, file size / 6): an uncompressed 16-bit
+  RGB file of that size.
+
+**Why.** Before, the pool was sized once for the largest of the 16 largest
+files *by byte size*. A highly compressible 100 MP panorama of 6 MB among
+sixteen 144 MB 24 MP TIFFs was never sampled, so the pool ran 6 workers
+where a pool sized for the panorama would have had 2 (4 GiB / 1860 MiB).
+But sizing for the largest image would have slowed every other file of a
+mixed batch to that pool size. Admission per file is both safe and faster: the 24 MP photos run
+at the full worker count, and only the panorama runs with fewer neighbours
+(`web/test/unit/admission.test.ts`, "mixed batch").
+
+**Calibration** (`scripts/measure-wasm-memory.mjs`, Node/V8, synthetic
+fixtures from `pixelpareto gen-fixture` plus flat, highly compressible
+TIFFs; default settings, target SSIMULACRA2 85):
+
+| Input (16-bit RGB unless noted) | Plain: fresh → reused | Measure | Target | Estimate plain / measure / target |
+|---|---:|---:|---:|---:|
+| 6 MP, ZIP 29 MB | 110 → 122 MiB | 255 MiB | 267 MiB | 157 / 271 / 282 MiB |
+| 24 MP, flat, ZIP 0.4 MB | 296 MiB | 626 MiB | — | 483 / 700 / 746 MiB |
+| 24 MP, 8-bit, raw 72 MB | 230 MiB | — | — | 483 MiB |
+| 24 MP, raw 144 MB / ZIP 115 MB | 322 → 459 MiB | 656 → 656 MiB | 697 → 697 MiB | 483 / 700 / 746 MiB |
+| 50 MP, ZIP 238 MB | 610 → 671 MiB | — | — | 954 MiB |
+| 100 MP, flat, ZIP 6 MB / ZIP 471 MB | 1208 → 1399 MiB | 1737 MiB | — | 1860 / 2512 / 2703 MiB |
+
+Model: plain 48 MiB + 19 B/px; measurement 128 MiB + 25 B/px; target 128
+MiB + 27 B/px. With the default 4 GiB budget that admits 6 (capped from 8)
+plain 24 MP conversions, 5 with measurement or a target, and 4 more 24 MP
+photos next to a 100 MP panorama. The estimates are linear while the
+measurements grow less than linearly, so they are generous for large
+images: the safe direction.
+
+A fresh instance peaks lower than a reused one: the allocator cannot always
+place the next file's buffers in the holes the previous file left. A worker
+converting alternating 144 MB and 115 MB 24 MP TIFFs grows 322 → 322 → 459
+MiB and then stays (the documented ~470 MB per worker); after a 100 MP
+panorama it stays at 1250 MiB for every later file. The estimates
+therefore cover the reused steady state, not the first job. Input size is
+not modelled: the input buffer is released after decoding, so a fresh peak
+barely depends on it (0.4 MB vs 144 MB file: 296 vs 322 MiB), and its
+effect on fragmentation is in the reused numbers. 8-bit inputs need less.
+Progressive mode, effort, quality 99 and conversion to sRGB left the 24 MP
+peak at 322 MiB; forced 4:2:0 lowers it to 289 MiB. `web/test/unit/wasm.test.ts` checks with the real module
+that reused conversions stay within the estimate in every mode.
+
+## 12. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

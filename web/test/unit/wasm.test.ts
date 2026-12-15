@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { estimateJobBytes } from '../../src/batch/memory';
 import { defaultSettings } from '../../src/settings/model';
 import { Converter, WasmCrash } from '../../src/worker/wasm';
 import { makeTiff, notAnImage, truncatedTiff } from '../support/tiff';
@@ -67,6 +68,30 @@ describe.skipIf(!have)('wasm converter', () => {
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.report.output.encode.chroma).toBeNull();
   });
+
+  it.each([
+    ['plain', defaultSettings()],
+    ['measure', { ...defaultSettings(), measure: 'full' as const }],
+    ['target', { ...defaultSettings(), targetSsimulacra2: 85 }],
+  ] as const)(
+    'stays within the memory estimate for a %s conversion, also when reused',
+    async (mode, settings) => {
+      // Small enough for a unit test; scripts/measure-wasm-memory.mjs checks 6–100 MP.
+      const c = await load();
+      const width = 1200;
+      const height = 800;
+      const tiff = makeTiff({ width, height, seed: 7 });
+      const sizes: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        expect((await c.convert(tiff, settings)).ok).toBe(true);
+        sizes.push(c.memoryBytes);
+      }
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(estimateJobBytes(width * height, mode));
+      // WASM memory only grows.
+      expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+    },
+    60_000,
+  );
 });
 
 describe('wasm wrapper ownership (fake exports)', () => {

@@ -6,7 +6,8 @@
 │                                                                        │
 │  UI (DOM) ── controller ── pool ──► Web Worker × N ──► pixelpareto.wasm │
 │     │            │          (bounded,   (one file     (C ABI, JSON in/  │
-│  settings     fs adapter     backpressure) at a time)   out)            │
+│  settings     fs adapter    memory      at a time)    out)              │
+│                             budget)                                     │
 │  (localStorage) (File System Access API / download fallback)           │
 └────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────── Rust workspace ────────────────────────────┐

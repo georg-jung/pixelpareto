@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoPoolSize, estimateWorkerBytes, WorkerPool } from '../../src/batch/pool';
+import { WorkerPool } from '../../src/batch/pool';
 import { FakeWorkerFarm, flush } from '../support/fake-worker';
 
 function setup(size: number, jobs: string[]) {
@@ -133,24 +133,122 @@ describe('WorkerPool', () => {
   });
 });
 
-describe('autoPoolSize', () => {
-  it('leaves a core free, caps at 6, at least 1', () => {
-    expect(autoPoolSize(8, 8)).toBe(6);
-    expect(autoPoolSize(4, 8)).toBe(3);
-    expect(autoPoolSize(1, 8)).toBe(1);
-    expect(autoPoolSize(undefined, undefined)).toBe(3);
+/** A pool where job names map to costs, e.g. 'a:3' costs 3. */
+function budgeted(size: number, budgetBytes: number, jobs: string[]) {
+  const farm = new FakeWorkerFarm();
+  const queue = [...jobs];
+  const started: string[] = [];
+  const cost = (job: string) => Number(job.split(':')[1] ?? 0);
+  const pool = new WorkerPool<string>({
+    size,
+    budgetBytes,
+    cost,
+    createWorker: farm.create,
+    next: () => queue.shift(),
+    run: async (job, worker) => {
+      started.push(job);
+      await worker.convert({ name: job, input: new ArrayBuffer(1), settings: {} as never });
+    },
+  });
+  /** Finish the running job with this name. */
+  const finish = async (name: string) => {
+    farm.finish(
+      undefined,
+      farm.pending.findIndex((p) => p.job.name === name),
+    );
+    await flush();
+  };
+  return { farm, queue, started, pool, finish };
+}
+
+describe('WorkerPool memory budget', () => {
+  it('starts jobs only while their estimated peaks fit the budget', async () => {
+    const t = budgeted(4, 7, ['a:3', 'b:3', 'c:3', 'd:1']);
+    t.pool.pump();
+    await flush();
+    expect(t.started).toEqual(['a:3', 'b:3']);
+    expect(t.pool.committedBytes).toBe(6);
+    // c waits at the head of the line; d (which would fit) does not overtake it.
+    expect(t.queue).toEqual(['d:1']);
+    await t.finish('a:3');
+    // c reuses a's worker (3), and now d fits too: 3 + 3 + 1.
+    expect(t.started).toEqual(['a:3', 'b:3', 'c:3', 'd:1']);
+    expect(t.farm.created).toBe(3);
+    expect(t.pool.committedBytes).toBe(7);
   });
 
-  it('fits workers × estimated peak into max(1 GB, half the device memory)', () => {
-    const mp24 = 24_000_000;
-    expect(estimateWorkerBytes(mp24)).toBe(100 * 1024 ** 2 + 17 * mp24);
-    expect(autoPoolSize(16, 8, mp24)).toBe(6); // 4 GB budget → 8, capped at 6
-    expect(autoPoolSize(16, 4, mp24)).toBe(4); // 2 GB → 4
-    expect(autoPoolSize(16, 2, mp24)).toBe(2); // 1 GB minimum budget → 2
-    expect(autoPoolSize(16, 0.5, mp24)).toBe(2);
-    const mp100 = 100_000_000;
-    expect(autoPoolSize(16, 8, mp100)).toBe(2);
-    expect(autoPoolSize(16, 2, mp100)).toBe(1);
-    expect(autoPoolSize(16, undefined, mp100)).toBe(2); // 8 assumed
+  it('runs a job larger than the whole budget alone instead of deadlocking', async () => {
+    const t = budgeted(3, 5, ['a:2', 'b:2', 'big:10', 'c:2']);
+    t.pool.pump();
+    await flush();
+    expect(t.started).toEqual(['a:2', 'b:2']);
+    await t.finish('a:2');
+    expect(t.started).toEqual(['a:2', 'b:2']); // big waits while b runs
+    await t.finish('b:2');
+    expect(t.started).toEqual(['a:2', 'b:2', 'big:10']);
+    expect(t.pool.inFlight).toBe(1);
+    // It runs on one of the idle workers; the other one was terminated to make room.
+    expect(t.farm.created).toBe(2);
+    expect(t.farm.terminated).toBe(1);
+    expect(t.farm.concurrent.at(-1)).toEqual(['big:10']);
+    await t.finish('big:10');
+    expect(t.started).toEqual(['a:2', 'b:2', 'big:10', 'c:2']);
+  });
+
+  it("keeps counting a worker's high-water mark while it is idle", async () => {
+    const t = budgeted(3, 7, ['a:2']);
+    t.farm.memoryFor = () => 4; // WASM memory never shrinks: the worker keeps 4
+    t.pool.pump();
+    await flush();
+    await t.finish('a:2');
+    expect(t.pool.committedBytes).toBe(4);
+    t.queue.push('b:2', 'c:2', 'd:2');
+    t.pool.pump();
+    await flush();
+    // b reuses the grown worker (4), c gets a new one (2): 6; d would make 8.
+    expect(t.started).toEqual(['a:2', 'b:2', 'c:2']);
+    expect(t.farm.created).toBe(2);
+    expect(t.pool.committedBytes).toBe(6);
+  });
+
+  it('prefers an idle worker that already has room, and evicts idle workers when that makes a job fit', async () => {
+    const t = budgeted(3, 6, ['a:2', 'b:2', 'c:1']);
+    t.farm.memoryFor = (job) => Number(job.name.split(':')[1]);
+    t.pool.pump();
+    await flush();
+    await t.finish('a:2');
+    await t.finish('b:2');
+    expect(t.pool.committedBytes).toBe(5); // c running (1) + two idle workers (2 + 2)
+    t.queue.push('big:5');
+    t.pool.pump();
+    await flush();
+    // On an idle worker: 1 + 2 + 5 = 8 > 6, so the other idle worker goes: 1 + 5 = 6.
+    expect(t.started.at(-1)).toBe('big:5');
+    expect(t.farm.terminated).toBe(1);
+    expect(t.pool.committedBytes).toBe(6);
+  });
+
+  it('recycles a worker that grew far beyond typical jobs', async () => {
+    const t = budgeted(2, 100, ['a:2', 'b:2', 'c:2']);
+    t.farm.memoryFor = (job) => (job.name === 'b:2' ? 10 : 2);
+    t.pool.pump();
+    await flush();
+    await t.finish('a:2');
+    expect(t.farm.terminated).toBe(0);
+    await t.finish('b:2'); // reported 10 > 2 × the median job (2)
+    expect(t.farm.terminated).toBe(1);
+    expect(t.pool.committedBytes).toBe(2); // only c (on a's worker) is left
+  });
+
+  it('a waiting job survives pause and resume', async () => {
+    const t = budgeted(2, 4, ['a:3', 'b:3']);
+    t.pool.pump();
+    await flush();
+    t.pool.pause();
+    await t.finish('a:3');
+    expect(t.started).toEqual(['a:3']);
+    t.pool.resume();
+    await flush();
+    expect(t.started).toEqual(['a:3', 'b:3']);
   });
 });

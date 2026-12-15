@@ -30,6 +30,12 @@ export interface ConvertWorker {
   /** The worker died or never started and must not be reused. */
   readonly broken?: boolean;
   /**
+   * Size of the worker's WASM memory after its last job, in bytes: its
+   * high-water mark, since WASM memory never shrinks. Undefined before the
+   * first job or when unknown.
+   */
+  readonly memoryBytes?: number;
+  /**
    * Resolves with the outcome (failures included). Rejects only with
    * WorkerTerminated after terminate().
    */
@@ -104,6 +110,7 @@ export class WorkerClient implements ConvertWorker {
   private terminated = false;
   private worker: WorkerLike | null = null;
   broken = false;
+  memoryBytes: number | undefined;
 
   constructor(start: Promise<{ worker: WorkerLike; module: WebAssembly.Module }>) {
     this.ready = new Promise<WasmInfo>((resolve, reject) => {
@@ -165,6 +172,9 @@ export class WorkerClient implements ConvertWorker {
   }
 
   private onMessage(m: FromWorker): void {
+    if ((m.type === 'done' || m.type === 'failed') && typeof m.memoryBytes === 'number') {
+      this.memoryBytes = m.memoryBytes;
+    }
     const p = this.pending;
     if (!p) return;
     if (m.type === 'progress' && m.id === p.id) {
