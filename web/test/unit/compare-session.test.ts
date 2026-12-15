@@ -212,6 +212,9 @@ describe('comparison session', () => {
     await flush();
     expect(session.state.phase).toBe('measuring');
     const measurer = latest();
+    measurer.take('open').resolve({ ok: true, value: info });
+    await flush();
+    expect(measurer.pending('measure')).toBe(1);
     session.update(settings(70));
     expect(measurer.terminated).toBe(true);
     await later();

@@ -75,8 +75,6 @@ export interface SessionDeps {
   /** Encoder settings: the panel's, with the comparison's choices on top. */
   settings: Settings;
   onChange(state: SessionState): void;
-  setTimer?: (f: () => void, ms: number) => unknown;
-  clearTimer?: (t: unknown) => void;
   debounceMs?: number;
 }
 
@@ -84,7 +82,7 @@ export class CompareSession {
   private settings: Settings;
   private backend: CompareBackend;
   private file: Blob | null = null;
-  private timer: unknown = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
   /** Marks a target search (many encodes and measurements) running in the view worker. */
@@ -105,14 +103,10 @@ export class CompareSession {
     jpegReady: false,
     error: null,
   };
-  private readonly setTimer: (f: () => void, ms: number) => unknown;
-  private readonly clearTimer: (t: unknown) => void;
 
   constructor(private readonly deps: SessionDeps) {
     this.settings = deps.settings;
     this.backend = deps.backend();
-    this.setTimer = deps.setTimer ?? ((f, ms) => setTimeout(f, ms));
-    this.clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   }
 
   private emit(): void {
@@ -155,7 +149,7 @@ export class CompareSession {
       this.state.error = null;
       this.emit();
     }
-    this.timer = this.setTimer(() => {
+    this.timer = setTimeout(() => {
       this.timer = null;
       void this.run(false);
     }, this.deps.debounceMs ?? ENCODE_DEBOUNCE_MS);
@@ -298,7 +292,7 @@ export class CompareSession {
 
   private cancelTimer(): void {
     if (this.timer !== null) {
-      this.clearTimer(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
   }

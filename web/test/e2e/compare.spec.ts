@@ -230,6 +230,11 @@ test('views switch and draw while the slow measurement runs', async ({ page }) =
   }
   await page.keyboard.press('1');
   await drawn(page, 'source', 'det');
+  // Pan beyond the crop's margin: a new crop is drawn too.
+  const rect = () => page.locator('dialog .cmp-layer[data-layer="source"] .cmp-det').getAttribute('data-rect');
+  const first = await rect();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(rect).not.toBe(first);
   // All of that happened before the measurement finished.
   await expect(dlg).toHaveAttribute('data-state', 'measuring');
   await ready(dlg);

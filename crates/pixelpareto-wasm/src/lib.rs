@@ -235,7 +235,8 @@ pub unsafe extern "C" fn pp_preview_encode(settings: *const u8, settings_len: us
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pp_preview_measure(jpeg: *const u8, jpeg_len: usize) -> u32 {
     install_panic_hook();
-    pp_result_clear();
+    // No pp_result_clear() first: `jpeg` may point into the previous result
+    // (the encode's bytes slot); set_result replaces it after measuring.
     // SAFETY: per contract.
     let jpeg = unsafe { std::slice::from_raw_parts(jpeg, jpeg_len) };
     let guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
@@ -410,8 +411,12 @@ mod tests {
         let (jpeg, report) = result();
         assert_eq!(&jpeg[..2], &[0xFF, 0xD8]);
         assert_eq!(report["output"]["bytes"], jpeg.len());
-        // SAFETY: jpeg is a live slice.
-        assert_eq!(unsafe { pp_preview_measure(jpeg.as_ptr(), jpeg.len()) }, 0);
+        // The JPEG may be measured straight from the result slot.
+        // SAFETY: the slot holds the encode's JPEG until the call replaces it.
+        assert_eq!(
+            unsafe { pp_preview_measure(pp_result_jpeg_ptr(), pp_result_jpeg_len()) },
+            0
+        );
         assert!(result().1["ssimulacra2"].as_f64().is_some());
         for layer in 0..3 {
             assert_eq!(pp_preview_render(layer, 0, 0, 40, 30, 20, 15, 4.0), 0);

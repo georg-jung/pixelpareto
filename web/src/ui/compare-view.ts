@@ -712,13 +712,20 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       return;
     }
     draw(l.det, r.value.pixels, r.value.width, r.value.height);
+    l.det.dataset.rect = `${rect.x},${rect.y},${rect.w},${rect.h}`;
     drew();
     l.detKey = key;
     l.detRect = rect;
     layout();
   }
 
-  /** Lay out, then request whatever the layers lack. */
+  /**
+   * Lay out, then request what the layers lack, most visible first: overviews
+   * and crops of the visible layers, then (when the view is at rest) the
+   * hidden overviews and the hidden one of original and JPEG, so switching
+   * views is instant without delaying what is on screen.
+   */
+  let detailRound = 0;
   function refresh(): void {
     if (closed) return;
     layout();
@@ -726,42 +733,47 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     const shown = visibleLayers();
     // A hidden difference layer gives back its crop, which only fits this view.
     const diff = layers.difference;
-    if (!shown.includes('difference') && diff.detKey) {
-      clearCanvas(diff.det);
-      diff.detKey = '';
-      diff.detRect = null;
+    if (!shown.includes('difference')) {
+      diff.detWant = null; // a crop still on its way is dropped
+      if (diff.detKey) {
+        clearCanvas(diff.det);
+        diff.detKey = '';
+        diff.detRect = null;
+      }
     }
-    // Overviews of all layers, visible ones first: switching views is then
-    // instant, even while the worker is busy encoding.
-    for (const layer of [...shown, ...RENDER_LAYERS.filter((l) => !shown.includes(l))]) {
-      const key = keyFor(layer);
-      // An overview of an older key stays visible until the new one arrives.
-      if (key !== null) void requestOverview(layer, key);
-    }
-    if (view.zoom === 'fit') return;
+    const round = ++detailRound; // outdates any earlier round still waiting
+    const each = (list: readonly RenderLayer[], request: (l: RenderLayer, key: string) => Promise<void>) =>
+      Promise.all(
+        list.map((l) => {
+          const key = keyFor(l);
+          return key === null ? undefined : request(l, key);
+        }),
+      );
+    const hidden = () => {
+      if (round !== detailRound || drag !== null || closed) return;
+      void each(
+        RENDER_LAYERS.filter((l) => !shown.includes(l)),
+        requestOverview,
+      );
+      if (view.zoom !== 'fit') {
+        void each(
+          (['source', 'jpeg'] as const).filter((l) => !shown.includes(l)),
+          requestDetail,
+        );
+      }
+    };
+    // An overview of an older key stays visible until the new one arrives.
+    void each(shown, requestOverview);
     if (detailTimer !== null) clearTimeout(detailTimer);
+    detailTimer = null;
+    if (view.zoom === 'fit') {
+      hidden();
+      return;
+    }
     detailTimer = setTimeout(() => {
       detailTimer = null;
-      void details();
+      if (round === detailRound) void each(shown, requestDetail).then(hidden);
     }, DETAIL_DELAY_MS);
-  }
-
-  let detailRound = 0;
-  /**
-   * 1:1 crops: the visible layers first; then, once the view is at rest, the
-   * hidden one of original and JPEG, so flipping between them stays sharp
-   * without delaying what is on screen.
-   */
-  async function details(): Promise<void> {
-    const round = ++detailRound;
-    const crop = (layer: RenderLayer) => {
-      const key = keyFor(layer);
-      return key === null ? undefined : requestDetail(layer, key);
-    };
-    const shown = visibleLayers();
-    await Promise.all(shown.map(crop));
-    if (round !== detailRound || drag !== null || closed) return;
-    for (const layer of (['source', 'jpeg'] as const).filter((l) => !shown.includes(l))) void crop(layer);
   }
 
   // ------------------------------------------------------------ interaction
