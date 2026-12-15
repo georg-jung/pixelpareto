@@ -388,7 +388,7 @@ compare within the table.
 | build | measurement | SSIMULACRA2 |
 |---|---:|---:|
 | native arm64 CLI (same load; 1.7 s on a quiet machine) | 5.3 s | 81.72769 |
-| WASM SIMD128 (before; Safari) | 46–54 s | 81.76242 |
+| WASM SIMD128 (before; the build Safari gets) | 46–54 s | 81.76242 |
 | WASM SIMD128 + relaxed SIMD (Chrome, Edge, Firefox) | 7.4–9.4 s | 81.72769 |
 
 The SIMD128 build spends ~85 % of this in magetypes' software emulation of

@@ -64,7 +64,8 @@ async function compileWasm(path: string): Promise<WebAssembly.Module> {
   if (typeof WebAssembly.compileStreaming === 'function') {
     try {
       return await WebAssembly.compileStreaming(fetch(url));
-    } catch {
+    } catch (e) {
+      if (e instanceof WebAssembly.CompileError) throw e;
       // Wrong MIME type on some static hosts: fall back to a buffer.
     }
   }
@@ -77,7 +78,10 @@ async function compileWasm(path: string): Promise<WebAssembly.Module> {
 export function wasmModule(): Promise<WebAssembly.Module> {
   // An engine that passes the probe but rejects the relaxed build still gets the plain one.
   modulePromise ??= hasRelaxedSimd()
-    ? compileWasm(relaxedWasmUrl).catch(() => compileWasm(wasmUrl))
+    ? compileWasm(relaxedWasmUrl).catch((e: unknown) => {
+        console.warn('Relaxed-SIMD build failed to load; using the plain build.', e);
+        return compileWasm(wasmUrl);
+      })
     : compileWasm(wasmUrl);
   modulePromise.catch(() => {
     modulePromise = null;
