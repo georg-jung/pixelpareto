@@ -228,7 +228,7 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   match). A change of color handling re-reads the photo instead of keeping a second
   copy of the pixels.
 - **Measuring is a separate step, in a separate worker.** SSIMULACRA2 in
-  WASM costs about 2 s per megapixel, several times the encode, and a WASM
+  WASM costs several times the encode (decision 16), and a WASM
   call blocks its worker. The size and pixels appear when the encode
   finishes. The JPEG then goes to a second, short-lived worker that opens
   the photo itself and measures it, so panning, zooming and switching views
@@ -422,7 +422,7 @@ Download mode overwrites nothing on disk and never asks.
 `pixelpareto.wasm` (SIMD128) and `pixelpareto-relaxed.wasm` (SIMD128 plus
 relaxed SIMD). The page loads the relaxed build when `WebAssembly.validate`
 accepts a relaxed instruction (`web/src/capabilities.ts`: Chrome/Edge 114+,
-Firefox 145+) and the plain build otherwise (Safari as of 2026). The service
+Firefox 146+) and the plain build otherwise (Safari as of 2026). The service
 worker precaches both (+2.8 MB, although a browser uses one): simpler than a
 per-browser precache list, and a browser update that adds relaxed SIMD
 still works offline.
@@ -431,8 +431,8 @@ still works offline.
 rounding), like the libjxl reference, through magetypes' `mul_add_portable`.
 SIMD128 has no FMA instruction, so magetypes emulates it exactly in software
 (f64 arithmetic with round-to-odd, about 25 instructions per two lanes).
-That emulation was ~90 % of the measurement time: measuring a 24 MP photo
-took ~45 s in V8 against 1.7 s natively. In a relaxed-SIMD build magetypes
+That emulation was ~85 % of the measurement time: measuring a 24 MP photo
+took 46–54 s in V8 against 5.3 s natively on the same (loaded) machine. In a relaxed-SIMD build magetypes
 probes once whether the engine's `f32x4.relaxed_madd` rounds once (it does
 on arm64 and on x86-64 with FMA3) and then uses that single instruction;
 an engine that rounds twice keeps the exact software path.

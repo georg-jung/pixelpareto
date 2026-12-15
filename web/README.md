@@ -113,7 +113,7 @@ batch runs.
   WASM (`pp_preview_*`, `crates/pixelpareto-core/src/preview.rs`).
 - Each settings change is debounced (300 ms), then encoded with the batch's
   own pipeline (size and pixels appear), then measured (SSIMULACRA2 and
-  PSNR, about 2 s per megapixel in WASM) in a second, short-lived worker
+  PSNR, several times the encode in WASM) in a second, short-lived worker
   that gets the JPEG, so drawing never waits for a measurement. Settings not shown in the dialog
   (metadata) come from the settings panel, so the size is the size of the
   file the batch would write.

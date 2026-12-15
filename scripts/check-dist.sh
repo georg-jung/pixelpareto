@@ -10,7 +10,9 @@ fail() { echo "check-dist: $*" >&2; exit 1; }
 [ -s "$dist/sw.js" ] || fail "sw.js missing"
 precache=$(grep '^const PRECACHE = ' "$dist/sw.js") || fail "no precache list in sw.js"
 # Both builds of scripts/build-wasm.sh: plain SIMD128 and relaxed SIMD.
+shopt -s nullglob
 wasm=("$dist"/assets/*.wasm)
+shopt -u nullglob
 [ "${#wasm[@]}" -eq 2 ] || fail "expected 2 WASM modules in assets/, found ${#wasm[@]}"
 ls "$dist"/assets/pixelpareto-relaxed-*.wasm >/dev/null 2>&1 || fail "relaxed-SIMD WASM module missing"
 for file in index.html third-party-licenses.html manifest.webmanifest favicon.svg \

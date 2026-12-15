@@ -171,7 +171,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Quality measurement',
     body: () => [
       p(
-        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Safari lacks the instructions this needs (relaxed SIMD): there measuring takes about six times as long, most of the batch time, and scores of 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
+        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Browsers without the instructions it needs (relaxed SIMD; Safari as of 2026) measure about six times slower, which then takes most of the batch time, and their scores for 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
       ),
       h(
         'ul',
@@ -261,7 +261,7 @@ export const HELP: Record<string, HelpTopic> = {
         'The comparison encodes one photo exactly as the batch would, with the settings on the right, and shows it next to the original. Size, SSIMULACRA2 and PSNR are those of the JPEG the batch would write with these settings, metadata included.',
       ),
       p(
-        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (2–3 times as long; in Safari over 10 times). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. Measuring runs alongside, so you can pan, zoom and switch views meanwhile. A measurement or target search still running for old settings is abandoned.',
+        'After a change, the photo is encoded again after a short pause. The JPEG and its size appear first. SSIMULACRA2 and PSNR follow, because measuring takes longer than encoding (2–3 times as long; without relaxed SIMD, as in Safari, over 10 times). Until then the previous result stays on screen. An encode for settings you have already changed may still finish; it is shown, labelled under "Encoded with", but not measured. Measuring runs alongside, so you can pan, zoom and switch views meanwhile. A measurement or target search still running for old settings is abandoned.',
       ),
       h(
         'ul',

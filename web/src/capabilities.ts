@@ -6,7 +6,7 @@ const SIMD_PROBE = new Uint8Array([
 ]);
 
 // (v128, v128, v128) -> v128 doing f32x4.relaxed_madd: relaxed SIMD
-// (Chrome/Edge 114+, Firefox 145+; not Safari as of 2026).
+// (Chrome/Edge 114+, Firefox 146+; not Safari as of 2026).
 const RELAXED_SIMD_PROBE = new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0, 1, 8, 1, 96, 3, 123, 123, 123, 1, 123, 3, 2, 1, 0, 10, 13, 1, 11, 0, 32, 0, 32, 1, 32, 2,
   253, 133, 2, 11,
@@ -40,7 +40,7 @@ export interface Capabilities {
 
 export function detectCapabilities(): Capabilities {
   const wasm = typeof WebAssembly === 'object' && typeof WebAssembly.validate === 'function';
-  const simd = wasm && validates(SIMD_PROBE);
+  const simd = validates(SIMD_PROBE);
   const nav = navigator as Navigator & { deviceMemory?: number };
   const w = window as Window & { showDirectoryPicker?: unknown };
   return {

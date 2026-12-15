@@ -59,21 +59,26 @@ export const READY_TIMEOUT_MS = 30_000;
 
 let modulePromise: Promise<WebAssembly.Module> | null = null;
 
+async function compileWasm(path: string): Promise<WebAssembly.Module> {
+  const url = new URL(path, document.baseURI);
+  if (typeof WebAssembly.compileStreaming === 'function') {
+    try {
+      return await WebAssembly.compileStreaming(fetch(url));
+    } catch {
+      // Wrong MIME type on some static hosts: fall back to a buffer.
+    }
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load the encoder (${res.status}).`);
+  return WebAssembly.compile(await res.arrayBuffer());
+}
+
 /** Compile the encoder once per page. */
 export function wasmModule(): Promise<WebAssembly.Module> {
-  modulePromise ??= (async () => {
-    const url = new URL(hasRelaxedSimd() ? relaxedWasmUrl : wasmUrl, document.baseURI);
-    if (typeof WebAssembly.compileStreaming === 'function') {
-      try {
-        return await WebAssembly.compileStreaming(fetch(url));
-      } catch {
-        // Wrong MIME type on some static hosts: fall back to a buffer.
-      }
-    }
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Could not load the encoder (${res.status}).`);
-    return WebAssembly.compile(await res.arrayBuffer());
-  })();
+  // An engine that passes the probe but rejects the relaxed build still gets the plain one.
+  modulePromise ??= hasRelaxedSimd()
+    ? compileWasm(relaxedWasmUrl).catch(() => compileWasm(wasmUrl))
+    : compileWasm(wasmUrl);
   modulePromise.catch(() => {
     modulePromise = null;
   });
