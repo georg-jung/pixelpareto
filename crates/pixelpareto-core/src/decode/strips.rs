@@ -92,13 +92,17 @@ struct Geometry {
 
 /// Decode all strips into interleaved (or, for planar files, plane after
 /// plane) native-endian samples, exactly as `tiff::Decoder::read_image`
-/// would. `None` if the layout is not one this path handles.
+/// would. `None` if the layout is not one this path handles or a strip
+/// does not inflate cleanly: the caller then decodes the whole image with
+/// the `tiff` crate, which keeps its leniency and its error messages for
+/// damaged or unusual streams (and costs time only for those).
 pub(super) fn decode(file: &[u8], layout: &StripLayout) -> Option<Result<Samples>> {
     let geo = layout.check()?;
-    Some(match layout.bits {
-        8 => decode_typed::<u8>(file, layout, &geo).map(Samples::U8),
-        _ => decode_typed::<u16>(file, layout, &geo).map(Samples::U16),
-    })
+    match layout.bits {
+        8 => decode_typed::<u8>(file, layout, &geo).map(|v| v.map(Samples::U8)),
+        _ => decode_typed::<u16>(file, layout, &geo).map(|v| v.map(Samples::U16)),
+    }
+    .transpose()
 }
 
 /// A sample type the strips decode into.
@@ -133,7 +137,11 @@ impl Sample for u16 {
     }
 }
 
-fn decode_typed<T: Sample>(file: &[u8], layout: &StripLayout, geo: &Geometry) -> Result<Vec<T>> {
+fn decode_typed<T: Sample>(
+    file: &[u8],
+    layout: &StripLayout,
+    geo: &Geometry,
+) -> Result<Option<Vec<T>>> {
     let mut out: Vec<T> = Vec::new();
     out.try_reserve_exact(geo.total).map_err(|_| {
         Error::OutOfMemory(format!(
@@ -153,8 +161,7 @@ fn decode_typed<T: Sample>(file: &[u8], layout: &StripLayout, geo: &Geometry) ->
         let end = (start + strip_samples).min((plane + 1) * geo.plane_samples);
         let dst = &mut out[start..end];
 
-        // A strip that runs past the end of the file gets what is there and
-        // fails below if that is not enough.
+        // A strip that runs past the end of the file gets what is there.
         let from = usize::try_from(offset)
             .unwrap_or(usize::MAX)
             .min(file.len());
@@ -163,13 +170,9 @@ fn decode_typed<T: Sample>(file: &[u8], layout: &StripLayout, geo: &Geometry) ->
             .min(file.len());
         let src = &file[from..to];
 
-        inflate(src, bytemuck::cast_slice_mut(dst)).map_err(|why| {
-            Error::Malformed(format!(
-                "TIFF strip {} of {}: {why}",
-                i + 1,
-                layout.offsets.len()
-            ))
-        })?;
+        if !inflate(src, bytemuck::cast_slice_mut(dst)) {
+            return Ok(None);
+        }
 
         fix_rows(
             dst,
@@ -179,7 +182,7 @@ fn decode_typed<T: Sample>(file: &[u8], layout: &StripLayout, geo: &Geometry) ->
             layout.horizontal_predictor,
         );
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
 /// Convert stored byte order to native and undo horizontal differencing,
@@ -229,30 +232,21 @@ fn undo_predictor<T: Sample, const N: usize>(
 }
 
 /// Inflate one zlib stream (TIFF compression 8 and 32946) to fill `dst`.
-/// Data past what the strip needs is ignored, as by libtiff and the `tiff`
-/// crate; the Adler-32 checksum is then not reached, otherwise it is
-/// verified. Unlike the `tiff` crate (which reads past StripByteCounts until
-/// the stream ends), a strip gets only its declared bytes, as in libtiff.
-fn inflate(src: &[u8], dst: &mut [u8]) -> std::result::Result<(), String> {
+/// A stream that ends with the strip has its Adler-32 checksum verified;
+/// data past what the strip needs (encoded padding rows) is ignored
+/// unverified, as in libtiff. `false`: damaged, too short, or not accepted
+/// by fdeflate.
+fn inflate(src: &[u8], dst: &mut [u8]) -> bool {
     let mut d = fdeflate::Decompressor::new();
     let (mut read, mut written) = (0, 0);
-    while written < dst.len() && !d.is_done() {
-        let (r, w) = d
-            .read(&src[read..], dst, written, true)
-            .map_err(|e| format!("damaged ZIP data ({e:?})"))?;
-        if r == 0 && w == 0 {
-            break;
+    while !d.is_done() {
+        match d.read(&src[read..], dst, written, true) {
+            Ok((0, 0)) => break,
+            Ok((r, w)) => (read, written) = (read + r, written + w),
+            Err(_) => return false,
         }
-        read += r;
-        written += w;
     }
-    if written < dst.len() {
-        return Err(format!(
-            "ZIP data ends after {written} of {} bytes",
-            dst.len()
-        ));
-    }
-    Ok(())
+    written == dst.len()
 }
 
 #[cfg(test)]
@@ -305,28 +299,41 @@ mod tests {
         assert!(layout(16, 5, true, false).check().is_none());
     }
 
-    #[test]
-    fn short_or_damaged_strips_are_errors() {
-        let mut out = [0u8; 16];
-        assert!(inflate(&[], &mut out).is_err());
-        assert!(inflate(&[0x78, 0x9c, 0xff, 0xff], &mut out).is_err());
-        // A valid stream that is too short for the strip.
+    fn zlib(data: &[u8]) -> Vec<u8> {
         use std::io::Write as _;
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(&[7; 15]).unwrap();
-        let short = z.finish().unwrap();
-        assert!(inflate(&short, &mut out).is_err());
+        z.write_all(data).unwrap();
+        z.finish().unwrap()
+    }
+
+    #[test]
+    fn short_or_damaged_strips_are_rejected() {
+        let mut out = [0u8; 16];
+        assert!(!inflate(&[], &mut out));
+        assert!(!inflate(&[0x78, 0x9c, 0xff, 0xff], &mut out));
+        // A valid stream that is too short for the strip.
+        assert!(!inflate(&zlib(&[7; 15]), &mut out));
         // Too long is fine: the strip takes what it needs.
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(&[7; 40]).unwrap();
-        inflate(&z.finish().unwrap(), &mut out).unwrap();
+        assert!(inflate(&zlib(&[7; 40]), &mut out));
         assert_eq!(out, [7; 16]);
-        // A flipped checksum is detected when the stream ends in the strip.
-        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(&[7; 16]).unwrap();
-        let mut bad = z.finish().unwrap();
-        *bad.last_mut().unwrap() ^= 1;
-        assert!(inflate(&bad, &mut out).is_err());
+    }
+
+    #[test]
+    fn checksum_is_verified_when_the_stream_fills_the_strip_exactly() {
+        // Noise from a 16-letter alphabet: Huffman-coded, not stored.
+        let mut x = 1u32;
+        let data: Vec<u8> = (0..200_000)
+            .map(|_| {
+                x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (x >> 28) as u8
+            })
+            .collect();
+        let mut out = vec![0u8; data.len()];
+        let mut good = zlib(&data);
+        assert!(inflate(&good, &mut out));
+        assert_eq!(out, data);
+        *good.last_mut().unwrap() ^= 1;
+        assert!(!inflate(&good, &mut out));
     }
 
     use proptest::prelude::*;

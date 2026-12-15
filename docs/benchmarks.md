@@ -183,9 +183,11 @@ so before and after runs were interleaved. Input: synthetic 6000×4000
 16-bit RGB (`photo_like`), ZIP (zlib level 6) with the horizontal
 predictor, 28 rows per strip: 115 MB, 80 % of the uncompressed size.
 Lightroom's ZIP exports of real 24 MP photos are 80–110 MB. Reproduce
-with `pixelpareto bench --suite decode` (native) and
-`scripts/bench-wasm.mjs <wasm> <zip.tif> 1 3 '{"effort":"fast"}'`
-(column "decode ms").
+with `pixelpareto bench --suite decode` (native: median of `decode()`)
+and `node scripts/bench-wasm.mjs <wasm> <zip.tif> 1 3 '{"effort":"fast"}'`
+on a `gen-fixture --compression zip` file (WASM: mean of the pipeline's
+decode stage, column "decode ms"). "Before" is the same build with the
+fast path disabled.
 
 | ZIP + predictor, 24 MP 16-bit | before | after |
 |---|---:|---:|
@@ -209,9 +211,10 @@ and per-strip reader setup and copies the rest. The fast path
 (decisions.md #12) removes the copies and replaces the predictor with a
 plain `u16` loop (19–39 ms native, 37–40 ms WASM). Inflate remains, and
 it is the floor: on literal-heavy 16-bit data every pure-Rust inflater
-needs roughly one table lookup per output byte. Inflate alone, one call
-per strip straight into the final buffer (scratch harness, same 143
-strips):
+needs roughly one table lookup per output byte. Inflate alone into the
+final buffer, per strip (scratch harness, same 143 strips; flate2 streams
+through its window and copies out, zune-inflate returns a `Vec` that is
+copied):
 
 | inflater | native | WASM |
 |---|---:|---:|

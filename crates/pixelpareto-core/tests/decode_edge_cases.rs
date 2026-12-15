@@ -505,8 +505,9 @@ fn damaged_zip_tiffs_never_panic() {
 /// pixel stride is 5. Must not take the ZIP fast path with stride 4.
 #[test]
 fn zip_with_more_extra_samples_than_reported_decodes_correctly() {
-    use std::io::Write as _;
-    let (w, h, spp) = (4u32, 2u32, 5usize);
+    use tiff::encoder::{Compression, DeflateLevel, TiffEncoder, colortype::RGB16};
+    use tiff::tags::ExtraSamples;
+    let (w, h) = (4u32, 2u32);
     let mut px = Vec::new();
     let mut rgb = Vec::new();
     for i in 0..(w * h) as u16 {
@@ -514,42 +515,53 @@ fn zip_with_more_extra_samples_than_reported_decodes_correctly() {
         px.extend(p);
         rgb.extend(&p[..3]);
     }
-    let raw: Vec<u8> = px.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    z.write_all(&raw).unwrap();
-    let strip = z.finish().unwrap();
+    let mut f = std::io::Cursor::new(Vec::new());
+    let mut enc = TiffEncoder::new(&mut f)
+        .unwrap()
+        .with_compression(Compression::Deflate(DeflateLevel::Balanced));
+    let mut image = enc.new_image::<RGB16>(w, h).unwrap();
+    image
+        .extra_samples(&[ExtraSamples::UnassociatedAlpha, ExtraSamples::Unspecified])
+        .unwrap();
+    image.write_data(&px).unwrap();
 
-    // Little-endian TIFF: header, IFD (10 entries), BitsPerSample array, strip.
-    let ifd_len = 2 + 10 * 12 + 4;
-    let bps_at = 8 + ifd_len as u32;
-    let strip_at = bps_at + 2 * spp as u32;
-    let mut f = b"II*\0".to_vec();
-    f.extend(8u32.to_le_bytes());
-    f.extend(10u16.to_le_bytes());
-    for (tag, typ, count, value) in [
-        (256u16, 4u16, 1u32, w),
-        (257, 4, 1, h),
-        (258, 3, spp as u32, bps_at),
-        (259, 3, 1, 8),
-        (262, 3, 1, 2),
-        (273, 4, 1, strip_at),
-        (277, 3, 1, spp as u32),
-        (278, 4, 1, h),
-        (279, 4, 1, strip.len() as u32),
-        (338, 3, 2, 2), // ExtraSamples [2, 0], inline
-    ] {
-        f.extend(tag.to_le_bytes());
-        f.extend(typ.to_le_bytes());
-        f.extend(count.to_le_bytes());
-        f.extend(value.to_le_bytes());
-    }
-    f.extend(0u32.to_le_bytes());
-    for _ in 0..spp {
-        f.extend(16u16.to_le_bytes());
-    }
-    f.extend(&strip);
-
-    let d = decode(&f).unwrap();
+    let d = decode(f.get_ref()).unwrap();
     assert_eq!(d.channels, 3);
     assert!(d.samples == Samples::U16(rgb));
+}
+
+/// Set a single inline LONG/SHORT value in IFD0 of a little-endian TIFF.
+fn patch_tag(f: &mut [u8], tag: u16, value: u32) {
+    let ifd = u32::from_le_bytes(f[4..8].try_into().unwrap()) as usize;
+    let n = u16::from_le_bytes(f[ifd..ifd + 2].try_into().unwrap()) as usize;
+    let e = (0..n)
+        .map(|i| ifd + 2 + 12 * i)
+        .find(|&e| u16::from_le_bytes(f[e..e + 2].try_into().unwrap()) == tag)
+        .unwrap();
+    assert_eq!(u16::from_le_bytes(f[e + 2..e + 4].try_into().unwrap()), 4);
+    f[e + 8..e + 12].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Streams the fast path does not take (fdeflate rejects them, or the strip
+/// byte count is wrong) fall back to the tiff crate, which decodes them.
+#[test]
+fn zip_streams_the_fast_path_rejects_fall_back_to_the_tiff_crate() {
+    let img = photo_like(1, 1, 1).to_gray().to_8bit();
+    let good = zip_tiff(&img, false);
+    // StripByteCounts 0 (Lightroom never writes this; the tiff crate reads on).
+    let mut zero = good.clone();
+    patch_tag(&mut zero, 279, 0);
+    assert!(decode(&zero).unwrap().samples == img.samples);
+    // A valid stream fdeflate 0.3.7 rejects: an empty dynamic block (only
+    // end-of-block), then a stored block with the pixel.
+    let stream = [
+        0x78, 0x01, 0x04, 0xc0, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xff, 0x6b, 0x04, 0x01,
+        0x00, 0xfe, 0xff, 0x2a, 0x00, 0x2b, 0x00, 0x2b,
+    ];
+    let mut odd = good.clone();
+    let end = odd.len() as u32;
+    patch_tag(&mut odd, 273, end);
+    patch_tag(&mut odd, 279, stream.len() as u32);
+    odd.extend(stream);
+    assert_eq!(decode(&odd).unwrap().samples, Samples::U8(vec![42]));
 }

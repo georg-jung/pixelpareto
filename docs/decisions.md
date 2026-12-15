@@ -234,7 +234,9 @@ sample and consistent strip tables (what Lightroom writes) are decoded by
 straight into its place in the final sample buffer, then fixes byte order
 and undoes the predictor in one pass while the strip is in cache.
 Everything else (tiles, LZW, PackBits, WhiteIsZero, odd tables) still goes
-through the `tiff` crate.
+through the `tiff` crate, and so does the whole image if any strip does
+not inflate cleanly: damaged and unusual streams keep the old behavior
+and messages, at the cost of decoding twice.
 
 **Why.** The `tiff` crate inflates through flate2's streaming reader
 (miniz_oxide with a 32 KB ring window, copied out) and undoes the
