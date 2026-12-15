@@ -632,7 +632,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const phase = ctrl.phase;
     const g = group(phase);
     // A scan can finish within one frame, so a new plan is told by its summary, not the phase.
-    const newPlan = phase === 'ready' && !!ctrl.summary && ctrl.summary !== lastSummary;
+    const newPlan = phase === 'ready' && ctrl.summary !== lastSummary;
     // A new plan (rescan) rebuilds the plan view; otherwise views persist within their group.
     if (!current || current.key !== g.key || newPlan) {
       // Re-planned in place (changed options in the sidebar): focus stays in
@@ -654,7 +654,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         )?.focus();
       }
     }
-    if (ctrl.summary && (newPlan || (phase === 'ready' && phase !== lastPhase))) {
+    if (newPlan && ctrl.summary) {
       announce(`${fmt.plural(ctrl.summary.toConvert, 'image')} to convert.`);
     }
     if (phase !== lastPhase) {

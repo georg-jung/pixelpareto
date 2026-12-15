@@ -246,7 +246,6 @@ export class BatchController {
     // Another folder: the old plan must not stay on screen while it is read.
     this.items = [];
     this.summary = null;
-    this.dirs = [];
     await this.rescan(prefs);
   }
 
@@ -263,7 +262,6 @@ export class BatchController {
     if (this.phase !== 'ready' && this.phase !== 'scanning') {
       this.items = [];
       this.summary = null;
-      this.dirs = [];
     }
     this.phase = 'scanning';
     this.notice = null;
@@ -285,7 +283,6 @@ export class BatchController {
       const err = classifyFsError(e);
       this.items = [];
       this.summary = null;
-      this.dirs = [];
       this.phase = 'empty';
       this.notice =
         err.kind === 'permission'
