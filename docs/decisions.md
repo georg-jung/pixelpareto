@@ -268,16 +268,6 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   copies quality, target, chroma, progressive, effort and color into the
   settings panel; metadata settings always come from the panel.
 
-## 12. Things deliberately not done
-
-From a literature review (2026-12): learned pre-filters and denoising
-(change the photograph), arithmetic coding and 12-bit JPEG (not decodable by
-browsers/common viewers), XYB JPEG (needs ICC-aware decoders), Guetzli-style
-per-image table search (slow, metric-optimized), decoder-side deblocking (we
-don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
-low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
-benchmark.
-
 ## 12. ZIP TIFFs: own strip decoder in front of the `tiff` crate
 
 **Decision.** Striped Deflate ("ZIP") TIFFs with 8/16-bit unsigned samples,
@@ -309,3 +299,93 @@ so it would not raise batch throughput, and WASM has no threads
 (decision 8). LZW is not on the fast path: expanding the codes dominates
 there and the path measured no gain in WASM; Lightroom does not offer LZW
 at 16 bit.
+
+## 13. Worker memory budget: admission per file, a fresh worker per file
+
+**Decision.** The web app does not size its worker pool up front. Shortly
+before a file is dispatched, its header is read for the pixel count
+(`web/src/batch/dimensions.ts`: classic TIFF and PNG; a few files ahead),
+and `web/src/batch/memory.ts` estimates the peak WASM memory of converting
+it (more with measurement or target search, which keep the pixels). The pool
+(`web/src/batch/pool.ts`) starts the file only while the estimates of all
+running files fit max(1 GiB, half of `navigator.deviceMemory`) (8 GB
+assumed when the browser does not say; Chrome reports at most 8, so the
+budget is at most 4 GiB). The worker count is only the upper bound: cores
+− 1, at most 6, in auto mode, or the user's choice.
+
+- **A fresh worker per file.** WASM memory never shrinks, and terminating
+  the worker is the only way to give it back. Every file runs on a new
+  worker (the module is compiled once on the main thread), which is
+  terminated afterwards. Nothing is held between files, so the estimate of
+  a file is all the accounting there is.
+- **No deadlock, no starvation.** A file that does not fit stays at the
+  head of the queue; smaller files do not overtake it. Once nothing else
+  runs, it starts alone, even if it exceeds the budget on its own.
+- **Unknown dimensions.** A file whose header is unreadable (also BigTIFF)
+  runs alone: its estimate is infinite. The size used is the file's size at
+  that read, not at the scan. Header reads have no timeout, like the
+  conversion's own read of the same file: if storage stops responding,
+  Cancel ends the batch.
+
+**Why.** Before, the pool was sized once for the largest of the 16 largest
+files *by byte size*. A highly compressible 100 MP panorama of 6 MB among
+sixteen 144 MB 24 MP TIFFs was never sampled, so the pool ran 6 workers
+where a pool sized for the panorama would have had 3. But sizing for the
+largest image would have slowed every other file of a mixed batch to that
+pool size. Admission per file is both safe and faster: the 24 MP photos
+run at the full worker count, and only while the panorama runs do fewer
+files run alongside it, when memory requires (`web/test/unit/admission.test.ts`,
+"mixed batch": 10 workers, 4 GiB, the panorama with 8 others).
+
+**Why not reuse workers.** A reused instance keeps its largest file's
+memory and fragments: converting alternating 144 MB and 115 MB 24 MP TIFFs
+grows it 322 → 322 → 459 MiB, and after a 100 MP panorama it stays at
+1250 MiB for every later file. Reuse therefore needs high-water tracking,
+recycling and eviction heuristics, and estimates that cover the fragmented
+state. Starting a worker costs ~6 ms in Chromium; with the memory setup a
+fresh instance pays again, a 24 MP conversion took 0–6 % longer one at a
+time, and a batch of 12 real 24 MP exports on 4 workers took the same time
+(16.3 s) either way. Only very small images (< 1 MP) are ~10–15 % slower.
+
+**Calibration** (`scripts/measure-wasm-memory.mjs`, fresh instance per
+file, Node/V8; synthetic fixtures from `pixelpareto gen-fixture` plus flat,
+highly compressible TIFFs; default settings, target SSIMULACRA2 85):
+
+| Input (16-bit RGB unless noted) | Plain | Measure | Target | Estimate plain / measured |
+|---|---:|---:|---:|---:|
+| 6 MP, ZIP 29 MB | 110 MiB | 255 MiB | 267 MiB | 122 / 282 MiB |
+| 24 MP, flat, ZIP 0.4 MB | 296 MiB | 626 MiB | — | 346 / 746 MiB |
+| 24 MP, 8-bit, raw 72 MB | 230 MiB | — | — | 346 MiB |
+| 24 MP, raw 144 MB (also 12 real exports: 314–322 MiB) | 322 MiB | 656 MiB | 697 MiB | 346 / 746 MiB |
+| 50 MP, ZIP 238 MB | 610 MiB | — | — | 668 MiB |
+| 100 MP, flat, ZIP 6 MB / ZIP 471 MB | 1208 / 1214 MiB | 1737 MiB | — | 1288 / 2703 MiB |
+
+Model: plain 48 MiB + 13 B/px; measurement or target search 128 MiB + 27
+B/px (one estimate for both: they differ by ~6 %, and the number of photos
+that fit is the same). With the default 4 GiB budget the 6-worker cap is reached
+by plain 24 MP conversions (11 would fit), 5 run with measurement or a
+target. A 100 MP panorama fits next to 8 plain 24 MP photos, so the cap,
+not memory, limits such a batch; budgets of 2 GiB (4 GB devices) or
+larger panoramas throttle. Progressive mode,
+effort, quality 99 and conversion to sRGB left the 24 MP peak at 322 MiB;
+forced 4:2:0 lowers it to 289 MiB.
+
+For ordinary exports the input size barely matters: the input buffer is
+released after decoding and its space reused (0.4 MB vs 144 MB file: 296
+vs 322 MiB). A file much larger than its pixels (layered or multi-page
+TIFF; the decoder reads only IFD0) or with an alpha channel is different:
+while decoding, the whole file and the decoded 16-bit samples are in
+memory, RGB (6 B/px) or RGBA (8 B/px) plus its alpha-flattened RGB copy
+(6 B/px). The estimate is therefore at least BASE + file size + 6 B/px, or
+14 B/px with alpha (the header reader reports TIFF SamplesPerPixel 2 or ≥ 4
+and PNG color types 4 and 6 as alpha).
+
+## 14. Things deliberately not done
+
+From a literature review (2026-12): learned pre-filters and denoising
+(change the photograph), arithmetic coding and 12-bit JPEG (not decodable by
+browsers/common viewers), XYB JPEG (needs ICC-aware decoders), Guetzli-style
+per-image table search (slow, metric-optimized), decoder-side deblocking (we
+don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
+low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
+benchmark.

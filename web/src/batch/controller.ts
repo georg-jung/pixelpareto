@@ -24,7 +24,8 @@ import type { Settings } from '../settings/model';
 import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
-import { readPixelCount } from './dimensions';
+import { readImageInfo } from './dimensions';
+import { estimateJobBytes, isMeasured } from './memory';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
@@ -80,7 +81,6 @@ export interface PlanSummary {
   /** Other files in the folder(s) (existing JPEGs, sidecars, ...). */
   ignored: number;
   totalInputBytes: number;
-  largestInputPixels: number;
 }
 
 export interface Stats {
@@ -114,8 +114,10 @@ export type LockFn = () => Promise<(() => void) | null>;
 
 export interface ControllerDeps {
   createWorker: () => ConvertWorker;
-  /** Pool size from the estimated largest image in the plan. */
-  poolSize: (largestInputPixels: number) => number;
+  /** Most files converted at once (read when a run starts and on resizePool()). */
+  poolSize: () => number;
+  /** Peak WASM memory all running conversions together may need. Default: unlimited. */
+  budgetBytes?: number;
   now?: () => number;
   acquireLock?: LockFn;
 }
@@ -147,28 +149,22 @@ interface Completion {
 
 const THROUGHPUT_WINDOW_MS = 60_000;
 
-/** Sample at most 4 MiB per plan. Slow or unreadable files must not stall planning. */
-async function largestInputPixels(adapter: DirectoryAdapter, items: BatchItem[]): Promise<number> {
-  const sample = items
-    .filter((i) => i.action !== 'skip')
-    .sort((a, b) => b.inputBytes - a.inputBytes)
-    .slice(0, 16);
-  let largest = 0;
-  const probes = sample.map(async (i) => {
-    try {
-      const count = await readPixelCount(await adapter.getFile(i.dir, i.input));
-      if (count !== null) largest = Math.max(largest, count);
-    } catch {
-      // Conversion handles any file access errors that persist.
-    }
-  });
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, 1000);
-  });
-  await Promise.race([Promise.all(probes), timeout]).finally(() => clearTimeout(timer));
-  // Without readable dimensions assume uncompressed 16-bit RGB.
-  return largest || (sample[0]?.inputBytes ?? 0) / 6;
+/** Queued files whose dimensions are read ahead of dispatch. */
+const DIMENSIONS_LOOKAHEAD = 4;
+
+/**
+ * Estimated peak WASM memory of converting this file, from its header and
+ * current size (it may have changed since the scan). Unknown dimensions
+ * (unreadable header): Infinity, so the file runs alone.
+ */
+async function estimateFile(adapter: DirectoryAdapter, item: BatchItem, measured: boolean): Promise<number> {
+  try {
+    const file = await adapter.getFile(item.dir, item.input);
+    const info = await readImageInfo(file);
+    return info ? estimateJobBytes(info.pixels, measured, file.size, info.alpha) : Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
 }
 
 export class BatchController {
@@ -193,6 +189,8 @@ export class BatchController {
   /** Settings of the current run (Continue and Retry reuse them). */
   private runSettings: Settings | null = null;
   private queue: number[] = [];
+  /** Estimated memory per file, from headers read shortly before dispatch (an object while reading), per run. */
+  private costs = new Map<number, number | object>();
   private pool: WorkerPool<BatchItem> | null = null;
   private releaseLock: (() => void) | null = null;
   private completions: Completion[] = [];
@@ -266,8 +264,6 @@ export class BatchController {
       const listings = await adapter.enumerate(options.recursive);
       if (token !== this.scanToken || this.adapter !== adapter) return;
       const { items, summary } = this.buildPlan(adapter, listings, options);
-      summary.largestInputPixels = await largestInputPixels(adapter, items);
-      if (token !== this.scanToken || this.adapter !== adapter) return;
       this.dirs = listings.map((l) => l.path);
       this.items = items;
       this.summary = summary;
@@ -301,7 +297,6 @@ export class BatchController {
       renamed: 0,
       ignored: 0,
       totalInputBytes: 0,
-      largestInputPixels: 0,
     };
     for (const l of listings) {
       const planned = plan(l.names, options.existingPolicy, l.dirs);
@@ -398,6 +393,7 @@ export class BatchController {
       item.error = null;
       item.fraction = 0;
       this.queue.push(item.id);
+      this.costs.delete(item.id); // the file may have been fixed: read its header again
     }
     if (this.phase === 'paused') {
       this.changed();
@@ -420,6 +416,8 @@ export class BatchController {
   private async begin(previous: Phase, cleanStale: boolean, rollback?: () => void): Promise<void> {
     const adapter = this.adapter as DirectoryAdapter;
     const run = ++this.runId;
+    // Files can change between runs: read their headers again.
+    this.costs.clear();
     this.phase = 'starting';
     this.pauseReason = null;
     this.notice = null;
@@ -480,12 +478,17 @@ export class BatchController {
   }
 
   private ensurePool(): WorkerPool<BatchItem> {
-    const size = this.deps.poolSize(this.summary?.largestInputPixels ?? 0);
+    const size = this.deps.poolSize();
     if (!this.pool) {
       this.pool = new WorkerPool<BatchItem>({
         size,
+        budgetBytes: this.deps.budgetBytes,
+        cost: (item) => {
+          const cost = this.costs.get(item.id);
+          return typeof cost === 'number' ? cost : Number.POSITIVE_INFINITY;
+        },
         createWorker: this.deps.createWorker,
-        next: () => this.nextItem(),
+        next: (fits) => this.nextItem(fits),
         run: (item, worker, signal) => this.process(item, worker, signal),
         onDrain: () => this.onDrain(),
         onError: (item, e) => {
@@ -504,16 +507,48 @@ export class BatchController {
 
   /** Apply a changed worker count to a running batch. */
   resizePool(): void {
-    this.pool?.resize(this.deps.poolSize(this.summary?.largestInputPixels ?? 0));
+    this.pool?.resize(this.deps.poolSize());
   }
 
-  private nextItem(): BatchItem | undefined {
+  /**
+   * The next queued file, once its dimensions are known and it fits the
+   * memory budget. Header reads run a few files ahead; the pool is pumped
+   * again when one settles. A file that does not fit stays at the head of
+   * the queue, so nothing overtakes it.
+   */
+  private nextItem(fits: (cost: number) => boolean): BatchItem | undefined {
     if (this.phase !== 'running') return undefined;
     for (;;) {
-      const id = this.queue.shift();
+      const id = this.queue[0];
       if (id === undefined) return undefined;
       const item = this.items[id];
-      if (item && item.status === 'queued') return item;
+      if (item && item.status === 'queued') break;
+      this.queue.shift();
+    }
+    this.probeAhead();
+    const id = this.queue[0] as number;
+    const cost = this.costs.get(id);
+    if (typeof cost !== 'number' || !fits(cost)) return undefined;
+    this.queue.shift();
+    return this.items[id];
+  }
+
+  private probeAhead(): void {
+    const adapter = this.adapter;
+    const settings = this.runSettings;
+    if (!adapter || !settings) return;
+    const run = this.runId;
+    for (const id of this.queue.slice(0, DIMENSIONS_LOOKAHEAD)) {
+      const item = this.items[id];
+      if (item?.status !== 'queued' || this.costs.has(id)) continue;
+      const reading = {}; // marks this read; a newer read or a cleared entry replaces it
+      this.costs.set(id, reading);
+      void estimateFile(adapter, item, isMeasured(settings)).then((cost) => {
+        // Ignore reads of an older run, or ones whose entry was cleared or re-read meanwhile (resume, retry).
+        if (run !== this.runId || this.costs.get(id) !== reading) return;
+        this.costs.set(id, cost);
+        if (this.phase === 'running') this.pool?.pump();
+      });
     }
   }
 
@@ -522,7 +557,6 @@ export class BatchController {
     if (this.phase === 'running' && this.queue.length === 0) {
       this.phase = 'finished';
       this.stopClock();
-      this.pool?.releaseIdle();
       this.unlock();
       this.changed();
     }
@@ -682,6 +716,8 @@ export class BatchController {
         this.changed();
         return;
       }
+      // Header reads failed without access; read the waiting files' headers again.
+      for (const id of this.queue) this.costs.delete(id);
     }
     this.notice = null;
     this.phase = 'running';
