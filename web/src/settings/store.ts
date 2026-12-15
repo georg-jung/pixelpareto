@@ -2,8 +2,8 @@
  * Persistence of settings and preferences in localStorage.
  *
  * Only encoder settings and UI preferences are stored. Never file names,
- * folder names, thumbnails or image data. Replace is destructive, so we
- * save Skip instead and also read Replace as Skip from older versions.
+ * folder names, thumbnails or image data. A restored Replace is
+ * confirmed in the UI before it overwrites anything (see app.ts).
  */
 
 import {
@@ -45,10 +45,6 @@ export function parseStored(text: string | null): Stored {
   return migrate(raw);
 }
 
-function storedPrefs({ workers, existingPolicy, recursive }: Prefs): Prefs {
-  return { workers, existingPolicy: existingPolicy === 'replace' ? 'skip' : existingPolicy, recursive };
-}
-
 /** Bring any stored shape to the current version. */
 export function migrate(raw: unknown): Stored {
   if (typeof raw !== 'object' || raw === null) {
@@ -56,17 +52,18 @@ export function migrate(raw: unknown): Stored {
   }
   const r = raw as Record<string, unknown>;
   if (r.version === STORAGE_VERSION) {
-    return { settings: sanitizeSettings(r.settings), prefs: storedPrefs(sanitizePrefs(r.prefs)) };
+    return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
   }
   // Unknown (e.g. newer) versions: do not guess, start from defaults.
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 
 export function serialize(s: Stored): string {
+  const { workers, existingPolicy, recursive } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: storedPrefs(s.prefs),
+    prefs: { workers, existingPolicy, recursive },
   });
 }
 

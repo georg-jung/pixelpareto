@@ -93,6 +93,8 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   await openFolder(page, 'again');
   await expect(page.locator('.fact-main .fact-n')).toHaveText('0');
   await expect(page.getByText('Every source image in this folder already has its JPEG')).toBeVisible();
+  await expect(page.getByText('To convert them again, choose Replace')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
 
   await setStoredPrefs(page, { existingPolicy: 'keepBoth' });
   await openFolder(page, 'again');
@@ -110,13 +112,48 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   const start = page.locator('#start');
   await expect(start).toHaveText('Replace 2 JPEGs and start');
   await expect(start).toHaveClass(/btn-danger/);
+  // Replace chosen in the panel during this visit: no confirmation.
   await start.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
-  expect(await hashFile(page, 'again', 'a.jpg')).not.toEqual(oldHash);
+  const replacedHash = await hashFile(page, 'again', 'a.jpg');
+  expect(replacedHash).not.toEqual(oldHash);
   expect((await listFolder(page, 'again')).length).toBe(6);
 
+  // Replace is remembered; restored from storage it is confirmed once.
   await page.reload();
-  await expect(policy.getByRole('radio', { name: 'Skip' })).toBeChecked();
+  await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
+  await expect(policy.getByRole('radio', { name: 'Replace' })).toBeChecked();
+  // Another quality, so the replaced JPEG differs.
+  await setStoredPrefs(page, { existingPolicy: 'replace' }, { quality: 60 });
+  await openFolder(page, 'again');
+  await expect(start).toHaveText('Replace 2 JPEGs and start');
+  await expect(start).toHaveClass(/btn-danger/);
+  await start.click();
+  const dialog = page.getByRole('dialog', { name: 'Replace existing JPEGs?' });
+  await expect(dialog).toContainText('2 existing JPEGs in this folder will be overwritten');
+  const confirm = dialog.getByRole('button', { name: 'Replace and start' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'ready');
+  expect(await hashFile(page, 'again', 'a.jpg')).toEqual(replacedHash);
+
+  await start.click();
+  await expect(confirm).toBeDisabled();
+  await expect(confirm).toBeEnabled({ timeout: 3000 });
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });
+  expect(await hashFile(page, 'again', 'a.jpg')).not.toEqual(replacedHash);
+  expect((await listFolder(page, 'again')).length).toBe(6);
+
+  // Confirmed for the rest of this visit: no second dialog.
+  await openFolder(page, 'again');
+  await expect(start).toHaveText('Replace 2 JPEGs and start');
+  await start.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });
 });
 
 test('Start distinguishes an empty leftover from one existing JPEG', async ({ page }) => {

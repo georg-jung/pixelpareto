@@ -119,26 +119,18 @@ describe('settings model', () => {
 });
 
 describe('settings store', () => {
-  it.each([
-    ['replace', 'skip'],
-    ['keepBoth', 'keepBoth'],
-    ['skip', 'skip'],
-  ] as const)('stores and restores %s as %s', (existingPolicy, expected) => {
+  it.each(['replace', 'keepBoth', 'skip'] as const)('stores and restores %s', (existingPolicy) => {
     const prefs = { workers: 3, existingPolicy, recursive: true };
     const text = serialize({ settings: defaultSettings(), prefs });
-    const stored = { ...prefs, existingPolicy: expected };
-    expect(JSON.parse(text).prefs).toEqual(stored);
-    expect(parseStored(text).prefs).toEqual(stored);
-    expect(prefs.existingPolicy).toBe(existingPolicy);
+    expect(JSON.parse(text).prefs).toEqual(prefs);
+    expect(parseStored(text).prefs).toEqual(prefs);
   });
 
-  it('loads Replace from older v1 documents as Skip without losing other preferences', () => {
-    const prefs = { workers: 2, existingPolicy: 'replace', recursive: true };
-    const text = JSON.stringify({ version: 1, settings: { quality: 70 }, prefs });
-    expect(parseStored(text)).toMatchObject({
-      settings: { quality: 70 },
-      prefs: { ...prefs, existingPolicy: 'skip' },
-    });
+  it('round-trips Replace through storage', () => {
+    const st = new MemStorage();
+    const prefs = { workers: 'auto' as const, existingPolicy: 'replace' as const, recursive: false };
+    save({ settings: defaultSettings(), prefs }, st);
+    expect(load(st).prefs).toEqual(prefs);
   });
 
   it('round-trips through storage', () => {
