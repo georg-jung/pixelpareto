@@ -309,3 +309,27 @@ so it would not raise batch throughput, and WASM has no threads
 (decision 8). LZW is not on the fast path: expanding the codes dominates
 there and the path measured no gain in WASM; Lightroom does not offer LZW
 at 16 bit.
+
+## 13. Benchmark method: per-image BD-rate, every encoder as a process
+
+`pixelpareto bench --suite pareto` (docs/benchmarks.md, "Method") compares
+encoders per image and aggregates afterwards. Averaging scores and sizes
+over images first, as the first version did, lets large or easy images
+dominate and hides images where an encoder loses; per-image Bjøntegaard
+rates give a distribution (median, percentiles, bootstrap CIs, share won,
+worst case). Choices:
+
+- **Piecewise-linear log-rate interpolation**, not the classic cubic fit:
+  with 12 points per curve the error is small, it cannot overshoot, and it
+  matches the earlier trellis comparison.
+- **Rate–quality frontier** before interpolating: a point that costs more
+  bits but scores lower is dropped, so log-rate is a function of the score.
+- **External tools from `PATH`**, skipped with a note when missing: no
+  encoder is vendored or linked, licenses stay separate, and CI needs none
+  of them (the math is unit-tested).
+- **zenjpeg runs as a process too** (`pixelpareto bench-encode`), reading a
+  PPM like the external encoders, so wall time and peak memory
+  (`/usr/bin/time`) are measured the same way for all.
+- **jpegli gets 16-bit input** (16-bit PPM), MozJPEG and libjpeg-turbo the
+  8-bit rounding (they cannot take more); all are scored against the same
+  16-bit reference.

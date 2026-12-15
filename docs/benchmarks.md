@@ -8,12 +8,214 @@ Reproduce with `make bench` and `scripts/bench-wasm.mjs`.
 **Fair comparison.** Reducing a 144 MB uncompressed TIFF to a 5 MB JPEG is
 expected of any JPEG encoder and says nothing about efficiency. The
 comparisons below are between JPEG encoders **at equal measured quality**
-(SSIMULACRA2 against the 16-bit source), using the same chroma subsampling.
-libjpeg-turbo (`cjpeg -optimize -progressive`, the usual "conventional
-JPEG") receives the 8-bit rounding of the same image, since it cannot take
-16-bit input.
+(SSIMULACRA2 against the 16-bit source), using the same chroma subsampling,
+computed **per image** and only then aggregated.
 
-## Real Lightroom exports
+## Method (`pixelpareto bench --suite pareto`)
+
+Encoders, each run as its own process on a temporary PPM of the image
+(in one temporary directory, removed when the run ends):
+
+| encoder | invocation | input |
+|---|---|---|
+| zenjpeg balanced / fast | `pixelpareto bench-encode` (`convert`'s encoder settings: progressive "standard", AQ on) | 16-bit |
+| Google jpegli | `cjpegli IN OUT -q Q --chroma_subsampling=444\|420` (defaults: progressive level 2, AQ) | 16-bit PPM |
+| MozJPEG | `cjpeg -quality Q -sample 1x1\|2x2` (defaults: progressive, trellis, optimized Huffman) | 8-bit rounding |
+| libjpeg-turbo | `cjpeg -quality Q -optimize -progressive -sample 1x1\|2x2` | 8-bit rounding |
+
+- **Sweep:** qualities 60, 65, 70, 75, 80, 84, 87, 90, 92, 94, 96, 98 for
+  every encoder (quality numbers mean different things in each encoder;
+  only the measured score matters).
+- **Score:** SSIMULACRA2 of the JPEG decoded to 8 bits (zenjpeg's decoder by
+  default, libjpeg-turbo's `djpeg` with `--decoder djpeg`) against the
+  16-bit reference (8-bit sources: the 8-bit values).
+- **Per image:** each encoder's points are reduced to the rate–quality
+  frontier (more bits must buy a higher score), log(bits per pixel) is
+  interpolated linearly in SSIMULACRA2, and the Bjøntegaard delta rate is
+  the mean log-rate difference over the score range both encoders cover on
+  that image (at least 2 SSIMULACRA2 points wide; `--range LO:HI` narrows
+  it), as a percent.
+  Negative = the first encoder needs fewer bytes at equal score.
+  Piecewise-linear interpolation instead of the classic cubic fit: with 12
+  points per curve it is accurate and cannot overshoot.
+- **Aggregate over images:** median, mean, 10th/90th percentiles,
+  percentile-bootstrap 95 % confidence intervals of median and mean (10,000
+  resamples of the images, fixed seed), share of images won and lost, and
+  the worst single image.
+- **Cost:** wall time per encoder process (including reading its PPM
+  input and ~20 ms process start, which dominates on sub-megapixel images),
+  CPU time and peak resident memory from `/usr/bin/time` (Unix only).
+  zenjpeg's peak memory here includes holding the 16-bit input.
+- **Outputs** in `--out` (default `bench-results/`, git-ignored;
+  `points.csv` and `images.csv` are saved after every image, so a failed
+  run can still be re-analyzed with `--points`):
+  `summary.md` (no file names; safe to share for private photos),
+  `points.csv` (every encode), `bdrate.csv` (every image × comparison),
+  `images.csv` (index → file name: keep it private for private photos).
+
+Which zenjpeg trellis runs depends on image size (see "Encode speed"): below
+≈22 MP at 4:4:4 (all public-corpus images, and 4:2:0 up to ≈44 MP) zenjpeg
+uses its newer two-pass rate-distortion trellis; 24 MP 4:4:4 camera exports
+use the older single-pass trellis. Results on small public images therefore
+do not carry over one-to-one to 24 MP exports; the synthetic 24 MP run
+below covers that path.
+
+### Running it
+
+Tools: `cjpeg`/`djpeg` from libjpeg-turbo (most package managers), MozJPEG
+(Homebrew `mozjpeg` is keg-only: put `$(brew --prefix mozjpeg)/bin` on
+`PATH` or pass `--mozjpeg`), and `cjpegli` (build
+[google/jpegli](https://github.com/google/jpegli): `cmake -B build -G Ninja
+-DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && ninja -C build cjpegli`,
+then `--cjpegli build/tools/cjpegli`). A missing encoder is skipped and the
+report says so. MozJPEG and libjpeg-turbo both name their tool `cjpeg`; the
+suite tells them apart by `cjpeg -version`.
+
+```bash
+# Public corpus: Kodak (24) + CLIC 2020 professional validation (41), checksummed
+scripts/download-corpus.sh
+cargo run --release -p pixelpareto-cli -- bench --suite pareto --images corpus
+
+# Your own photos (TIFF/PNG, searched recursively; nothing is copied or uploaded)
+cargo run --release -p pixelpareto-cli -- bench --suite pareto --images ~/Pictures/exports-copy \
+    --out bench-results/private
+```
+
+Keep `--out` inside the git-ignored `bench-results/`, and use a separate
+folder per run: a new run overwrites `points.csv` there after its first
+image. Images are scored as sRGB code values: for Adobe RGB or ProPhoto
+exports the comparison stays fair across encoders, but the absolute scores
+are approximate (the app's `--to-srgb` conversion is not applied).
+For private photos, publish only `summary.md` (aggregates, no file names);
+`images.csv`, `points.csv` and `bdrate.csv` identify images by index and
+`images.csv` maps indices to file names.
+
+To compare another zenjpeg build, e.g. the SIMD trellis fork, build it in a
+scratch copy of this repository (the patch rewrites `Cargo.lock`) and pass
+it as an extra encoder:
+
+```bash
+git clone --depth 1 --branch perf/ac-trellis-simd https://github.com/georg-jung/zenjpeg /tmp/zenjpeg-simd
+mkdir -p /tmp/pp-simd && cp -R Cargo.toml Cargo.lock rust-toolchain.toml crates assets /tmp/pp-simd/
+(cd /tmp/pp-simd && cargo build --release -p pixelpareto-cli \
+  --config 'patch.crates-io.zenjpeg.path="/tmp/zenjpeg-simd/zenjpeg"')
+pixelpareto bench --suite pareto --images DIR \
+  --zenjpeg-alt /tmp/pp-simd/target/release/pixelpareto --zenjpeg-alt-label "zenjpeg SIMD"
+```
+
+Its output is byte-identical to stock zenjpeg, so only the cost table
+differs; and only where the legacy trellis runs (24 MP 4:4:4).
+
+## Public corpus: zenjpeg vs jpegli, MozJPEG, libjpeg-turbo
+
+65 photographs: Kodak (24, 768×512 or 512×768) and CLIC 2020 professional
+validation (41, 0.2–2.8 MP, mean 2.2 MP), all 8-bit sRGB PNG, from
+`scripts/download-corpus.sh`. Scored with zenjpeg's decoder (the default;
+see the `djpeg` cross-check below).
+Encoders: zenjpeg 0.9.0 (PixelPareto 0.1.0), cjpegli built from
+google/jpegli `c7d342c` (2026-11-18), MozJPEG 4.1.5, libjpeg-turbo 3.2.1.
+Per-image BD-rate over the score range both encoders cover (median range
+SSIMULACRA2 ≈ 70–92 at 4:4:4, 68–90 at 4:2:0). Negative = the first
+encoder needs fewer bytes for the same SSIMULACRA2.
+
+| comparison | median | 95 % CI (median) | P10 … P90 | images won | worst image |
+|---|---:|---:|---:|---:|---:|
+| zenjpeg balanced vs **jpegli**, 4:4:4 | **−5.0 %** | −5.8 … −4.3 % | −8.8 … −3.0 % | 65 / 65 | −1.1 % |
+| zenjpeg balanced vs **MozJPEG**, 4:4:4 | **−19.7 %** | −20.9 … −18.3 % | −24.7 … −14.4 % | 65 / 65 | −7.4 % |
+| zenjpeg balanced vs libjpeg-turbo, 4:4:4 | −16.3 % | −17.3 … −14.9 % | −21.1 … −12.6 % | 65 / 65 | −8.4 % |
+| zenjpeg balanced vs jpegli, 4:2:0 | −5.8 % | −6.9 … −5.1 % | −9.7 … −3.6 % | 65 / 65 | −2.3 % |
+| zenjpeg balanced vs MozJPEG, 4:2:0 | −9.6 % | −10.2 … −9.1 % | −12.8 … −7.3 % | 65 / 65 | −2.1 % |
+| zenjpeg balanced vs libjpeg-turbo, 4:2:0 | −16.6 % | −17.9 … −15.0 % | −21.8 … −12.5 % | 65 / 65 | −10.3 % |
+| zenjpeg fast vs jpegli, 4:4:4 | −0.3 % | −0.4 … −0.3 % | −1.0 … 0.0 % | 58 / 65 | +0.6 % |
+| zenjpeg fast vs balanced, 4:4:4 | +4.8 % | +4.0 … +5.6 % | +2.7 … +9.1 % | 0 / 65 | +13.6 % |
+| jpegli vs libjpeg-turbo, 4:4:4 | −13.0 % | −14.5 … −9.7 % | −19.5 … −6.6 % | 64 / 65 | +3.7 % |
+| MozJPEG vs libjpeg-turbo, 4:4:4 | +2.5 % | +1.4 … +3.8 % | −3.1 … +8.9 % | 17 / 65 | +14.5 % |
+| MozJPEG vs libjpeg-turbo, 4:2:0 | −8.8 % | −10.4 … −7.0 % | −13.7 … −3.5 % | 65 / 65 | −0.9 % |
+
+Means are within 0.7 points of the medians (full table, with mean CIs:
+`bench-results/summary.md` after a run). Restricted to the high-quality
+range photographers export at (`--range 80:92`, re-analyzed from the same
+measurements with `--points`), zenjpeg balanced is −5.8 % vs jpegli
+(CI −6.4 … −4.6 %, worst image −1.8 %), −22.0 % vs MozJPEG and −14.5 % vs
+libjpeg-turbo at 4:4:4. The two subsets agree: vs jpegli at 4:4:4 the
+median is −4.5 % on Kodak and −5.0 % on CLIC.
+
+Observations:
+
+- **zenjpeg balanced beats jpegli on every image**, by 5–6 % at the median.
+  That is its trellis quantization: zenjpeg fast (jpegli's adaptive
+  quantization without trellis) is within 0.3 % of jpegli.
+- **MozJPEG is not a strong baseline for this metric at 4:4:4**: with its
+  defaults (tuned for PSNR-HVS) it needs more bytes than libjpeg-turbo for
+  the same SSIMULACRA2 on 74 % of the images, and +8 % above score 80. At
+  4:2:0 it saves ~9 % vs libjpeg-turbo. zenjpeg beats it either way.
+- **Decoder independence:** scoring with libjpeg-turbo's `djpeg`
+  (`--decoder djpeg`) instead of zenjpeg's decoder gave identical per-image
+  BD-rates on all 24 Kodak images (all encoders, both chroma modes).
+- **Metric cross-check:** fast-ssim2 (used here) and libjxl's reference
+  `ssimulacra2` tool agreed within 0.09 points on 44 JPEGs of four Kodak
+  images (libjpeg-turbo q60–95, jpegli, MozJPEG and zenjpeg at q90, 4:4:4
+  and 4:2:0), checked with the hidden `pixelpareto bench-score REF JPEG`.
+- These are 8-bit sources below 3 MP: jpegli and zenjpeg read them as
+  16-bit PPM, but the values carry only 8 bits, so any gain from 16-bit
+  input precision is not exercised, nor is zenjpeg's 24 MP 4:4:4 trellis
+  path. The synthetic 24 MP run below covers both.
+
+Encode cost on this corpus (each encoder as a process; wall time includes
+~20 ms process start, so it overstates small-image cost): median CPU time
+per megapixel zenjpeg balanced 102 ms (4:4:4) / 75 ms (4:2:0), zenjpeg fast
+25 ms, jpegli 29 / 25 ms, MozJPEG 200 / 127 ms, libjpeg-turbo 29 / 25 ms.
+The run overlapped with the 24 MP run below and with builds, and
+`/usr/bin/time` counts CPU in 10 ms ticks (25 ms/MP on a Kodak image), so
+these figures only rank the encoders roughly.
+
+## Synthetic 24 MP 16-bit images
+
+Three `pixelpareto gen-fixture --compression none --seed 1|2|3` images
+(6000×4000, 16-bit sRGB TIFF), so 24 MP 4:4:4 runs zenjpeg's legacy trellis
+like real camera exports, plus the SIMD fork build (`--zenjpeg-alt`).
+Only three images: per-image spread and CIs are not meaningful here.
+
+| comparison (median of 3) | 4:4:4 | 4:2:0 |
+|---|---:|---:|
+| zenjpeg balanced vs jpegli | −4.3 % | −4.1 % |
+| zenjpeg balanced vs MozJPEG | −21.1 % | −10.7 % |
+| zenjpeg balanced vs libjpeg-turbo | −25.7 % | −24.3 % |
+| zenjpeg fast vs jpegli | −0.6 % | −0.9 % |
+| zenjpeg SIMD fork vs stock | 0.0 % (byte-identical) | 0.0 % |
+| jpegli vs libjpeg-turbo | −23.4 % | −22.9 % |
+| MozJPEG vs libjpeg-turbo | −7.2 % | −15.6 % |
+
+(Score range compared: ≈68–87 at 4:4:4, but only ≈60–72 at 4:2:0: hard
+saturated synthetic edges cost 4:2:0 far more than photos do.)
+
+Cost per 24 MP encode as a process, reading a 144 MB (16-bit) or 72 MB
+(8-bit) PPM; medians over the sweep (q60–98). The machine was heavily
+loaded (the corpus run and unrelated builds), so the times are ~2–3×
+the quiet-machine figures in "Encode speed" and only rank the encoders
+roughly; peak memory is unaffected:
+
+| encoder, 4:4:4 | wall ms/MP | CPU ms/MP | peak RSS |
+|---|---:|---:|---:|
+| zenjpeg balanced | 81 | 72 | 327 MB |
+| zenjpeg balanced, SIMD fork | 71 | 59 | 328 MB |
+| zenjpeg fast | 32 | 27 | 318 MB |
+| jpegli (16-bit input) | 31 | 29 | 450 MB |
+| MozJPEG | 139 | 131 | 299 MB |
+| libjpeg-turbo | 28 | 22 | 146 MB |
+
+zenjpeg's peak includes its 16-bit input copy (144 MB), which
+`bench-encode` keeps for the whole encode (the app's `convert` releases it
+before the encoder's final pass); jpegli holds a float image. For the SIMD
+fork's speed, use the quiet-machine measurements in "Trellis paths
+compared", not this table.
+
+## Real Lightroom exports (earlier method)
+
+These numbers predate the per-image suite: scores and sizes were averaged
+over the four images before comparing, and only libjpeg-turbo was
+measured. Re-running the current suite on the maintainer's private exports
+(`--images <dir>`, publishing only `summary.md`) is still to do.
 
 Four of the maintainer's own 24 MP (6000×4000) Lightroom Classic exports:
 16-bit uncompressed sRGB TIFF from a full-frame camera. The images are
