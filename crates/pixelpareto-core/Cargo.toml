@@ -1,0 +1,26 @@
+[package]
+name = "pixelpareto-core"
+description = "Image-processing core of PixelPareto: TIFF/PNG decoding, color handling, perceptual JPEG encoding, metadata carry-over and quality metrics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+zenjpeg.workspace = true
+tiff.workspace = true
+png.workspace = true
+moxcms.workspace = true
+fast-ssim2.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+kamadak-exif.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

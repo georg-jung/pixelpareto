@@ -1,0 +1,229 @@
+//! Conversion settings shared by the browser, the CLI and tests.
+//!
+//! The JSON form of [`Settings`] is the contract between the web UI (which
+//! persists it in `localStorage`) and the WASM worker. Field names are
+//! camelCase. Unknown fields are rejected so that a typo in the UI cannot
+//! silently fall back to a default; missing fields take their default.
+
+use serde::{Deserialize, Serialize};
+
+/// Everything that influences how one image is converted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Settings {
+    /// zenjpeg quality on its jpegli-derived 0–100 scale. Internally mapped to
+    /// a perceptual (butteraugli-like) distance, so the same number means
+    /// roughly the same visible loss on every image. It is *not* the libjpeg
+    /// quality scale.
+    pub quality: f32,
+    pub chroma: Chroma,
+    pub progressive: Progressive,
+    pub effort: Effort,
+    /// jpegli-style adaptive quantization.
+    pub adaptive_quantization: bool,
+    pub color: ColorHandling,
+    pub metadata: MetadataSettings,
+    pub measure: Measure,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            quality: 90.0,
+            chroma: Chroma::Auto,
+            progressive: Progressive::Standard,
+            effort: Effort::Balanced,
+            adaptive_quantization: true,
+            color: ColorHandling::Preserve,
+            metadata: MetadataSettings::default(),
+            measure: Measure::Off,
+        }
+    }
+}
+
+impl Settings {
+    /// Parse settings JSON from an untrusted source (the UI, a CLI file).
+    pub fn from_json(json: &str) -> Result<Self, crate::Error> {
+        let s: Settings = serde_json::from_str(json)
+            .map_err(|e| crate::Error::InvalidSettings(e.to_string()))?;
+        s.validate()?;
+        Ok(s)
+    }
+
+    pub fn validate(&self) -> Result<(), crate::Error> {
+        if !(self.quality.is_finite() && (1.0..=100.0).contains(&self.quality)) {
+            return Err(crate::Error::InvalidSettings(format!(
+                "quality must be between 1 and 100, got {}",
+                self.quality
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Chroma subsampling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Chroma {
+    /// Chosen from the quality setting; see [`Chroma::resolve`].
+    Auto,
+    #[serde(rename = "444")]
+    S444,
+    #[serde(rename = "422")]
+    S422,
+    #[serde(rename = "420")]
+    S420,
+}
+
+/// Quality at and above which `Chroma::Auto` keeps full-resolution chroma.
+///
+/// Rationale and measurements: docs/decisions.md ("Automatic chroma
+/// subsampling").
+pub const AUTO_CHROMA_444_FROM_QUALITY: f32 = 90.0;
+
+impl Chroma {
+    /// The concrete subsampling used for a given quality.
+    pub fn resolve(self, quality: f32) -> Chroma {
+        match self {
+            Chroma::Auto if quality >= AUTO_CHROMA_444_FROM_QUALITY => Chroma::S444,
+            Chroma::Auto => Chroma::S420,
+            other => other,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Chroma::Auto => "auto",
+            Chroma::S444 => "4:4:4",
+            Chroma::S422 => "4:2:2",
+            Chroma::S420 => "4:2:0",
+        }
+    }
+}
+
+/// Scan structure of the JPEG.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Progressive {
+    /// Progressive, trying 64 scan scripts and keeping the smallest.
+    Search,
+    /// Progressive with jpegli's scan script.
+    Standard,
+    /// Baseline sequential JPEG.
+    Sequential,
+}
+
+/// Encoder effort: how hard the coefficient optimizer works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Effort {
+    /// Adaptive quantization only, no trellis (zenjpeg `ZenProgressive`).
+    Fast,
+    /// Adaptive quantization + empirical trellis (zenjpeg `HybridProgressive`,
+    /// zenjpeg's default).
+    Balanced,
+    /// Perceptual multi-pass trellis (zenjpeg `HybridMaxCompression`).
+    Max,
+}
+
+/// What to do with wide-gamut sources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorHandling {
+    /// Keep the source color space and embed its profile. sRGB stays sRGB.
+    Preserve,
+    /// Convert wide-gamut sources to sRGB (relative colorimetric).
+    ConvertToSrgb,
+}
+
+/// Which metadata to carry from the source into the JPEG.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct MetadataSettings {
+    /// Embed an ICC profile (a compact equivalent when the source profile is
+    /// a recognized standard one).
+    pub icc: bool,
+    /// Camera and capture EXIF: dates, camera, lens, exposure.
+    pub exif: bool,
+    /// GPS coordinates, in EXIF *and* XMP. Also removes textual location
+    /// fields (city, country, ...) from XMP and IPTC when off.
+    pub location: bool,
+    /// XMP packet: title, keywords, rating, copyright, creator.
+    pub xmp: bool,
+    /// Lightroom/Camera Raw develop settings and edit history inside XMP
+    /// (`crs:*`, `xmpMM:History`). Large and rarely useful in a delivery JPEG.
+    pub edit_history: bool,
+    /// IPTC-IIM block (legacy captions/keywords/copyright).
+    pub iptc: bool,
+    /// Print resolution (DPI).
+    pub dpi: bool,
+    /// Camera and lens serial numbers.
+    pub serial_numbers: bool,
+}
+
+impl Default for MetadataSettings {
+    fn default() -> Self {
+        Self {
+            icc: true,
+            exif: true,
+            location: false,
+            xmp: true,
+            edit_history: false,
+            iptc: true,
+            dpi: true,
+            serial_numbers: false,
+        }
+    }
+}
+
+/// Optional quality measurement after encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Measure {
+    Off,
+    /// PSNR and SSIMULACRA2 against the source pixels.
+    Full,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_round_trip_through_json() {
+        let s = Settings::default();
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(Settings::from_json(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let s = Settings::from_json(r#"{"quality": 80}"#).unwrap();
+        assert_eq!(s.quality, 80.0);
+        assert_eq!(s.effort, Effort::Balanced);
+        assert!(!s.metadata.location);
+    }
+
+    #[test]
+    fn unknown_fields_and_bad_values_are_rejected() {
+        assert!(Settings::from_json(r#"{"qualty": 80}"#).is_err());
+        assert!(Settings::from_json(r#"{"quality": 0}"#).is_err());
+        assert!(Settings::from_json(r#"{"quality": 101}"#).is_err());
+        assert!(Settings::from_json(r#"{"chroma": "411"}"#).is_err());
+        assert!(Settings::from_json(r#"{"metadata": {"gps": true}}"#).is_err());
+    }
+
+    #[test]
+    fn auto_chroma_follows_quality() {
+        assert_eq!(Chroma::Auto.resolve(95.0), Chroma::S444);
+        assert_eq!(Chroma::Auto.resolve(AUTO_CHROMA_444_FROM_QUALITY), Chroma::S444);
+        assert_eq!(Chroma::Auto.resolve(80.0), Chroma::S420);
+        assert_eq!(Chroma::S422.resolve(99.0), Chroma::S422);
+    }
+
+    #[test]
+    fn chroma_json_names() {
+        assert_eq!(serde_json::to_string(&Chroma::S444).unwrap(), "\"444\"");
+        assert_eq!(serde_json::to_string(&Chroma::Auto).unwrap(), "\"auto\"");
+    }
+}
