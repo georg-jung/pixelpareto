@@ -7,7 +7,9 @@
 //!   displays it. The 8-bit rounding of the decode is part of the measurement.
 //! - Same dimensions and sample representation on both sides.
 //! - PSNR is over all channels in code-value space normalized to 0–1.
-//! - SSIMULACRA 2.1 (fast-ssim2, a bit-exact port of the reference) treats
+//! - SSIMULACRA 2.1 (fast-ssim2, a port of the reference; on images taller
+//!   than 1024 rows it runs in 512-row strips, which can differ from a
+//!   whole-frame computation by ~0.02 points at strip seams) treats
 //!   code values as sRGB. For wide-gamut images this is an approximation:
 //!   the score then describes encoding loss in that space's code values.
 
@@ -22,12 +24,16 @@ use crate::{Error, Result};
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
-    /// Peak signal-to-noise ratio in dB (higher is better; ∞ when identical).
+    /// Peak signal-to-noise ratio in dB (higher is better), capped at 100
+    /// (identical or practically identical images).
     pub psnr: f64,
     /// SSIMULACRA 2.1 score: 90+ is visually lossless at normal viewing,
     /// 70–90 high quality, below 50 visibly degraded.
     pub ssimulacra2: f64,
 }
+
+/// PSNR reported for identical images.
+pub const PSNR_CAP: f64 = 100.0;
 
 /// Rows per SSIMULACRA2 strip: bounds memory on 24+ MP images.
 const STRIP_ROWS: usize = 512;
@@ -85,10 +91,11 @@ pub fn psnr(reference: &Samples, decoded: &[u8]) -> f64 {
             .sum(),
     };
     let mse = se / n;
-    if mse == 0.0 {
-        f64::INFINITY
+    // Capped so the value is always finite (JSON has no infinity).
+    if mse <= 1e-10 {
+        PSNR_CAP
     } else {
-        10.0 * (1.0 / mse).log10()
+        (10.0 * (1.0 / mse).log10()).min(PSNR_CAP)
     }
 }
 
@@ -148,10 +155,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn psnr_of_identical_8bit_is_infinite() {
+    fn psnr_of_identical_images_is_capped() {
         assert_eq!(
             psnr(&Samples::U8(vec![0, 128, 255]), &[0, 128, 255]),
-            f64::INFINITY
+            PSNR_CAP
         );
     }
 
@@ -167,6 +174,6 @@ mod tests {
     fn psnr_compares_16bit_on_the_same_scale() {
         // 16-bit 257*x equals 8-bit x exactly.
         let r = Samples::U16(vec![0, 257 * 100, 65535]);
-        assert_eq!(psnr(&r, &[0, 100, 255]), f64::INFINITY);
+        assert_eq!(psnr(&r, &[0, 100, 255]), PSNR_CAP);
     }
 }

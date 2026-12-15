@@ -61,7 +61,6 @@ pub fn parse_settings(a: &mut Args) -> Result<Settings, String> {
         s.effort = match e.as_str() {
             "fast" => Effort::Fast,
             "balanced" => Effort::Balanced,
-            "max" => Effort::Max,
             _ => return Err(format!("invalid --effort '{e}'")),
         };
     }
@@ -113,35 +112,71 @@ fn subdirs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// Write `bytes` as `dir/output` without ever leaving a partial or
-/// clobbering a file that appeared meanwhile (unless replacing).
+/// A same-directory temporary name unique to this writer (process + counter),
+/// so concurrent runs never share or delete each other's partial files.
+fn unique_partial(output: &str) -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    naming::partial_name(&format!("{output}.{}-{n}", std::process::id()))
+}
+
+/// Partial files older than this are leftovers of an interrupted run.
+const STALE_PARTIAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// Write `bytes` as `dir/output` without ever leaving a partial file or
+/// clobbering a file that appeared meanwhile (unless `replace`).
 pub fn write_atomic(dir: &Path, output: &str, bytes: &[u8], replace: bool) -> std::io::Result<()> {
-    let partial = dir.join(naming::partial_name(output));
+    let partial = dir.join(unique_partial(output));
     let target = dir.join(output);
+    // Only a file this call created may be removed on failure.
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&partial)?;
     let result = (|| {
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&partial)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        drop(f);
         if replace {
-            fs::rename(&partial, &target)
-        } else {
-            // hard_link fails if the target exists: an atomic no-clobber publish.
-            match fs::hard_link(&partial, &target) {
-                Ok(()) => fs::remove_file(&partial),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-                Err(_) if !target.exists() => fs::rename(&partial, &target),
-                Err(e) => Err(e),
+            return fs::rename(&partial, &target);
+        }
+        // hard_link fails if the target exists: an atomic no-clobber publish.
+        match fs::hard_link(&partial, &target) {
+            Ok(()) => fs::remove_file(&partial),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+            Err(_) => {
+                // No hard links on this file system (e.g. exFAT): reserve the
+                // name exclusively, then move the complete file over our own
+                // reservation. Never replaces someone else's file.
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&target)?;
+                fs::rename(&partial, &target)
             }
         }
     })();
+    drop(f);
     if result.is_err() {
         let _ = fs::remove_file(&partial);
     }
     result
+}
+
+/// Delete our partial files left over by an interrupted run (old enough not
+/// to belong to a run in progress).
+fn remove_stale_partials(dir: &Path, names: &[String]) {
+    for n in names.iter().filter(|n| naming::is_partial(n)) {
+        let path = dir.join(n);
+        let old = fs::symlink_metadata(&path)
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > STALE_PARTIAL);
+        if old {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
@@ -183,28 +218,72 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."))
                 .to_path_buf();
-            (
-                vec![parent],
-                path.file_name().map(|n| n.to_string_lossy().to_string()),
-            )
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if !naming::is_input(&name) {
+                return Err(format!("{t}: not a TIFF or PNG file"));
+            }
+            (vec![parent], Some(name))
         } else {
             return Err(format!("{t}: no such file or directory"));
         };
         for dir in dirs {
             let names = list_dir(&dir)?;
-            if !dry_run {
-                for n in names.iter().filter(|n| naming::is_partial(n)) {
-                    let _ = fs::remove_file(dir.join(n));
-                }
+            if !dry_run && only.is_none() {
+                remove_stale_partials(&dir, &names);
             }
+            let mut matched = false;
             for p in naming::plan(&names, policy) {
-                if only.as_deref().is_none_or(|o| o == p.input()) {
-                    jobs.push(Job {
-                        dir: dir.clone(),
-                        plan: p,
+                // Explicit files match by collision key (case/Unicode
+                // spelling may differ from the directory entry).
+                if only
+                    .as_deref()
+                    .is_none_or(|o| naming::key(o) == naming::key(p.input()))
+                {
+                    matched = true;
+                    // The same input named twice (or via file and directory)
+                    // is converted once.
+                    let dup = jobs.iter().any(|j: &Job| {
+                        j.dir == dir && naming::key(j.plan.input()) == naming::key(p.input())
                     });
+                    if !dup {
+                        jobs.push(Job {
+                            dir: dir.clone(),
+                            plan: p,
+                        });
+                    }
                 }
             }
+            if let Some(o) = &only
+                && !matched
+            {
+                return Err(format!("{o}: not found in {}", dir.display()));
+            }
+        }
+    }
+
+    // The report must never replace an existing file (it could be a source
+    // or an output) and must not coincide with a planned output.
+    if let Some(p) = &report_path {
+        let path = Path::new(p);
+        if fs::symlink_metadata(path).is_ok() {
+            return Err(format!("--report {p}: file exists; choose a new file name"));
+        }
+        let name = path
+            .file_name()
+            .map(|n| naming::key(&n.to_string_lossy()))
+            .unwrap_or_default();
+        let parent = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if jobs
+            .iter()
+            .any(|j| naming::key(j.plan.output()) == name && same_dir(&j.dir, parent))
+        {
+            return Err(format!("--report {p}: collides with an output JPEG"));
         }
     }
 
@@ -266,7 +345,18 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
     );
     if let Some(p) = report_path {
         let json = serde_json::to_string_pretty(&outcomes).map_err(|e| e.to_string())?;
-        fs::write(&p, json).map_err(|e| format!("cannot write report {p}: {e}"))?;
+        let path = Path::new(&p);
+        let dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        // No-clobber publish: fails if the path appeared during the run.
+        write_atomic(dir, &name, json.as_bytes(), false)
+            .map_err(|e| format!("cannot write report {p}: {e}"))?;
     }
     Ok(if failed > 0 {
         ExitCode::from(1)
@@ -296,19 +386,26 @@ fn process(job: &Job, settings: &Settings, totals: &Mutex<(u64, u64, u64)>) -> O
         error: Some(e),
         report: None,
     };
-    let bytes = match fs::read(job.dir.join(input)) {
+    let bytes = match read_input(&job.dir.join(input)) {
         Ok(b) => b,
-        Err(e) => return fail(format!("cannot read: {e}")),
+        Err(e) => return fail(e),
     };
-    let conv = match pixelpareto_core::convert(&bytes, settings) {
-        Ok(c) => c,
-        Err(e) => return fail(format!("[{}] {e}", e.code())),
+    let input_len = bytes.len();
+    let mut hooks = pixelpareto_core::pipeline::NativeHooks::default();
+    // A bug in a dependency must fail this file, not the whole batch.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pixelpareto_core::pipeline::convert_owned(bytes, settings, &mut hooks)
+    }));
+    let conv = match result {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => return fail(format!("[{}] {e}", e.code())),
+        Err(_) => return fail("[crashed] internal error while converting this file".into()),
     };
     if let Err(e) = write_atomic(&job.dir, output, &conv.jpeg, replace) {
         return fail(format!("cannot write {output}: {e}"));
     }
     let mut t = totals.lock().unwrap();
-    t.0 += bytes.len() as u64;
+    t.0 += input_len as u64;
     t.1 += conv.jpeg.len() as u64;
     t.2 += u64::from(conv.report.output.width) * u64::from(conv.report.output.height);
     Outcome {
@@ -353,6 +450,40 @@ fn print_line(n: usize, total: usize, job: &Job, o: &Outcome) {
     }
 }
 
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// Read a regular file, refusing special files and oversized inputs before
+/// allocating.
+fn read_input(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| format!("cannot read: {e}"))?;
+    let meta = f.metadata().map_err(|e| format!("cannot read: {e}"))?;
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    let max = pixelpareto_core::decode::MAX_FILE_BYTES as u64;
+    if meta.len() > max {
+        return Err(format!(
+            "[too-large] file is {} MB; the limit is {} MB",
+            meta.len() >> 20,
+            max >> 20
+        ));
+    }
+    let mut buf = Vec::with_capacity(meta.len() as usize);
+    Read::take(&mut f, max + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("cannot read: {e}"))?;
+    if buf.len() as u64 > max {
+        return Err("[too-large] file grew while reading".into());
+    }
+    Ok(buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +507,105 @@ mod tests {
         // No partial files left behind.
         let names = list_dir(&d).unwrap();
         assert_eq!(names, vec!["a.jpg"]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    fn tiny_tiff(path: &Path) {
+        let img = pixelpareto_core::synth::photo_like(24, 16, 1);
+        fs::write(
+            path,
+            pixelpareto_core::synth::encode_tiff_raw(&img, false, None),
+        )
+        .unwrap();
+    }
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn report_never_overwrites_a_source_or_any_existing_file() {
+        let d = tmp("report");
+        let src = d.join("a.tif");
+        tiny_tiff(&src);
+        let before = fs::read(&src).unwrap();
+        // A hard link to the source, an existing file, and the source itself.
+        fs::hard_link(&src, d.join("r.json")).unwrap();
+        for report in [d.join("r.json"), src.clone()] {
+            let e = run(args(&[
+                "--report",
+                report.to_str().unwrap(),
+                src.to_str().unwrap(),
+            ]))
+            .unwrap_err();
+            assert!(e.contains("exists"), "{e}");
+            assert_eq!(fs::read(&src).unwrap(), before);
+        }
+        // The planned output JPEG as report path.
+        let e = run(args(&[
+            "--report",
+            d.join("a.jpg").to_str().unwrap(),
+            d.to_str().unwrap(),
+        ]))
+        .unwrap_err();
+        assert!(e.contains("collides"), "{e}");
+        assert!(!d.join("a.jpg").exists());
+        // A fresh path works and is complete JSON.
+        let r = d.join("new-report.json");
+        let _ = run(args(&[
+            "--report",
+            r.to_str().unwrap(),
+            d.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&fs::read(&r).unwrap()).unwrap();
+        assert_eq!(v[0]["status"], "converted");
+        assert_eq!(fs::read(&src).unwrap(), before);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn explicit_files_match_by_key_and_unknown_files_error() {
+        let d = tmp("alias");
+        tiny_tiff(&d.join("Photo.tif"));
+        // Same file named twice and via its directory: converted once.
+        let p = d.join("Photo.tif");
+        let _ = run(args(&[
+            p.to_str().unwrap(),
+            p.to_str().unwrap(),
+            d.to_str().unwrap(),
+        ]))
+        .unwrap();
+        assert!(d.join("Photo.jpg").exists());
+        // A non-input file and a missing one are errors, not silent no-ops.
+        fs::write(d.join("notes.txt"), b"x").unwrap();
+        assert!(run(args(&[d.join("notes.txt").to_str().unwrap()])).is_err());
+        assert!(run(args(&[d.join("missing.tif").to_str().unwrap()])).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writers_use_distinct_partials_and_fresh_partials_survive_cleanup() {
+        let d = tmp("partials");
+        // A fresh foreign partial (another run in progress) is not deleted.
+        let foreign = d.join(".x.jpg.123-0.pixelpareto-partial");
+        fs::write(&foreign, b"in progress").unwrap();
+        remove_stale_partials(&d, &list_dir(&d).unwrap());
+        assert!(foreign.exists());
+        // Two writers for the same name: exactly one wins, no partial left.
+        let results: Vec<_> = std::thread::scope(|s| {
+            let a = s.spawn(|| write_atomic(&d, "same.jpg", b"one", false));
+            let b = s.spawn(|| write_atomic(&d, "same.jpg", b"two", false));
+            vec![a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(
+            results.iter().filter(|r| r.is_ok()).count(),
+            1,
+            "{results:?}"
+        );
+        let mut names = list_dir(&d).unwrap();
+        names.sort();
+        assert_eq!(names, vec![".x.jpg.123-0.pixelpareto-partial", "same.jpg"]);
         fs::remove_dir_all(&d).unwrap();
     }
 }

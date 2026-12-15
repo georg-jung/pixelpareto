@@ -168,6 +168,11 @@ fn tiff_with_alpha_and_profile_converts() {
                 pixelpareto_core::color::compact::DISPLAY_P3,
             )
             .unwrap();
+        // Unassociated alpha (the tiff crate's RGBA writer omits this tag,
+        // which per the TIFF spec means "unspecified data", not alpha).
+        im.encoder()
+            .write_tag(tiff::tags::Tag::ExtraSamples, 2u16)
+            .unwrap();
         im.write_data(&rgba).unwrap();
     }
     let out = pixelpareto_core::convert(&buf.into_inner(), &Settings::default()).unwrap();
@@ -223,4 +228,216 @@ fn png_non_srgb_chromaticities_without_profile_are_rejected() {
     ))
     .unwrap_err();
     assert_eq!(e.code(), "unsupported-color");
+}
+
+use pixelpareto_core::synth::{RawTiff, encode_tiff_raw_with};
+
+fn raw(samples: Samples, w: u32, h: u32, channels: u8, o: RawTiff) -> Vec<u8> {
+    encode_tiff_raw_with(
+        &SynthImage {
+            width: w,
+            height: h,
+            channels,
+            samples,
+        },
+        &o,
+    )
+}
+
+#[test]
+fn white_is_zero_is_not_inverted_twice() {
+    // Review finding: all-zero WhiteIsZero samples must decode to white.
+    for samples in [Samples::U8(vec![0; 16]), Samples::U16(vec![0; 16])] {
+        for be in [false, true] {
+            let t = raw(
+                samples.clone(),
+                4,
+                4,
+                1,
+                RawTiff {
+                    big_endian: be,
+                    photometric: Some(0),
+                    ..Default::default()
+                },
+            );
+            let d = decode(&t).unwrap();
+            let white = match d.samples {
+                Samples::U8(v) => v.iter().all(|&s| s == 255),
+                Samples::U16(v) => v.iter().all(|&s| s == 65535),
+            };
+            assert!(white, "WhiteIsZero zeros must be white (be={be})");
+        }
+    }
+    // A ramp equals the inverted BlackIsZero ramp.
+    let ramp: Vec<u16> = (0..16).map(|i| i * 4000).collect();
+    let wiz = decode(&raw(
+        Samples::U16(ramp.clone()),
+        4,
+        4,
+        1,
+        RawTiff {
+            photometric: Some(0),
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        wiz.samples,
+        Samples::U16(ramp.iter().map(|v| 65535 - v).collect())
+    );
+}
+
+#[test]
+fn gray_with_alpha_and_rgb_with_unspecified_extra_channel() {
+    // Gray + unassociated alpha (ExtraSamples = 2): flattened onto white.
+    let d = decode(&raw(
+        Samples::U8(vec![0, 0, 100, 255]),
+        2,
+        1,
+        2,
+        RawTiff {
+            extra_samples: Some(2),
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        (d.channels, d.samples.clone()),
+        (1, Samples::U8(vec![255, 100]))
+    );
+    assert!(d.info.alpha_flattened);
+    // RGB + a fourth sample without ExtraSamples meaning: dropped, not composited.
+    let d = decode(&raw(
+        Samples::U8(vec![0, 0, 0, 0, 10, 20, 30, 7]),
+        2,
+        1,
+        4,
+        RawTiff::default(),
+    ))
+    .unwrap();
+    assert_eq!(d.samples, Samples::U8(vec![0, 0, 0, 10, 20, 30]));
+    assert!(!d.info.alpha_flattened);
+    let d = decode(&raw(
+        Samples::U8(vec![0, 0, 0, 0]),
+        1,
+        1,
+        4,
+        RawTiff {
+            extra_samples: Some(0),
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    assert_eq!(d.samples, Samples::U8(vec![0, 0, 0]));
+}
+
+#[test]
+fn orientation_and_profile_survive_unparseable_metadata() {
+    // Review finding: a metadata-parser budget failure (here: > 4096 IFD
+    // entries) must not drop the color profile or the orientation.
+    let img = photo_like(8, 4, 2);
+    let mut opts = TiffOptions {
+        icc: Some(pixelpareto_core::color::compact::DISPLAY_P3.to_vec()),
+        orientation: Some(6),
+        ..Default::default()
+    };
+    opts.xmp = None;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut enc = tiff::encoder::TiffEncoder::new(&mut buf).unwrap();
+        let mut im = enc
+            .new_image::<tiff::encoder::colortype::RGB16>(8, 4)
+            .unwrap();
+        im.encoder()
+            .write_tag(tiff::tags::Tag::IccProfile, opts.icc.as_deref().unwrap())
+            .unwrap();
+        im.encoder()
+            .write_tag(tiff::tags::Tag::Orientation, 6u16)
+            .unwrap();
+        for t in 0..4100u16 {
+            im.encoder()
+                .write_tag(tiff::tags::Tag::Unknown(50000 + t), 1u16)
+                .unwrap();
+        }
+        let Samples::U16(v) = &img.samples else {
+            unreachable!()
+        };
+        im.write_data(v).unwrap();
+    }
+    let out = pixelpareto_core::convert(&buf.into_inner(), &Settings::default()).unwrap();
+    assert_eq!(out.report.color.output, "Display P3");
+    assert_eq!(out.report.input.orientation, 6);
+    assert_eq!((out.report.output.width, out.report.output.height), (4, 8));
+}
+
+#[test]
+fn dimensions_above_65500_are_rejected() {
+    let img = SynthImage {
+        width: 65_501,
+        height: 1,
+        channels: 1,
+        samples: Samples::U8(vec![0; 65_501]),
+    };
+    let e = pixelpareto_core::convert(
+        &encode_tiff(&img, &TiffOptions::default()).unwrap(),
+        &Settings::default(),
+    )
+    .unwrap_err();
+    assert_eq!(e.code(), "too-large");
+    let ok = SynthImage {
+        width: 65_500,
+        height: 1,
+        channels: 1,
+        samples: Samples::U8(vec![0; 65_500]),
+    };
+    assert!(
+        pixelpareto_core::convert(
+            &encode_tiff(&ok, &TiffOptions::default()).unwrap(),
+            &Settings::default()
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn compressed_xmp_bomb_is_bounded() {
+    // Review finding: a tiny compressed iTXt expanding to 17 MiB.
+    // Built by hand: a zlib-compressed iTXt chunk spliced in after IHDR.
+    use std::io::Write;
+    let base = png(
+        1,
+        1,
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &[1, 2, 3],
+        |_| {},
+    );
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(&vec![b' '; 17 << 20]).unwrap();
+    let compressed = z.finish().unwrap();
+    let mut data = b"XML:com.adobe.xmp\0\x01\x00\0\0".to_vec();
+    data.extend(&compressed);
+    let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+    chunk.extend(b"iTXt");
+    chunk.extend(&data);
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(b"iTXt");
+    crc.update(&data);
+    chunk.extend(crc.finalize().to_be_bytes());
+    let ihdr_end = 8 + 4 + 4 + 13 + 4;
+    let mut out = base[..ihdr_end].to_vec();
+    out.extend(chunk);
+    out.extend(&base[ihdr_end..]);
+    assert!(
+        out.len() < 200_000,
+        "fixture should be small: {}",
+        out.len()
+    );
+    let d = decode(&out).unwrap();
+    assert!(d.metadata.xmp.is_none());
+    assert!(
+        d.info.warnings.iter().any(|w| w.contains("XMP")),
+        "{:?}",
+        d.info.warnings
+    );
 }

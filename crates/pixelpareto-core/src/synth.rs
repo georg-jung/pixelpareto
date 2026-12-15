@@ -304,10 +304,35 @@ pub fn encode_tiff(img: &SynthImage, opts: &TiffOptions) -> Result<Vec<u8>, tiff
     Ok(buf.into_inner())
 }
 
+/// Options for [`encode_tiff_raw_with`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RawTiff {
+    pub big_endian: bool,
+    pub orientation: Option<u16>,
+    /// Overrides PhotometricInterpretation (default: 1 for 1–2 samples, else 2).
+    pub photometric: Option<u16>,
+    /// ExtraSamples value for the last sample, if any.
+    pub extra_samples: Option<u16>,
+}
+
 /// A minimal, independent uncompressed TIFF writer (single strip, chunky)
 /// supporting both byte orders. Independent of the `tiff` crate, so decoding
 /// tests are not a round trip through one library.
 pub fn encode_tiff_raw(img: &SynthImage, big_endian: bool, orientation: Option<u16>) -> Vec<u8> {
+    encode_tiff_raw_with(
+        img,
+        &RawTiff {
+            big_endian,
+            orientation,
+            ..Default::default()
+        },
+    )
+}
+
+/// [`encode_tiff_raw`] with explicit photometric/extra-sample tags.
+/// `img.channels` is the number of stored samples per pixel (may include alpha).
+pub fn encode_tiff_raw_with(img: &SynthImage, o: &RawTiff) -> Vec<u8> {
+    let big_endian = o.big_endian;
     let bits: u16 = match img.samples {
         Samples::U8(_) => 8,
         Samples::U16(_) => 16,
@@ -327,52 +352,60 @@ pub fn encode_tiff_raw(img: &SynthImage, big_endian: bool, orientation: Option<u
             v.to_le_bytes()
         }
     };
+    let short = |v: u16| {
+        let b = u16b(v);
+        [b[0], b[1], 0, 0]
+    };
 
     let mut pixel_bytes = Vec::new();
     match &img.samples {
         Samples::U8(v) => pixel_bytes.extend_from_slice(v),
         Samples::U16(v) => v.iter().for_each(|&s| pixel_bytes.extend(u16b(s))),
     }
+    let photometric = o.photometric.unwrap_or(if c <= 2 { 1 } else { 2 });
 
-    // Layout: header(8) | bits array(2*c, if c>1) | IFD | pixels
-    let mut entries: Vec<(u16, u16, u32, [u8; 4])> = Vec::new(); // tag, type, count, value/offset
+    // Layout: header(8) | bits array(2*c, if c>2) | IFD | pixels
     let bits_offset = 8u32;
-    let n_entries = 10 + u16::from(orientation.is_some());
-    let ifd_offset = bits_offset + if c > 1 { 2 * u32::from(c) } else { 0 };
-    let ifd_len = 2 + 12 * u32::from(n_entries) + 4;
-    let pixels_offset = ifd_offset + ifd_len;
-    let short = |v: u16| {
-        let b = u16b(v);
-        [b[0], b[1], 0, 0]
-    };
-    entries.push((256, 4, 1, u32b(img.width)));
-    entries.push((257, 4, 1, u32b(img.height)));
-    entries.push((
-        258,
-        3,
-        u32::from(c),
-        if c > 1 {
-            u32b(bits_offset)
+    let bits_inline = c <= 2;
+    let n_entries = 10 + u16::from(o.orientation.is_some()) + u16::from(o.extra_samples.is_some());
+    let ifd_offset = bits_offset + if bits_inline { 0 } else { 2 * u32::from(c) };
+    let pixels_offset = ifd_offset + 2 + 12 * u32::from(n_entries) + 4;
+    let bits_value = if bits_inline {
+        let b = u16b(bits);
+        if c == 2 {
+            [b[0], b[1], b[0], b[1]]
         } else {
-            short(bits)
-        },
-    ));
-    entries.push((259, 3, 1, short(1)));
-    entries.push((262, 3, 1, short(if c == 1 { 1 } else { 2 })));
-    entries.push((273, 4, 1, u32b(pixels_offset)));
-    if let Some(o) = orientation {
-        entries.push((274, 3, 1, short(o)));
+            [b[0], b[1], 0, 0]
+        }
+    } else {
+        u32b(bits_offset)
+    };
+    let mut entries: Vec<(u16, u16, u32, [u8; 4])> = vec![
+        (256, 4, 1, u32b(img.width)),
+        (257, 4, 1, u32b(img.height)),
+        (258, 3, u32::from(c), bits_value),
+        (259, 3, 1, short(1)),
+        (262, 3, 1, short(photometric)),
+        (273, 4, 1, u32b(pixels_offset)),
+    ];
+    if let Some(or) = o.orientation {
+        entries.push((274, 3, 1, short(or)));
     }
-    entries.push((277, 3, 1, short(c)));
-    entries.push((278, 4, 1, u32b(img.height)));
-    entries.push((279, 4, 1, u32b(pixel_bytes.len() as u32)));
-    entries.push((284, 3, 1, short(1)));
+    entries.extend([
+        (277, 3, 1, short(c)),
+        (278, 4, 1, u32b(img.height)),
+        (279, 4, 1, u32b(pixel_bytes.len() as u32)),
+        (284, 3, 1, short(1)),
+    ]);
+    if let Some(x) = o.extra_samples {
+        entries.push((338, 3, 1, short(x)));
+    }
     debug_assert_eq!(entries.len(), usize::from(n_entries));
 
     let mut out = Vec::with_capacity(pixels_offset as usize + pixel_bytes.len());
     out.extend_from_slice(if big_endian { b"MM\0*" } else { b"II*\0" });
     out.extend(u32b(ifd_offset));
-    if c > 1 {
+    if !bits_inline {
         (0..c).for_each(|_| out.extend(u16b(bits)));
     }
     out.extend(u16b(n_entries));

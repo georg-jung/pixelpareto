@@ -20,12 +20,25 @@ file bytes ─► decode ─► orientation ─► color ─► encode ─► me
   floating-point and signed samples, JPEG-in-TIFF, other bit depths,
   multi-channel/layered files, PNGs that declare a non-sRGB space via cICP or
   gAMA without an ICC profile.
-- **Alpha:** dropped when fully opaque; otherwise composited onto white in the
-  stored space (JPEG has no transparency) and reported.
-- **Limits:** 120 MP, 65 535 px per side (JPEG's limit), 2 GiB per file.
-  Dimensions are checked from the TIFF directory before the decoder
-  allocates. Lightroom writes uncompressed exports as a single strip
-  (144 MB for 24 MP), which is within the decoder's buffer limits.
+- **Alpha:** an ExtraSamples channel declared as alpha (associated or
+  unassociated) is dropped when fully opaque, otherwise composited onto
+  white in the stored space (JPEG has no transparency) and reported. An
+  extra channel without that declaration is ignored, never composited.
+- **WhiteIsZero** grayscale is inverted once (by the `tiff` crate).
+- **Limits:** 120 MP, 65 500 px per side (libjpeg's and zenjpeg's decoder
+  limit, below JPEG's field maximum of 65 535), 2 GB per file. Dimensions
+  are checked from the TIFF directory before the decoder allocates.
+  Lightroom writes uncompressed exports as a single strip (144 MB for
+  24 MP, 272 MB for 45 MP); strips up to the full image size are accepted.
+- **Known gap:** tiled TIFFs with separate color planes whose tiles do not
+  divide the image are rejected (a `tiff` crate bug mis-decodes them).
+- **Color profile and orientation** are read from the image directory
+  itself, so a metadata block that fails our stricter parser can never
+  turn a wide-gamut image into "sRGB" or drop its rotation.
+- **PNG color declarations** in order of precedence (PNG 3rd edition):
+  cICP (only full-range sRGB is accepted), iCCP (an unusable profile falls
+  through), sRGB, then gAMA/cHRM (only sRGB-like values are accepted). XMP
+  in compressed iTXt is decompressed with a 16 MiB bound.
 
 ## Orientation (`orientation.rs`)
 
@@ -96,11 +109,13 @@ Optional (it roughly triples conversion time for 24 MP images).
   the optional sRGB conversion, at source bit depth). The measurement
   therefore covers JPEG encoding loss only.
 - **Distorted:** the JPEG decoded to 8-bit RGB by zenjpeg, as a viewer would.
-- **PSNR:** over all channels in code-value space normalized to 0–1.
-- **SSIMULACRA 2.1** (fast-ssim2, bit-exact port): both images are
+- **PSNR:** over all channels in code-value space normalized to 0–1,
+  capped at 100 dB (identical images).
+- **SSIMULACRA 2.1** (fast-ssim2): both images are
   interpreted as sRGB. For wide-gamut images this is an approximation (the
-  score then describes loss in that space's code values). Computed in
-  512-row strips to bound memory.
+  score then describes loss in that space's code values). Images taller
+  than 1024 rows are computed in 512-row strips to bound memory, which can
+  differ from a whole-frame computation by ~0.02 points.
 
 ## Naming and file safety
 

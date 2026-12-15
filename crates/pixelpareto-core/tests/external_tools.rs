@@ -150,3 +150,38 @@ fn grayscale_output_is_a_single_component_jpeg_for_libjpeg() {
     assert!(psnr(&px, &to_unit(&img.samples)) > 36.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn planar_tiles_with_partial_edges_fail_cleanly_and_full_tiles_decode_exactly() {
+    let Some(tiffcp) = require_tool("tiffcp") else {
+        return;
+    };
+    let dir = temp_dir("planar-tiles");
+    for (w, h, partial) in [(35u32, 33u32, true), (32, 32, false)] {
+        let img = photo_like(w, h, 7).to_8bit();
+        let src = dir.join(format!("src-{w}.tif"));
+        std::fs::write(&src, encode_tiff_raw(&img, false, None)).unwrap();
+        let out = dir.join(format!("tiled-{w}.tif"));
+        let st = Command::new(&tiffcp)
+            .args([
+                "-p", "separate", "-t", "-w", "16", "-l", "16", "-c", "zip:2",
+            ])
+            .arg(&src)
+            .arg(&out)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let bytes = std::fs::read(&out).unwrap();
+        let r = pixelpareto_core::decode::decode(&bytes);
+        if partial {
+            assert_eq!(r.err().map(|e| e.code()), Some("unsupported-tiff"));
+        } else {
+            assert_eq!(
+                r.unwrap().samples,
+                img.samples,
+                "planar tiles must decode exactly"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

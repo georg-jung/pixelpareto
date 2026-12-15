@@ -7,8 +7,7 @@
 //! |------------------------|------------------------------------------------------|
 //! | quality                | `Quality::ApproxJpegli(q)` (perceptual distance)     |
 //! | effort fast            | `OptimizationPreset::ZenProgressive` (AQ, no trellis) |
-//! | effort balanced        | `OptimizationPreset::HybridProgressive` (AQ + empirical trellis; zenjpeg default) |
-//! | effort max             | `OptimizationPreset::HybridMaxCompression` (perceptual multi-pass trellis) |
+//! | effort balanced        | `OptimizationPreset::HybridProgressive` (AQ + trellis; zenjpeg default) |
 //! | progressive search     | `ProgressiveScanMode::ProgressiveSearch`             |
 //! | progressive standard   | `ProgressiveScanMode::Progressive`                   |
 //! | sequential             | `ProgressiveScanMode::Baseline`                      |
@@ -79,7 +78,6 @@ impl EncodeParams {
         let preset = match self.effort {
             Effort::Fast => OptimizationPreset::ZenProgressive,
             Effort::Balanced => OptimizationPreset::HybridProgressive,
-            Effort::Max => OptimizationPreset::HybridMaxCompression,
         };
         // The preset sets a scan mode too; ours is applied after it and wins.
         base.optimization(preset)

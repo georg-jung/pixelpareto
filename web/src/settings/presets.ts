@@ -51,12 +51,12 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'fineDetail',
     name: 'Fine Detail',
-    summary: 'Textures and foliage. Slowest.',
+    summary: 'Textures and foliage. Slower scan search.',
     values: {
       quality: 92,
       chroma: '444',
       progressive: 'search',
-      effort: 'max',
+      effort: 'balanced',
       adaptiveQuantization: true,
     },
   },
@@ -68,7 +68,7 @@ export const PRESETS: readonly Preset[] = [
       quality: 80,
       chroma: '420',
       progressive: 'search',
-      effort: 'max',
+      effort: 'balanced',
       adaptiveQuantization: true,
     },
   },

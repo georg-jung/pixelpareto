@@ -19,10 +19,13 @@ use crate::{Error, Result};
 /// Largest accepted image in pixels (≈ 120 MP: admits 100–102 MP medium
 /// format). Keeps worst-case WASM memory per worker below ~2.5 GB.
 pub const MAX_PIXELS: u64 = 120_000_000;
-/// JPEG cannot store dimensions above 65535.
-pub const MAX_DIMENSION: u32 = 65_535;
-/// Largest accepted input file.
-pub const MAX_FILE_BYTES: usize = 1 << 31;
+/// JPEG's field allows 65535, but libjpeg(-turbo) and zenjpeg's decoder
+/// refuse more than 65500 per side; stay decodable everywhere.
+pub const MAX_DIMENSION: u32 = 65_500;
+/// Largest accepted input file (below wasm32's 2 GiB allocation bound).
+pub const MAX_FILE_BYTES: usize = 2_000_000_000;
+/// Cap for decompressed text chunks (PNG iTXt XMP): bounds decompression bombs.
+pub const MAX_TEXT_BYTES: usize = 16 << 20;
 
 /// Decoded samples, interleaved, `channels` per pixel.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +62,9 @@ pub struct DecodedImage {
     /// 1 (gray) or 3 (RGB).
     pub channels: u8,
     pub samples: Samples,
+    /// EXIF orientation (1–8) as stored; read from the image directory
+    /// itself so it survives metadata that could not be parsed.
+    pub orientation: u16,
     pub metadata: SourceMetadata,
     pub info: SourceInfo,
 }
@@ -187,9 +193,11 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
     }
 
     let mut limits = tiff::decoder::Limits::default();
-    // Room for 120 MP × 3 × 16 bit plus alpha.
+    // Room for 120 MP × 3 × 16 bit plus alpha. The intermediate limit also
+    // bounds a single strip, and Lightroom writes uncompressed exports as
+    // one strip (272 MB for 45 MP RGB16), so it must not be smaller.
     limits.decoding_buffer_size = (MAX_PIXELS as usize).saturating_mul(8);
-    limits.intermediate_buffer_size = 256 << 20;
+    limits.intermediate_buffer_size = limits.decoding_buffer_size;
     limits.ifd_value_size = 32 << 20;
     let mut dec = tiff::decoder::Decoder::new(Cursor::new(bytes))
         .map_err(tiff_err)?
@@ -197,6 +205,22 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
 
     let (width, height) = dec.dimensions().map_err(tiff_err)?;
     check_dimensions(width, height)?;
+
+    // Color profile and orientation straight from the directory: a failure of
+    // the (stricter, budgeted) metadata parser must never turn a wide-gamut
+    // image into an untagged "sRGB" one or drop its rotation.
+    let mut metadata = metadata;
+    if dec.find_tag(Tag::IccProfile).map_err(tiff_err)?.is_some() {
+        let icc = dec.get_tag_u8_vec(Tag::IccProfile).map_err(|e| {
+            Error::Malformed(format!("the embedded ICC profile cannot be read ({e})"))
+        })?;
+        metadata.icc = Some(icc);
+    }
+    let orientation: u16 = dec
+        .find_tag_unsigned(Tag::Orientation)
+        .map_err(tiff_err)?
+        .filter(|o| (1..=8).contains(o))
+        .unwrap_or(1);
 
     let compression: u16 = dec
         .find_tag_unsigned(Tag::Compression)
@@ -261,6 +285,11 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
                 "palette (indexed color) TIFFs are not supported. Export RGB.".into(),
             ));
         }
+        // Gray plus one extra sample: the tiff crate reports it as multiband.
+        C::Multiband {
+            bit_depth,
+            num_samples: 2,
+        } if photometric == Some(1) => (1, true, bit_depth, "Gray+Alpha"),
         C::Multiband { num_samples, .. } => {
             return Err(Error::UnsupportedTiff(format!(
                 "{num_samples} channels per pixel are not supported (layers or extra channels?). Flatten and export RGB."
@@ -278,17 +307,31 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         )));
     }
 
-    // Associated (premultiplied) vs. unassociated alpha.
+    // ExtraSamples: 1 = associated (premultiplied) alpha, 2 = unassociated
+    // alpha, 0 or missing = unspecified data, which is not transparency.
     let extra: Vec<u16> = dec
         .find_tag_unsigned_vec(Tag::ExtraSamples)
         .map_err(tiff_err)?
         .unwrap_or_default();
-    let premultiplied = extra.first() == Some(&1);
+    let extra_kind = extra.first().copied().unwrap_or(0);
+    let premultiplied = extra_kind == 1;
+    let is_alpha = has_alpha && matches!(extra_kind, 1 | 2);
 
     let planar: u16 = dec
         .find_tag_unsigned(Tag::PlanarConfiguration)
         .map_err(tiff_err)?
         .unwrap_or(1);
+    // tiff 0.11.3 mis-decodes separate-plane tiled images whose tiles do not
+    // divide the image (it pads later planes with wrong rows and asserts).
+    if planar == 2 && dec.get_chunk_type() == tiff::decoder::ChunkType::Tile {
+        let (tw, th) = dec.chunk_dimensions();
+        if tw == 0 || th == 0 || width % tw != 0 || height % th != 0 {
+            return Err(Error::UnsupportedTiff(
+                "tiled TIFFs with separate color planes and partial edge tiles are not supported. Re-save with contiguous (interleaved) channels or use the strips layout."
+                    .into(),
+            ));
+        }
+    }
     let mut result = tiff::decoder::DecodingResult::U8(Vec::new());
     let layout = dec.read_image_to_buffer(&mut result).map_err(tiff_err)?;
     let mut samples = match result {
@@ -308,13 +351,8 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         samples = interleave_planes(samples, stored_channels);
     }
 
-    if photometric == Some(0) {
-        // WhiteIsZero: invert to the usual BlackIsZero meaning.
-        match &mut samples {
-            Samples::U8(v) => v.iter_mut().for_each(|s| *s = u8::MAX - *s),
-            Samples::U16(v) => v.iter_mut().for_each(|s| *s = u16::MAX - *s),
-        }
-    }
+    // WhiteIsZero is already inverted to BlackIsZero by the tiff crate
+    // (decoder/image.rs); inverting again would produce a negative.
 
     let mut info = SourceInfo {
         format: "TIFF".into(),
@@ -324,7 +362,7 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         alpha_flattened: false,
         warnings: Vec::new(),
     };
-    if has_alpha {
+    if is_alpha {
         let (s, flattened) = drop_alpha(samples, channels as usize, premultiplied);
         samples = s;
         info.alpha_flattened = flattened;
@@ -333,6 +371,10 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
                 "Transparent areas were flattened onto white (JPEG has no transparency).".into(),
             );
         }
+    } else if has_alpha {
+        samples = drop_extra_channel(samples, channels as usize);
+        info.color_model = if channels == 1 { "Gray" } else { "RGB" }.into();
+        warnings.push("An extra channel without transparency meaning was ignored.".into());
     }
     info.warnings = warnings;
 
@@ -341,6 +383,7 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         height,
         channels,
         samples,
+        orientation,
         metadata,
         info,
     })
@@ -427,55 +470,93 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
         },
         None => SourceMetadata::default(),
     };
-    metadata.icc = info.icc_profile.as_deref().map(<[u8]>::to_vec);
-    metadata.xmp = info
+    metadata.xmp = None;
+    if let Some(chunk) = info
         .utf8_text
         .iter()
         .find(|c| c.keyword == "XML:com.adobe.xmp")
-        .and_then(|c| c.get_text().ok())
-        .map(String::into_bytes);
+    {
+        // Bounded decompression: a tiny compressed chunk could otherwise
+        // expand to gigabytes.
+        let mut chunk = chunk.clone();
+        match chunk
+            .decompress_text_with_limit(MAX_TEXT_BYTES)
+            .and_then(|()| chunk.get_text())
+        {
+            Ok(text) => metadata.xmp = Some(text.into_bytes()),
+            Err(e) => warnings.push(format!("XMP could not be read and was skipped: {e}")),
+        }
+    }
 
-    if metadata.icc.is_none() {
-        if let Some(cicp) = &info.coding_independent_code_points {
-            // sRGB is primaries 1 + transfer 13; anything else we cannot represent faithfully.
-            if !(cicp.color_primaries == 1 && cicp.transfer_function == 13) {
-                return Err(Error::UnsupportedColor(format!(
-                    "PNG declares a non-sRGB color space via cICP (primaries {}, transfer {}). Convert it to an ICC-tagged image first.",
-                    cicp.color_primaries, cicp.transfer_function
-                )));
+    // Color declarations, highest precedence first (PNG 3rd edition):
+    // cICP, then iCCP, then sRGB, then gAMA/cHRM.
+    metadata.icc = None;
+    let mut declared = false;
+    if let Some(cicp) = &info.coding_independent_code_points {
+        // Only full-range sRGB (primaries 1, transfer 13, RGB) is representable.
+        if !(cicp.color_primaries == 1
+            && cicp.transfer_function == 13
+            && cicp.matrix_coefficients == 0
+            && cicp.is_video_full_range_image)
+        {
+            return Err(Error::UnsupportedColor(format!(
+                "PNG declares a color space via cICP that is not full-range sRGB (primaries {}, transfer {}, matrix {}, full range {}). Convert it to an ICC-tagged sRGB, Display P3 or Adobe RGB image first.",
+                cicp.color_primaries,
+                cicp.transfer_function,
+                cicp.matrix_coefficients,
+                cicp.is_video_full_range_image
+            )));
+        }
+        declared = true; // sRGB: any iCCP is superseded.
+    }
+    if !declared && let Some(icc) = info.icc_profile.as_deref() {
+        match crate::color::identify(icc, channels) {
+            crate::color::SourceProfile::Unusable { reason } => {
+                warnings.push(format!(
+                    "{reason}; the PNG's other color declarations are used instead"
+                ));
             }
-        } else if info.srgb.is_none() {
-            // gAMA/cHRM without sRGB or ICC: accept only values close to sRGB
-            // (gamma 1/2.2 ≈ 0.45455, Rec.709 primaries, D65); otherwise the
-            // image would be misread.
-            if let Some(gamma) = info.gama_chunk.or(info.source_gamma) {
-                let g = gamma.into_value();
-                if (g - 0.45455).abs() > 0.01 {
-                    return Err(Error::UnsupportedColor(format!(
-                        "PNG declares gamma {g:.4} without an ICC profile; only sRGB-like gamma is supported."
-                    )));
-                }
-            }
-            if let Some(c) = info.chrm_chunk.or(info.source_chromaticities) {
-                let srgb = [(0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
-                let got = [c.white, c.red, c.green, c.blue];
-                let off = got.iter().zip(srgb).any(|(&(x, y), (sx, sy))| {
-                    (x.into_value() - sx).abs() > 0.01 || (y.into_value() - sy).abs() > 0.01
-                });
-                if off {
-                    return Err(Error::UnsupportedColor(
-                        "PNG declares non-sRGB primaries (cHRM) without an ICC profile.".into(),
-                    ));
-                }
+            _ => {
+                metadata.icc = Some(icc.to_vec());
+                declared = true;
             }
         }
     }
+    if !declared && info.srgb.is_some() {
+        declared = true;
+    }
+    if !declared {
+        // gAMA/cHRM alone: accept only values close to sRGB (gamma 1/2.2 ≈
+        // 0.45455, Rec.709 primaries, D65); otherwise the image would be misread.
+        if let Some(gamma) = info.gama_chunk.or(info.source_gamma) {
+            let g = gamma.into_value();
+            if (g - 0.45455).abs() > 0.01 {
+                return Err(Error::UnsupportedColor(format!(
+                    "PNG declares gamma {g:.4} without a usable ICC profile; only sRGB-like gamma is supported."
+                )));
+            }
+        }
+        if let Some(c) = info.chrm_chunk.or(info.source_chromaticities) {
+            let srgb = [(0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
+            let got = [c.white, c.red, c.green, c.blue];
+            let off = got.iter().zip(srgb).any(|(&(x, y), (sx, sy))| {
+                (x.into_value() - sx).abs() > 0.01 || (y.into_value() - sy).abs() > 0.01
+            });
+            if off {
+                return Err(Error::UnsupportedColor(
+                    "PNG declares non-sRGB primaries (cHRM) without a usable ICC profile.".into(),
+                ));
+            }
+        }
+    }
+    let orientation = metadata.orientation();
 
     let mut out = DecodedImage {
         width,
         height,
         channels,
         samples,
+        orientation,
         metadata,
         info: SourceInfo {
             format: "PNG".into(),
@@ -498,6 +579,19 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
     }
     out.info.warnings = warnings;
     Ok(out)
+}
+
+/// Remove a trailing extra channel without compositing.
+fn drop_extra_channel(samples: Samples, color_channels: usize) -> Samples {
+    fn go<T: Copy>(v: &[T], c: usize) -> Vec<T> {
+        v.chunks_exact(c + 1)
+            .flat_map(|px| px[..c].iter().copied())
+            .collect()
+    }
+    match samples {
+        Samples::U8(v) => Samples::U8(go(&v, color_channels)),
+        Samples::U16(v) => Samples::U16(go(&v, color_channels)),
+    }
 }
 
 /// Planar TIFF data comes as consecutive planes (RRR…GGG…BBB…).

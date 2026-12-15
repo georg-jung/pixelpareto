@@ -476,7 +476,9 @@ name = "pixelpareto-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "crc32fast",
  "fast-ssim2",
+ "flate2",
  "kamadak-exif",
  "moxcms",
  "png",

@@ -185,7 +185,7 @@ describe('presets', () => {
     expect(detectPreset({ ...b, quality: 93 })).toBe('custom');
     expect(detectPreset({ ...b, chroma: '420' })).toBe('custom');
     expect(detectPreset({ ...b, progressive: 'standard' })).toBe('custom');
-    expect(detectPreset({ ...b, effort: 'balanced' })).toBe('custom');
+    expect(detectPreset({ ...b, effort: 'fast' })).toBe('custom');
     expect(detectPreset({ ...b, adaptiveQuantization: false })).toBe('custom');
     expect(detectPreset({ ...b, measure: 'full', targetSsimulacra2: 85 })).toBe('fineDetail');
   });
@@ -194,7 +194,7 @@ describe('presets', () => {
     const v = Object.fromEntries(PRESETS.map((p) => [p.id, p.values]));
     expect(v.balanced).toMatchObject({ quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
     expect(v.highFidelity).toMatchObject({ quality: 95, chroma: '444', progressive: 'standard', effort: 'balanced' });
-    expect(v.fineDetail).toMatchObject({ quality: 92, chroma: '444', progressive: 'search', effort: 'max' });
-    expect(v.compact).toMatchObject({ quality: 80, chroma: '420', progressive: 'search', effort: 'max' });
+    expect(v.fineDetail).toMatchObject({ quality: 92, chroma: '444', progressive: 'search', effort: 'balanced' });
+    expect(v.compact).toMatchObject({ quality: 80, chroma: '420', progressive: 'search', effort: 'balanced' });
   });
 });

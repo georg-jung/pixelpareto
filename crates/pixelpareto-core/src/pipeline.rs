@@ -12,6 +12,7 @@ use crate::orientation;
 use crate::settings::{Measure, Settings};
 
 /// The converted JPEG and what happened.
+#[derive(Debug)]
 pub struct Conversion {
     pub jpeg: Vec<u8>,
     pub report: ConversionReport,
@@ -159,7 +160,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
         Input::Borrowed(v) => (decode::decode(v)?, v.len()),
     };
     let (stored_w, stored_h) = (image.width, image.height);
-    let orientation = image.metadata.orientation();
+    let orientation = image.orientation;
     orientation::make_upright(&mut image, orientation);
     timings.decode = hooks.now_ms() - t;
 
@@ -227,6 +228,14 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     };
 
     let mut warnings = image.info.warnings.clone();
+    if let Some(t) = &target_report
+        && !t.reached
+    {
+        warnings.push(format!(
+            "Target SSIMULACRA2 {} not reached; the best attempt (quality {}) was used.",
+            t.target, t.chosen_quality
+        ));
+    }
     warnings.extend(color.warnings.iter().cloned());
     warnings.extend(prepared.report.warnings.iter().cloned());
 

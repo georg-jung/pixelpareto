@@ -134,6 +134,7 @@ mod tests {
             height: 1,
             channels: 1,
             samples: Samples::U8(vec![1, 2]),
+            orientation: 1,
             metadata: Default::default(),
             info: Default::default(),
         };

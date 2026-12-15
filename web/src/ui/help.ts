@@ -103,9 +103,11 @@ export const HELP: Record<string, HelpTopic> = {
       h(
         'ul',
         null,
-        li(b('Fast'), ' — adaptive quantization only.'),
+        li(
+          b('Fast'),
+          ' — adaptive quantization only. About 4× faster in the browser; files are roughly 2–3 % larger at the same measured quality.',
+        ),
         li(b('Balanced'), ' — adds trellis optimization of the coefficients. The default.'),
-        li(b('Max'), ' — perceptual multi-pass trellis. Several times slower.'),
       ),
     ],
   },

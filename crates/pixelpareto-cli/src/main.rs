@@ -21,7 +21,7 @@ CONVERT OPTIONS:
     -q, --quality <1-100>        Quality on zenjpeg's jpegli scale [default: 90]
         --chroma <auto|444|422|420>              [default: auto]
         --progressive <search|standard|sequential> [default: standard]
-        --effort <fast|balanced|max>             [default: balanced]
+        --effort <fast|balanced>             [default: balanced]
         --no-aq                  Disable adaptive quantization
         --to-srgb                Convert wide-gamut sources to sRGB
         --settings <FILE>        Settings JSON (same format as the web app)

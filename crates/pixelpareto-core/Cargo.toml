@@ -22,6 +22,8 @@ thiserror.workspace = true
 bytemuck.workspace = true
 
 [dev-dependencies]
+flate2 = "1"
+crc32fast = "1"
 kamadak-exif.workspace = true
 proptest.workspace = true
 

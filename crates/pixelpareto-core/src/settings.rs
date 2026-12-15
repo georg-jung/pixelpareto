@@ -130,12 +130,14 @@ pub enum Progressive {
 pub enum Effort {
     /// Adaptive quantization only, no trellis (zenjpeg `ZenProgressive`).
     Fast,
-    /// Adaptive quantization + empirical trellis (zenjpeg `HybridProgressive`,
+    /// Adaptive quantization + trellis (zenjpeg `HybridProgressive`,
     /// zenjpeg's default).
     Balanced,
-    /// Perceptual multi-pass trellis (zenjpeg `HybridMaxCompression`).
-    Max,
 }
+// There is deliberately no "max" effort: zenjpeg's `HybridMaxCompression`
+// produced byte-identical output to `HybridProgressive` on 24 MP 4:4:4
+// photos (its RDO stage needs the raw DCT under a 128 MiB cap and falls
+// back to the same trellis). See docs/decisions.md #5.
 
 /// What to do with wide-gamut sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

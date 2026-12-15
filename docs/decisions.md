@@ -60,14 +60,29 @@ vs 2.2/255), at a slightly *smaller* file. Regression test:
 
 ## 3. Color: identify profiles by what they do; compact CC0 profiles
 
-**Decision.** Recognize standard color spaces by evaluating the source
-profile's tone curves and primaries in f64 and comparing them with bundled
-CC0 compact profiles from
+**Decision.** Recognize standard color spaces by evaluating what the source
+profile does, in f64, against bundled CC0 compact profiles from
 [Compact-ICC-Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles):
-code-value tolerance 1e-3 (≈0.26/255), primaries within 2.5e-3 XYZ. When
-equivalent, embed the compact profile (≈0.4–0.7 KB instead of 3+ KB);
-otherwise embed the original bytes. Wide-gamut images always carry their
-profile, even if the user switched profiles off.
+(a) tone curves on the neutral axis within 1e-3 in code space (≈0.26/255) at
+1025 grid points *and every breakpoint of sampled curves*, and (b) every
+probe color (per-channel ramps, 9×9×9 cube) displays within ΔE76 0.2
+(CIELAB, D50) under both profiles. When equivalent, embed the compact
+profile (≈0.4–0.7 KB instead of 3+ KB); otherwise embed the original bytes.
+Wide-gamut images always carry their profile, even if the user switched
+profiles off.
+
+**Calibration (measured).** Lightroom's embedded "sRGB IEC61966-2.1" vs the
+compact sRGB: curves within 1e-4, ΔE ≤ 0.034. moxcms' own sRGB/Adobe
+RGB/Display P3 definitions: ΔE ≤ 0.051. An adversarial sRGB profile with
+the red primary's X shifted by 157/65536 into green (pure green shows as
+21,255,1): ΔE 0.76 — rejected. A 1025-point curve with a 0.0029 bump between
+grid points: rejected by the breakpoint check. Comparing in code space
+instead fails: pure-gamma curves have unbounded slope near zero, so
+invisible linear differences become several code levels.
+
+**Display P3.** We embed the max-correctness `DisplayP3-v2-magic` (red
+primary Z = −0.0011, as in Apple's profile that Lightroom embeds), not the
+"Compat" variant whose nudged red Z visibly shifts saturated reds.
 
 **Why not moxcms transforms for this.** Measured: moxcms 0.9.3 f32
 transforms show up to 0.0015 error for an sRGB→sRGB identity and 0.008
@@ -89,20 +104,33 @@ equivalent: a Lightroom ProPhoto export keeps its original profile. Tests:
 **Evidence.** The jpegli paper's human pairwise (Elo) study, which measured
 jpegli with both 4:4:4 and 4:2:0, puts the crossover at roughly quality
 80–85: below it 4:2:0 needs ~2–4% fewer bits for equal rated quality, above
-it 4:4:4 needs ~4.5% (q85) to ~11% (q90) fewer. Our SSIMULACRA2 sweeps on
-synthetic photo-like images (`pixelpareto bench --suite chroma`) are
-reported in docs/benchmarks.md. Content-adaptive rules were not adopted: no
-published, validated rule exists for JPEG.
+it 4:4:4 needs ~4.5% (q85) to ~11% (q90) fewer.
+
+**Conflicting metric evidence.** On four real 24 MP Lightroom exports,
+SSIMULACRA2 slightly *favors* 4:2:0: ~2.6% fewer bits at equal score
+(SSIMULACRA2 83–88). We keep the human-study rule: human ratings are the
+stronger evidence for chroma artifacts, the metric difference is small, and
+the failure mode of 4:2:0 (color bleeding on fine saturated edges) is what
+photographers notice. Users who prefer smaller files choose 4:2:0 or the
+Compact preset. Content-adaptive rules were not adopted: no published,
+validated rule exists for JPEG.
 
 ## 5. Encoder effort and presets
 
 `Effort` maps to zenjpeg presets: fast = `ZenProgressive` (AQ, no trellis),
-balanced = `HybridProgressive` (AQ + empirical trellis; zenjpeg's own
-default), max = `HybridMaxCompression` (perceptual multi-pass trellis +
-scan search). zenjpeg's claims for trellis (+1.5 SSIMULACRA2 at equal size)
-are self-reported and metric-based; our benchmark reproduces the direction
-on synthetic content. Effort is an advanced control; presets combine it with
-quality, chroma and scan mode.
+balanced = `HybridProgressive` (AQ + trellis; zenjpeg's own default). On
+real 24 MP exports balanced needs ~2–3% fewer bits than fast at equal
+SSIMULACRA2, at ~3× (WASM) to ~4.6× (native) the encode time; it stays the
+default because compression efficiency outranks speed for this tool.
+
+**No "max" effort.** zenjpeg's `HybridMaxCompression` produced
+*byte-identical* output to `HybridProgressive` on 24 MP 4:4:4 photos: its
+rate-distortion stage keeps the raw DCT only below a fixed 128 MiB
+(`MAX_RDO_RAW_DCT_BYTES`), and 24 MP at 4:4:4 needs 144 MiB, so both fall
+back to the same single-pass trellis. A control without effect in the main
+use case was removed rather than shipped. Revisit if zenjpeg lifts or
+exposes the cap. zenjpeg's trellis module has no SIMD paths at all
+(native or WASM), which is the main speed headroom upstream.
 
 ## 6. Metadata: own TIFF-IFD reader and Exif writer
 
@@ -142,9 +170,16 @@ and relative `base: './'` paths for subpath hosting.
 
 ## 10. File safety
 
-Sources are only ever read. Outputs are written to
-`.<name>.jpg.pixelpareto-partial` and renamed when complete (CLI: hard-link
-publish, which fails instead of clobbering a file that appeared meanwhile).
+Sources are only ever read. Outputs are written to a hidden partial file
+(`.<name>.jpg….pixelpareto-partial`; the CLI adds a per-writer token so
+concurrent runs never share or delete each other's partials) and published
+when complete: CLI via hard link, which fails instead of clobbering a file
+that appeared meanwhile, or, on file systems without hard links, by
+exclusively reserving the name and renaming over the reservation; browser
+via `FileSystemHandle.move()`. Partials are cleaned up only by the writer
+that created them, or at the next run when older than 15 minutes. The CLI's
+`--report` file is published the same way and refuses existing paths (a
+review found it could truncate a hard-linked source).
 Names are planned deterministically from the directory listing
 (docs/pipeline.md, "Naming"), so an interrupted batch re-plans to the same
 names and, with the default "skip existing" policy, resumes.

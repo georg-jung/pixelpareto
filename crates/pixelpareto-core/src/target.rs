@@ -9,7 +9,7 @@
 //! - Chroma subsampling is fixed for the whole search (switching it inside
 //!   the loop makes the score jump).
 //!
-//! The result is "the smallest candidate found", not a proven optimum.
+//! The result is the smallest *passing attempt*, not a proven optimum.
 
 use crate::encode::{EncodeInput, EncodeParams, encode};
 use crate::metrics::{Metrics, measure};
@@ -18,7 +18,7 @@ use crate::{Error, Result};
 
 pub const MAX_ATTEMPTS: usize = 7;
 pub const MIN_QUALITY: f32 = 30.0;
-pub const MAX_QUALITY: f32 = 99.0;
+pub const MAX_QUALITY: f32 = 100.0;
 /// Stop once a passing candidate is within this many points of the target.
 pub const SCORE_TOLERANCE: f64 = 0.75;
 
@@ -71,10 +71,11 @@ pub fn search(
     }
     let t = f64::from(target);
     let mut candidates: Vec<(Vec<u8>, Metrics, f32)> = Vec::new();
-    let try_q = |q: f32, candidates: &mut Vec<(Vec<u8>, Metrics, f32)>| -> Result<f64> {
-        let q = (q * 2.0).round() / 2.0; // half-steps are enough resolution
+    // Returns the quality actually evaluated (rounded) and its score.
+    let try_q = |q: f32, candidates: &mut Vec<(Vec<u8>, Metrics, f32)>| -> Result<(f32, f64)> {
+        let q = ((q * 2.0).round() / 2.0).clamp(MIN_QUALITY, MAX_QUALITY);
         if let Some((_, m, _)) = candidates.iter().find(|(_, _, cq)| *cq == q) {
-            return Ok(m.ssimulacra2);
+            return Ok((q, m.ssimulacra2));
         }
         let p = EncodeParams {
             quality: q,
@@ -84,7 +85,7 @@ pub fn search(
         let m = measure(input, &jpeg)?;
         let s = m.ssimulacra2;
         candidates.push((jpeg, m, q));
-        Ok(s)
+        Ok((q, s))
     };
 
     // Bracket [lo, hi] in quality with score(lo) < t <= score(hi).
@@ -93,16 +94,20 @@ pub fn search(
     let mut q = params.quality.clamp(MIN_QUALITY, MAX_QUALITY);
     for attempt in 0..MAX_ATTEMPTS {
         progress(attempt as f32 / MAX_ATTEMPTS as f32);
-        let s = try_q(q, &mut candidates)?;
+        // Keep the last attempt for the maximum quality if nothing passed yet.
+        if attempt == MAX_ATTEMPTS - 1 && hi.is_none() {
+            q = MAX_QUALITY;
+        }
+        let (evaluated, s) = try_q(q, &mut candidates)?;
         if s >= t {
-            if hi.is_none_or(|(hq, _)| q < hq) {
-                hi = Some((q, s));
+            if hi.is_none_or(|(hq, _)| evaluated < hq) {
+                hi = Some((evaluated, s));
             }
             if s - t <= SCORE_TOLERANCE {
                 break;
             }
-        } else if lo.is_none_or(|(lq, _)| q > lq) {
-            lo = Some((q, s));
+        } else if lo.is_none_or(|(lq, _)| evaluated > lq) {
+            lo = Some((evaluated, s));
         }
         q = match (lo, hi) {
             (Some((lq, ls)), Some((hq, hs))) => {
@@ -233,6 +238,26 @@ mod tests {
         let r = search(&input, &params(90.0), 99.9, &mut |_| {}).unwrap();
         assert!(!r.report.reached);
         assert!(r.metrics.ssimulacra2 < 99.9);
+    }
+
+    #[test]
+    fn tries_maximum_quality_before_declaring_a_miss() {
+        let img = photo_like(160, 120, 3);
+        let input = EncodeInput {
+            width: 160,
+            height: 120,
+            channels: 3,
+            samples: &img.samples,
+        };
+        let s100 = measure(
+            &input,
+            &encode(&input, &params(100.0), &mut |_| {}).unwrap(),
+        )
+        .unwrap();
+        // A target only q100 can reach must be reached.
+        let target = (s100.ssimulacra2 - 0.05) as f32;
+        let r = search(&input, &params(90.0), target, &mut |_| {}).unwrap();
+        assert!(r.report.reached, "{:?}", r.report);
     }
 
     #[test]

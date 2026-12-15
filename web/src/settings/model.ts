@@ -8,7 +8,7 @@ import type { ExistingPolicy } from '../batch/naming';
 
 export type Chroma = 'auto' | '444' | '422' | '420';
 export type Progressive = 'search' | 'standard' | 'sequential';
-export type Effort = 'fast' | 'balanced' | 'max';
+export type Effort = 'fast' | 'balanced';
 export type ColorHandling = 'preserve' | 'convertToSrgb';
 export type Measure = 'off' | 'full';
 
@@ -50,7 +50,7 @@ export interface Prefs {
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
 export const PROGRESSIVE_VALUES: readonly Progressive[] = ['search', 'standard', 'sequential'];
-export const EFFORT_VALUES: readonly Effort[] = ['fast', 'balanced', 'max'];
+export const EFFORT_VALUES: readonly Effort[] = ['fast', 'balanced'];
 export const COLOR_VALUES: readonly ColorHandling[] = ['preserve', 'convertToSrgb'];
 export const MEASURE_VALUES: readonly Measure[] = ['off', 'full'];
 export const POLICY_VALUES: readonly ExistingPolicy[] = ['skip', 'keepBoth', 'replace'];

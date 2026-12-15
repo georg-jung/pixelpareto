@@ -124,8 +124,8 @@ fn speed(width: u32, height: u32, runs: usize) -> Result<String, String> {
             params(90.0, Chroma::S444, Progressive::Standard, Effort::Fast),
         ),
         (
-            "q90 4:4:4 search max",
-            params(90.0, Chroma::S444, Progressive::Search, Effort::Max),
+            "q90 4:4:4 search balanced",
+            params(90.0, Chroma::S444, Progressive::Search, Effort::Balanced),
         ),
         (
             "q90 4:4:4 sequential balanced",
@@ -197,7 +197,7 @@ fn load_images(dir: &std::path::Path) -> Result<Vec<SynthImage>, String> {
         let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
         let mut img = pixelpareto_core::decode::decode(&bytes)
             .map_err(|e| format!("{}: {e}", p.display()))?;
-        let o = img.metadata.orientation();
+        let o = img.orientation;
         pixelpareto_core::orientation::make_upright(&mut img, o);
         if img.channels != 3 {
             continue;
@@ -237,8 +237,6 @@ fn pareto(images: &[SynthImage], chroma_only: bool) -> Result<Vec<Point>, String
     ];
     if !chroma_only {
         variants.push(("zenjpeg fast 4:4:4".into(), Chroma::S444, Effort::Fast));
-        variants.push(("zenjpeg max 4:4:4".into(), Chroma::S444, Effort::Max));
-        variants.push(("zenjpeg max 4:2:0".into(), Chroma::S420, Effort::Max));
     }
     let pixels: f64 = images
         .iter()
@@ -303,8 +301,12 @@ fn which(tool: &str) -> bool {
     Command::new(tool).arg("-version").output().is_ok()
 }
 
-/// Encode with libjpeg-turbo from the 8-bit rounding of the image.
+/// Encode with libjpeg-turbo from the 8-bit rounding of the image. Pixels
+/// are piped through stdin, so no copy of a (possibly private) photo is
+/// left on disk.
 fn cjpeg(img: &SynthImage, q: u8, sample: &str) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    use std::process::Stdio;
     let Samples::U16(v) = &img.samples else {
         return Err("expected 16-bit".into());
     };
@@ -313,11 +315,7 @@ fn cjpeg(img: &SynthImage, q: u8, sample: &str) -> Result<Vec<u8>, String> {
         v.iter()
             .map(|&s| ((u32::from(s) * 255 + 32767) / 65535) as u8),
     );
-    let dir = std::env::temp_dir().join(format!("pp-bench-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let src = dir.join("in.ppm");
-    std::fs::write(&src, ppm).map_err(|e| e.to_string())?;
-    let out = Command::new("cjpeg")
+    let mut child = Command::new("cjpeg")
         .args([
             "-quality",
             &q.to_string(),
@@ -326,8 +324,18 @@ fn cjpeg(img: &SynthImage, q: u8, sample: &str) -> Result<Vec<u8>, String> {
             "-sample",
             sample,
         ])
-        .arg(&src)
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    // Write on a thread while the output is drained, to avoid a pipe deadlock.
+    let writer = std::thread::spawn(move || stdin.write_all(&ppm));
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    writer
+        .join()
+        .map_err(|_| "writer thread panicked".to_string())?
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!(

@@ -279,7 +279,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         [
           { value: 'fast', label: 'Fast' },
           { value: 'balanced', label: 'Balanced' },
-          { value: 'max', label: 'Max' },
         ],
         () => st().effort,
         (v) => updS({ effort: v }),

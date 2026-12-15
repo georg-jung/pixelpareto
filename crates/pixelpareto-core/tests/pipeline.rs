@@ -220,7 +220,7 @@ fn every_encoder_setting_changes_the_output() {
     let base = Settings::default();
     let base_jpeg = convert(&input, &base).unwrap().jpeg;
     let variants: Vec<(&str, Settings)> = vec![
-        ("quality", settings(|s| s.quality = 80.0)),
+        ("quality (same chroma)", settings(|s| s.quality = 88.0)),
         ("chroma 420", settings(|s| s.chroma = Chroma::S420)),
         ("chroma 422", settings(|s| s.chroma = Chroma::S422)),
         (
@@ -232,7 +232,6 @@ fn every_encoder_setting_changes_the_output() {
             settings(|s| s.progressive = Progressive::Sequential),
         ),
         ("effort fast", settings(|s| s.effort = Effort::Fast)),
-        ("effort max", settings(|s| s.effort = Effort::Max)),
         ("no AQ", settings(|s| s.adaptive_quantization = false)),
     ];
     for (name, s) in variants {
@@ -276,10 +275,16 @@ fn file_size_falls_with_quality() {
     let sizes: Vec<usize> = [98.0, 90.0, 80.0, 60.0]
         .iter()
         .map(|&q| {
-            convert(&input, &settings(|s| s.quality = q))
-                .unwrap()
-                .jpeg
-                .len()
+            convert(
+                &input,
+                &settings(|s| {
+                    s.quality = q;
+                    s.chroma = Chroma::S444;
+                }),
+            )
+            .unwrap()
+            .jpeg
+            .len()
         })
         .collect();
     assert!(sizes.windows(2).all(|w| w[0] > w[1]), "{sizes:?}");
@@ -348,9 +353,7 @@ fn absurd_dimensions_are_rejected_before_allocation() {
     let ifd = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
     bytes[ifd + 2 + 8..ifd + 2 + 12].copy_from_slice(&60000u32.to_le_bytes());
     bytes[ifd + 14 + 8..ifd + 14 + 12].copy_from_slice(&60000u32.to_le_bytes());
-    let e = convert(&bytes, &Settings::default())
-        .err()
-        .expect("must fail");
+    let e = convert(&bytes, &Settings::default()).expect_err("must fail");
     assert_eq!(e.code(), "too-large", "{e}");
 }
 

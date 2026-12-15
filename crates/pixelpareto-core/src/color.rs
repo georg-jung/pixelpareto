@@ -27,8 +27,7 @@ use crate::{Error, Result};
 /// CC0 compact profiles from github.com/saucecontrol/Compact-ICC-Profiles.
 pub mod compact {
     pub const SRGB: &[u8] = include_bytes!("../../../assets/icc/sRGB-v2-magic.icc");
-    pub const DISPLAY_P3: &[u8] =
-        include_bytes!("../../../assets/icc/DisplayP3Compat-v2-magic.icc");
+    pub const DISPLAY_P3: &[u8] = include_bytes!("../../../assets/icc/DisplayP3-v2-magic.icc");
     pub const ADOBE_RGB: &[u8] = include_bytes!("../../../assets/icc/AdobeCompat-v2.icc");
     pub const PROPHOTO: &[u8] = include_bytes!("../../../assets/icc/ProPhoto-v2-magic.icc");
     pub const GRAY_SRGB: &[u8] = include_bytes!("../../../assets/icc/sGrey-v2-magic.icc");
@@ -107,13 +106,18 @@ pub enum SourceProfile {
     Unusable { reason: String },
 }
 
-/// Maximum code-value deviation (0–1 units, ≈ 0.26/255) between a
-/// candidate's tone curve and a standard one, and maximum difference of the
-/// primaries' PCS XYZ, for the candidate to count as that standard space.
-/// Real vendor profiles (1024-point sRGB curves, Adobe's own profiles) are
-/// far inside these bounds; different spaces are far outside.
+/// Maximum code-value deviation (0–1 units, ≈ 0.26/255) after converting
+/// any probe color from a candidate profile to a standard one, for the
+/// candidate to count as that standard space. Real vendor profiles
+/// (1024-point sRGB curves, Adobe's own profiles) are far inside this bound;
+/// different spaces and subtly altered profiles are outside.
 pub const TRC_TOLERANCE: f64 = 1.0e-3;
-pub const PRIMARY_TOLERANCE: f64 = 2.5e-3;
+/// Maximum color difference (CIELAB ΔE76, D50) between what two profiles
+/// display for any probe color. Measured: Lightroom's "sRGB IEC61966-2.1"
+/// vs the compact sRGB 0.034; moxcms' sRGB/Adobe RGB/P3 vs compact ≤ 0.051;
+/// an adversarially shifted sRGB matrix (pure green shown as 21,255,1) 0.76;
+/// Adobe RGB vs sRGB 50. A just-noticeable difference is ~1–2.3.
+pub const MAX_DELTA_E: f64 = 0.2;
 
 /// Identify an ICC profile by evaluating what it does (tone curves and
 /// primaries in f64), not by its name.
@@ -325,30 +329,88 @@ impl Shaper {
         }
     }
 
+    /// Code values at which to compare: a uniform grid plus every
+    /// breakpoint of sampled (table) curves, where errors hide between grid
+    /// points.
+    fn probe_codes(&self) -> Vec<f64> {
+        let mut v: Vec<f64> = (0..=1024).map(|i| f64::from(i) / 1024.0).collect();
+        for c in &self.curves {
+            if let Curve::Table(t) = c {
+                let n = (t.len() - 1) as f64;
+                v.extend((0..t.len()).map(|i| i as f64 / n));
+            }
+        }
+        v
+    }
+
+    /// PCS XYZ (D50) of a code value triple.
+    fn xyz(&self, rgb: [f64; 3]) -> [f64; 3] {
+        let m = self.matrix.expect("RGB shaper");
+        let lin = [0, 1, 2].map(|i| self.curves[i].eval(rgb[i]));
+        [0, 1, 2].map(|i| (0..3).map(|k| m[i][k] * lin[k]).sum())
+    }
+
+    /// Equivalent if (a) the tone curves agree on the neutral axis within
+    /// [`TRC_TOLERANCE`] in code space, at every probe including all table
+    /// breakpoints, and (b) every probe color displays within
+    /// [`MAX_DELTA_E`] (CIELAB ΔE76, D50) under both profiles. Comparing
+    /// colors perceptually, not in code space, avoids false mismatches near
+    /// zero where pure-gamma curves have unbounded slope.
     fn equivalent(&self, other: &Shaper) -> bool {
         if self.curves.len() != other.curves.len() {
             return false;
         }
-        // Tone curves: our code value x must land within tolerance of the
-        // code value the reference needs for the same linear light.
+        let codes = self.probe_codes();
+        // (a) Tone curves, channel by channel.
         for (mine, theirs) in self.curves.iter().zip(&other.curves) {
-            for i in 0..=256 {
-                let x = f64::from(i) / 256.0;
-                if (theirs.invert(mine.eval(x)) - x).abs() > TRC_TOLERANCE {
-                    return false;
+            if !codes
+                .iter()
+                .all(|&x| (theirs.invert(mine.eval(x)) - x).abs() <= TRC_TOLERANCE)
+            {
+                return false;
+            }
+        }
+        if self.matrix.is_none() || other.matrix.is_none() {
+            return self.matrix.is_none() && other.matrix.is_none();
+        }
+        // (b) Displayed color, over per-channel ramps and a 9×9×9 cube.
+        let mut colors: Vec<[f64; 3]> = codes
+            .iter()
+            .step_by(8)
+            .flat_map(|&x| [[x, 0.0, 0.0], [0.0, x, 0.0], [0.0, 0.0, x]])
+            .collect();
+        for r in 0..=8 {
+            for g in 0..=8 {
+                for b in 0..=8 {
+                    colors.push([r, g, b].map(|v| f64::from(v) / 8.0));
                 }
             }
         }
-        match (&self.matrix, &other.matrix) {
-            (None, None) => true,
-            (Some(a), Some(b)) => a
-                .iter()
-                .flatten()
-                .zip(b.iter().flatten())
-                .all(|(x, y)| (x - y).abs() <= PRIMARY_TOLERANCE),
-            _ => false,
-        }
+        colors
+            .iter()
+            .all(|&rgb| delta_e76(lab_d50(self.xyz(rgb)), lab_d50(other.xyz(rgb))) <= MAX_DELTA_E)
     }
+}
+
+fn lab_d50(xyz: [f64; 3]) -> [f64; 3] {
+    const WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
+    let f = |t: f64| {
+        if t > 216.0 / 24389.0 {
+            t.cbrt()
+        } else {
+            (24389.0 / 27.0 * t + 16.0) / 116.0
+        }
+    };
+    let (fx, fy, fz) = (
+        f(xyz[0] / WHITE[0]),
+        f(xyz[1] / WHITE[1]),
+        f(xyz[2] / WHITE[2]),
+    );
+    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+}
+
+fn delta_e76(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
 impl Standard {
@@ -773,6 +835,36 @@ mod tests {
     }
 
     #[test]
+    fn subtly_altered_profiles_are_not_substituted() {
+        // Review finding: shift 157/65536 of the red primary's X into green
+        // (white point preserved). Pure green then shows as (21, 255, 1).
+        let mut p = ColorProfile::new_from_slice(compact::SRGB).unwrap();
+        let d = 157.0 / 65536.0;
+        p.red_colorant.x -= d;
+        p.green_colorant.x += d;
+        assert!(matches!(
+            identify(&p.encode().unwrap(), 3),
+            SourceProfile::Other { .. }
+        ));
+        // A 1025-point curve with a bump of up to 3/65535 between grid
+        // points (0.0029 in code space at 515/1024).
+        let mut q = ColorProfile::new_srgb();
+        let mut table: Vec<u16> = (0..1025)
+            .map(|i| (srgb_to_linear(f64::from(i) / 1024.0) * 65535.0).round() as u16)
+            .collect();
+        for (k, i) in (513..=515).enumerate() {
+            table[i] = table[512] + 1 + k as u16;
+        }
+        for trc in [&mut q.red_trc, &mut q.green_trc, &mut q.blue_trc] {
+            *trc = Some(ToneReprCurve::Lut(table.clone()));
+        }
+        assert!(matches!(
+            identify(&q.encode().unwrap(), 3),
+            SourceProfile::Other { .. }
+        ));
+    }
+
+    #[test]
     fn different_spaces_are_not_confused() {
         assert_ne!(
             identify(compact::ADOBE_RGB, 3),
@@ -824,6 +916,7 @@ mod tests {
             height: 1,
             channels,
             samples,
+            orientation: 1,
             metadata: Default::default(),
             info: Default::default(),
         };

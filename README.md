@@ -12,10 +12,10 @@ Google Photos or any other service.
   no account, no analytics, no third-party requests.
 - **Better compression at the same quality.** The encoder is
   [zenjpeg](https://github.com/imazen/zenjpeg): jpegli's perceptual adaptive
-  quantization plus trellis coefficient optimization. In our measurements
-  JPEGs are 21–29 % smaller than libjpeg-turbo's at the same SSIMULACRA2
-  score (see [docs/benchmarks.md](docs/benchmarks.md)). Output is plain
-  8-bit JPEG that every device opens.
+  quantization plus trellis coefficient optimization. On real Lightroom
+  exports, files are 10–18 % smaller than libjpeg-turbo's at the same
+  SSIMULACRA2 score (see [docs/benchmarks.md](docs/benchmarks.md)). Output
+  is plain 8-bit JPEG that every device opens.
 - **Full precision.** 16-bit samples reach the encoder without an 8-bit
   intermediate; colors are carried exactly (sRGB, Display P3, Adobe RGB,
   ProPhoto RGB) with a compact embedded ICC profile.
@@ -77,9 +77,9 @@ Lightroom again instead.
 | Setting | Default | What it does |
 |---|---|---|
 | Quality | 90 | zenjpeg's jpegli-derived scale (perceptual distance, not libjpeg's scale). 90 scores SSIMULACRA2 ≈ 83–87 on real 24 MP exports. |
-| Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (where full chroma stops paying off). |
+| Chroma | Auto | 4:4:4 at quality ≥ 85, 4:2:0 below (per jpegli's human-rated study). |
 | Progressive | Standard | Search tries 64 scan scripts (~1 % smaller, slower); Sequential for very old decoders. |
-| Effort | Balanced | Fast: no trellis (~3× faster, ~4 % larger). Max: perceptual multi-pass trellis (~3× slower, ~1 % smaller). |
+| Effort | Balanced | Fast skips trellis optimization: ~3× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
 
