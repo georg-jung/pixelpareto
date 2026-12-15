@@ -8,7 +8,7 @@
 //!   compression, bit depth, sample layout, dimensions, thumbnails, sub-IFDs)
 //!   is never copied; the JPEG's own values are written instead.
 //! - Pixels are always delivered upright, so the written orientation is 1 and
-//!   EXIF/XMP pixel dimensions are the output's.
+//!   EXIF dimensions are rewritten while XMP dimensions are removed.
 //! - Location, serial numbers and edit history are separate switches and are
 //!   removed from *every* container they appear in (EXIF, XMP, IPTC).
 //! - Nothing is reported as preserved unless it was actually written.
@@ -73,6 +73,23 @@ impl SourceMetadata {
     }
 }
 
+/// Color claims that can be represented in Exif and its XMP mirror.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputColorSpace {
+    Srgb,
+    AdobeRgb,
+    Other,
+}
+
+impl OutputColorSpace {
+    fn exif_code(self) -> u16 {
+        match self {
+            Self::Srgb => 1,
+            Self::AdobeRgb | Self::Other => 0xFFFF,
+        }
+    }
+}
+
 /// Facts about the output image that metadata must agree with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutputFacts {
@@ -80,9 +97,9 @@ pub struct OutputFacts {
     pub width: u32,
     /// Upright output height in pixels.
     pub height: u32,
-    /// True when the output was converted to sRGB (then a wide-gamut
-    /// `InteroperabilityIndex` "R03" / ColorSpace tag must not claim otherwise).
-    pub converted_to_srgb: bool,
+    pub color_space: OutputColorSpace,
+    /// Orientation 5–8 exchanges the print resolution axes.
+    pub axes_swapped: bool,
     /// Single-component (grayscale) JPEG.
     pub grayscale: bool,
 }
@@ -182,12 +199,14 @@ pub fn prepare(
     }
 
     // Print resolution without an Exif block goes into JFIF.
-    let density = exif_writer::source_density(source);
-    if density.is_some() {
+    if let Some(mut density) = exif_writer::source_density(source) {
         if !settings.dpi {
             removed.add(LABEL_DPI);
         } else if p.exif.is_none() {
-            p.jfif_density = density;
+            if facts.axes_swapped {
+                std::mem::swap(&mut density.x, &mut density.y);
+            }
+            p.jfif_density = Some(density);
             written.add(LABEL_DPI);
         }
     }
@@ -201,7 +220,8 @@ pub fn prepare(
             serial_numbers: settings.serial_numbers,
             edit_history: settings.edit_history,
             dpi: settings.dpi,
-            converted_to_srgb: facts.converted_to_srgb,
+            color_space: facts.color_space,
+            axes_swapped: facts.axes_swapped,
         };
         if settings.xmp {
             let r = xmp::filter(raw, &policy);
@@ -235,6 +255,9 @@ pub fn prepare(
         } else {
             match iptc::filter(iim, settings.location) {
                 Ok(f) => {
+                    if f.removed_preview {
+                        removed.add("IPTC preview");
+                    }
                     if f.removed_location {
                         removed.add(LABEL_LOCATION_NAMES);
                     }
@@ -326,7 +349,8 @@ mod tests {
     const FACTS: OutputFacts = OutputFacts {
         width: 640,
         height: 427,
-        converted_to_srgb: false,
+        color_space: OutputColorSpace::Srgb,
+        axes_swapped: false,
         grayscale: false,
     };
 
@@ -475,6 +499,31 @@ mod tests {
             ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
         );
         assert!(p.report.source_had_location);
+    }
+
+    #[test]
+    fn xmp_location_requires_both_coordinates_in_each_packet() {
+        let settings = MetadataSettings {
+            location: true,
+            ..Default::default()
+        };
+        for (fields, pair) in [
+            (r#"v:GPSLatitude="12" v:GPSLongitudeRef="W""#, false),
+            (r#"v:GpsLongitude="123""#, false),
+            (r#"v:GpsLatitude="12" v:GpsLongitude="123""#, true),
+        ] {
+            let xmp = format!(
+                r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:v="urn:vendor" {fields}/></rdf:RDF>"#
+            );
+            let src = SourceMetadata {
+                xmp: Some(xmp.into_bytes()),
+                ..Default::default()
+            };
+            let p = prepare(&src, &settings, &FACTS);
+            assert!(p.xmp.is_some());
+            assert_eq!(p.report.source_had_location, pair);
+            assert_eq!(p.report.location_written, pair);
+        }
     }
 
     #[test]

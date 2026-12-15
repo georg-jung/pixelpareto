@@ -41,7 +41,12 @@ fn exif_blocks_are_valid_for_an_independent_parser() {
         let facts = OutputFacts {
             width: 1200,
             height: 800,
-            converted_to_srgb: false,
+            color_space: if name == "lr-le.tif" {
+                metadata::OutputColorSpace::Other
+            } else {
+                metadata::OutputColorSpace::AdobeRgb
+            },
+            axes_swapped: m.orientation() >= 5,
             grayscale: false,
         };
         let p = metadata::prepare(&m, &settings, &facts);
@@ -90,7 +95,8 @@ fn xmp_and_iptc_follow_the_switches() {
     let facts = OutputFacts {
         width: 800,
         height: 1200,
-        converted_to_srgb: false,
+        color_space: metadata::OutputColorSpace::AdobeRgb,
+        axes_swapped: true,
         grayscale: false,
     };
     let p = metadata::prepare(&m, &MetadataSettings::default(), &facts);

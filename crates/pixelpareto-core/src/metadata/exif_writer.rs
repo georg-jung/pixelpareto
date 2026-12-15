@@ -8,10 +8,10 @@
 //! never reach the JPEG.
 
 use super::tiff_structure::{
-    ByteOrder, Ifd, IfdEntry, TAG_EXIF_IFD, TAG_GPS_IFD, TAG_INTEROP_IFD, TYPE_ASCII, TYPE_LONG,
-    TYPE_SHORT, TYPE_UNDEFINED, type_size,
+    ByteOrder, Ifd, IfdEntry, TAG_EXIF_IFD, TAG_GPS_IFD, TAG_INTEROP_IFD, TYPE_ASCII, TYPE_BYTE,
+    TYPE_LONG, TYPE_RATIONAL, TYPE_SHORT, TYPE_SRATIONAL, TYPE_UNDEFINED, type_size,
 };
-use super::{Density, DensityUnit, OutputFacts, SourceMetadata};
+use super::{Density, DensityUnit, OutputColorSpace, OutputFacts, SourceMetadata};
 use crate::settings::MetadataSettings;
 
 /// Largest TIFF structure that fits one APP1 segment: 65535 − 2 (length
@@ -38,6 +38,7 @@ pub const TAG_OFFSET_TIME: u16 = 0x9010;
 pub const TAG_OFFSET_TIME_ORIGINAL: u16 = 0x9011;
 pub const TAG_OFFSET_TIME_DIGITIZED: u16 = 0x9012;
 pub const TAG_COMPRESSED_BITS_PER_PIXEL: u16 = 0x9102;
+pub const TAG_USER_COMMENT: u16 = 0x9286;
 pub const TAG_MAKER_NOTE: u16 = 0x927C;
 pub const TAG_SUB_SEC_TIME: u16 = 0x9290;
 pub const TAG_SUB_SEC_TIME_ORIGINAL: u16 = 0x9291;
@@ -74,43 +75,94 @@ pub const IFD0_ALLOWLIST: [u16; 11] = [
     TAG_COPYRIGHT,
 ];
 
-/// Exif IFD tags that are never copied: maker notes (internal offsets break
-/// when moved), values about the source's compression, offset bookkeeping
-/// of other writers, and pointers (regenerated).
-const EXIF_DENYLIST: [u16; 9] = [
-    TAG_MAKER_NOTE,
-    TAG_COMPRESSED_BITS_PER_PIXEL,
-    TAG_OFFSET_SCHEMA,
-    TAG_PADDING,
-    TAG_EXIF_IFD,
-    TAG_GPS_IFD,
-    TAG_INTEROP_IFD,
-    TAG_PIXEL_X_DIMENSION,
-    TAG_PIXEL_Y_DIMENSION,
-];
+/// Photographic fields only. Generated JPEG fields, pointers, maker notes,
+/// misplaced baseline tags and DNG/private extensions are never copied.
+fn photographic_exif(e: &IfdEntry) -> bool {
+    match e.tag {
+        TAG_EXIF_VERSION | TAG_FLASHPIX_VERSION => e.field_type == TYPE_UNDEFINED && e.count == 4,
+        TAG_DATE_TIME_ORIGINAL
+        | TAG_DATE_TIME_DIGITIZED
+        | TAG_OFFSET_TIME..=TAG_OFFSET_TIME_DIGITIZED
+        | TAG_SUB_SEC_TIME..=TAG_SUB_SEC_TIME_DIGITIZED
+        | 0x8824
+        | 0xA004
+        | 0xA420
+        | 0xA430
+        | TAG_BODY_SERIAL_NUMBER
+        | 0xA433
+        | TAG_LENS_MODEL
+        | TAG_LENS_SERIAL_NUMBER => e.field_type == TYPE_ASCII,
+        TAG_USER_COMMENT => matches!(e.field_type, TYPE_UNDEFINED | TYPE_ASCII),
+        0x8828 | 0xA20C | 0xA300..=0xA302 | 0xA40B | 0xA462 => e.field_type == TYPE_UNDEFINED,
+        0x8831..=0x8835 => e.field_type == TYPE_LONG && e.count == 1,
+        0x8827 => e.field_type == TYPE_SHORT && e.count > 0,
+        0x9214 => e.field_type == TYPE_SHORT && (2..=4).contains(&e.count),
+        0xA214 | 0xA461 => e.field_type == TYPE_SHORT && e.count == 2,
+        0x8822
+        | 0x8830
+        | 0x9207..=0x9209
+        | 0xA210
+        | 0xA217
+        | 0xA401..=0xA403
+        | 0xA405..=0xA40A
+        | 0xA40C
+        | 0xA460 => e.field_type == TYPE_SHORT && e.count == 1,
+        0xA432 => e.field_type == TYPE_RATIONAL && e.count == 4,
+        0x829A
+        | 0x829D
+        | 0x9201..=0x9206
+        | 0x920A
+        | 0x9400..=0x9405
+        | 0xA20B
+        | 0xA20E
+        | 0xA20F
+        | 0xA215
+        | 0xA404
+        | 0xA500 => matches!(e.field_type, TYPE_RATIONAL | TYPE_SRATIONAL) && e.count == 1,
+        _ => false,
+    }
+}
 
-/// Serial-number tags (Exif IFD). There are no standard serial tags in IFD0
-/// (the DNG `CameraSerialNumber` 0xC62F is dropped by the IFD0 allowlist).
-pub const SERIAL_TAGS: [u16; 2] = [TAG_BODY_SERIAL_NUMBER, TAG_LENS_SERIAL_NUMBER];
+fn gps_field(e: &IfdEntry) -> bool {
+    match e.tag {
+        0 => e.field_type == TYPE_BYTE && e.count == 4,
+        1 | 3 | 8..=10 | 12 | 14 | 16 | 18 | 19 | 21 | 23 | 25 | 29 => e.field_type == TYPE_ASCII,
+        2 | 4 | 7 | 20 | 22 => e.field_type == TYPE_RATIONAL && e.count == 3,
+        5 => e.field_type == TYPE_BYTE && e.count == 1,
+        6 | 11 | 13 | 15 | 17 | 24 | 26 | 31 => e.field_type == TYPE_RATIONAL && e.count == 1,
+        27 | 28 => e.field_type == TYPE_UNDEFINED,
+        30 => e.field_type == TYPE_SHORT && e.count == 1,
+        _ => false,
+    }
+}
 
-/// Tags never dropped to make the block fit 64 KB.
-const PROTECTED_TAGS: [u16; 16] = [
+pub const SERIAL_TAGS: [u16; 3] = [TAG_BODY_SERIAL_NUMBER, TAG_LENS_SERIAL_NUMBER, 0xC62F];
+
+/// Protected text is bounded too, so malformed dates or camera names cannot
+/// exhaust the space reserved for the other required fields.
+const PROTECTED_TAGS: &[u16] = &[
     TAG_MAKE,
     TAG_MODEL,
+    TAG_LENS_MODEL,
     TAG_ORIENTATION,
     TAG_X_RESOLUTION,
     TAG_Y_RESOLUTION,
     TAG_RESOLUTION_UNIT,
+    TAG_YCBCR_POSITIONING,
     TAG_EXIF_VERSION,
-    TAG_DATE_TIME_ORIGINAL,
-    TAG_DATE_TIME_DIGITIZED,
-    TAG_OFFSET_TIME_ORIGINAL,
-    TAG_SUB_SEC_TIME_ORIGINAL,
+    TAG_COMPONENTS_CONFIGURATION,
+    TAG_FLASHPIX_VERSION,
     TAG_COLOR_SPACE,
     TAG_PIXEL_X_DIMENSION,
     TAG_PIXEL_Y_DIMENSION,
-    TAG_LENS_MODEL,
-    TAG_COPYRIGHT,
+    TAG_DATE_TIME_ORIGINAL,
+    TAG_DATE_TIME_DIGITIZED,
+    TAG_OFFSET_TIME,
+    TAG_OFFSET_TIME_ORIGINAL,
+    TAG_OFFSET_TIME_DIGITIZED,
+    TAG_SUB_SEC_TIME,
+    TAG_SUB_SEC_TIME_ORIGINAL,
+    TAG_SUB_SEC_TIME_DIGITIZED,
 ];
 
 /// A directory entry ready to be written, value bytes little-endian.
@@ -176,7 +228,26 @@ pub fn reencode(entry: &IfdEntry, order: ByteOrder) -> Option<OutEntry> {
         return None;
     }
     let mut value = entry.value.clone();
-    if order == ByteOrder::BigEndian {
+    if entry.field_type == TYPE_UNDEFINED
+        && matches!(entry.tag, TAG_USER_COMMENT | 0x001B | 0x001C)
+        && value.starts_with(b"UNICODE\0")
+    {
+        // The character encoding header is byte-oriented. Only the UCS-2
+        // text follows TIFF byte order, unless overridden by a BOM.
+        let (big_endian, has_bom) = match &value[8..] {
+            [0xfe, 0xff, ..] => (true, true),
+            [0xff, 0xfe, ..] => (false, true),
+            _ => (order == ByteOrder::BigEndian, false),
+        };
+        if has_bom {
+            value.drain(8..10);
+        }
+        if big_endian {
+            for pair in value[8..].as_chunks_mut::<2>().0 {
+                pair.reverse();
+            }
+        }
+    } else if order == ByteOrder::BigEndian {
         // RATIONAL/SRATIONAL are two 4-byte integers; DOUBLE is one 8-byte value.
         let word = match entry.field_type {
             5 | 10 => 4,
@@ -188,15 +259,14 @@ pub fn reencode(entry: &IfdEntry, order: ByteOrder) -> Option<OutEntry> {
             }
         }
     }
-    let mut count = entry.count;
+
     if entry.field_type == TYPE_ASCII && value.last() != Some(&0) {
         value.push(0);
-        count += 1;
     }
     Some(OutEntry {
         tag: entry.tag,
         field_type: entry.field_type,
-        count,
+        count: (value.len() / size) as u32,
         value,
     })
 }
@@ -228,7 +298,11 @@ pub fn gps_has_coordinates(gps: Option<&Ifd>) -> bool {
 pub fn source_density(source: &SourceMetadata) -> Option<Density> {
     let order = source.byte_order?;
     let res = |tag| {
-        let (n, d) = *source.ifd0.get(tag)?.rationals(order)?.first()?;
+        let field = source.ifd0.get(tag)?;
+        if field.count != 1 {
+            return None;
+        }
+        let (n, d) = *field.rationals(order)?.first()?;
         if d == 0 || n == 0 {
             return None;
         }
@@ -257,7 +331,8 @@ fn tag_name(tag: u16) -> String {
         0x010E => "ImageDescription",
         0x0131 => "Software",
         0x013B => "Artist",
-        0x9286 => "UserComment",
+        TAG_USER_COMMENT => "UserComment",
+        TAG_COPYRIGHT => "Copyright",
         0x9C9B => "XPTitle",
         0x9C9C => "XPComment",
         0x9C9D => "XPAuthor",
@@ -283,11 +358,23 @@ pub fn build(
         return out;
     };
 
+    out.serials_removed = !settings.serial_numbers
+        && [
+            Some(&source.ifd0),
+            source.exif.as_ref(),
+            source.gps.as_ref(),
+            source.interop.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|dir| dir.entries.iter().any(|e| SERIAL_TAGS.contains(&e.tag)));
+
     // IFD0.
     let mut ifd0 = Vec::new();
     let mut ifd0_has_content = false;
     for e in &source.ifd0.entries {
-        if !IFD0_ALLOWLIST.contains(&e.tag)
+        if !matches!(e.field_type, TYPE_ASCII | TYPE_UNDEFINED)
+            || !IFD0_ALLOWLIST.contains(&e.tag)
             || matches!(
                 e.tag,
                 TAG_ORIENTATION | TAG_X_RESOLUTION | TAG_Y_RESOLUTION | TAG_RESOLUTION_UNIT
@@ -306,7 +393,14 @@ pub fn build(
     {
         // Copy the exact source rationals; the unit is written explicitly.
         for tag in [TAG_X_RESOLUTION, TAG_Y_RESOLUTION] {
-            if let Some(o) = source.ifd0.get(tag).and_then(|e| reencode(e, order)) {
+            if let Some(mut o) = source.ifd0.get(tag).and_then(|e| reencode(e, order)) {
+                if facts.axes_swapped {
+                    o.tag = if tag == TAG_X_RESOLUTION {
+                        TAG_Y_RESOLUTION
+                    } else {
+                        TAG_X_RESOLUTION
+                    };
+                }
                 ifd0.push(o);
             }
         }
@@ -320,173 +414,106 @@ pub fn build(
     // JPEG chroma samples are centered (JFIF convention).
     ifd0.push(OutEntry::short(TAG_YCBCR_POSITIONING, 1));
 
-    // Exif IFD.
-    let mut exif = None;
-    if let Some(src) = &source.exif {
-        let mut entries = Vec::new();
-        for e in &src.entries {
-            if e.tag == TAG_MAKER_NOTE {
-                out.maker_note_removed = true;
-                continue;
-            }
-            if EXIF_DENYLIST.contains(&e.tag) {
-                continue;
-            }
-            if !settings.serial_numbers && SERIAL_TAGS.contains(&e.tag) {
-                out.serials_removed = true;
-                continue;
-            }
-            let Some(mut o) = reencode(e, order) else {
-                continue;
-            };
-            if e.tag == TAG_COLOR_SPACE && facts.converted_to_srgb {
-                o = OutEntry::short(TAG_COLOR_SPACE, 1);
-            }
-            entries.push(o);
-        }
-        if !entries.iter().any(|e| e.tag == TAG_EXIF_VERSION) {
-            entries.push(OutEntry {
-                tag: TAG_EXIF_VERSION,
-                field_type: TYPE_UNDEFINED,
-                count: 4,
-                value: b"0232".to_vec(),
-            });
-        }
-        // Required for JPEG by Exif 2.3x but absent from TIFF exports; always
-        // rewritten because it describes the *output* sample layout (YCbCr).
-        entries.retain(|e| e.tag != TAG_COMPONENTS_CONFIGURATION);
-        {
-            entries.push(OutEntry {
-                tag: TAG_COMPONENTS_CONFIGURATION,
-                field_type: TYPE_UNDEFINED,
-                count: 4,
-                value: if facts.grayscale {
-                    vec![1, 0, 0, 0]
-                } else {
-                    vec![1, 2, 3, 0]
-                },
-            });
-        }
-        if !entries.iter().any(|e| e.tag == TAG_FLASHPIX_VERSION) {
-            entries.push(OutEntry {
-                tag: TAG_FLASHPIX_VERSION,
-                field_type: TYPE_UNDEFINED,
-                count: 4,
-                value: b"0100".to_vec(),
-            });
-        }
-        if facts.converted_to_srgb && !entries.iter().any(|e| e.tag == TAG_COLOR_SPACE) {
-            entries.push(OutEntry::short(TAG_COLOR_SPACE, 1));
-        }
-        entries.push(OutEntry::long(TAG_PIXEL_X_DIMENSION, facts.width));
-        entries.push(OutEntry::long(TAG_PIXEL_Y_DIMENSION, facts.height));
-        exif = Some(entries);
-    }
-
-    // Interoperability IFD (only inside an Exif IFD).
-    let mut interop = None;
-    if let (Some(_), Some(src)) = (&exif, &source.interop) {
-        let mut entries: Vec<OutEntry> = src
-            .entries
-            .iter()
-            .filter(|e| !matches!(e.tag, TAG_EXIF_IFD | TAG_GPS_IFD | TAG_INTEROP_IFD))
-            .filter_map(|e| reencode(e, order))
-            .collect();
-        if facts.converted_to_srgb {
-            entries.retain(|e| e.tag != TAG_INTEROP_INDEX);
-            entries.push(OutEntry::ascii(TAG_INTEROP_INDEX, "R98"));
-        }
-        if !entries.is_empty() {
-            interop = Some(entries);
-        }
-    }
-
-    // GPS IFD.
-    let mut gps = None;
-    if settings.location
-        && let Some(src) = &source.gps
-    {
-        let entries: Vec<OutEntry> = src
-            .entries
-            .iter()
-            .filter(|e| !matches!(e.tag, TAG_EXIF_IFD | TAG_GPS_IFD | TAG_INTEROP_IFD))
-            .filter_map(|e| reencode(e, order))
-            .collect();
-        if !entries.is_empty() {
-            gps = Some(entries);
-        }
-    }
-
-    if !ifd0_has_content && exif.is_none() && gps.is_none() {
+    let mut gps: Vec<_> = source
+        .gps
+        .iter()
+        .filter(|_| settings.location)
+        .flat_map(|dir| &dir.entries)
+        .filter(|e| gps_field(e))
+        .filter_map(|e| reencode(e, order))
+        .collect();
+    if !ifd0_has_content && source.exif.is_none() && gps.is_empty() {
         // Nothing photographic: no Exif block (resolution then goes to JFIF).
         out.resolution_written = false;
         return out;
     }
 
-    for list in [
-        Some(&mut ifd0),
-        exif.as_mut(),
-        interop.as_mut(),
-        gps.as_mut(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        normalize(list);
+    // Every written block has an Exif IFD, even for an IFD0-only source.
+    let mut exif = Vec::new();
+    if let Some(src) = &source.exif {
+        out.maker_note_removed = src.get(TAG_MAKER_NOTE).is_some();
+        exif.extend(
+            src.entries
+                .iter()
+                .filter(|e| {
+                    photographic_exif(e)
+                        && (settings.serial_numbers || !SERIAL_TAGS.contains(&e.tag))
+                })
+                .filter_map(|e| reencode(e, order)),
+        );
+    }
+    for (tag, version) in [(TAG_EXIF_VERSION, b"0232"), (TAG_FLASHPIX_VERSION, b"0100")] {
+        if !exif.iter().any(|e| e.tag == tag) {
+            exif.push(OutEntry {
+                tag,
+                field_type: TYPE_UNDEFINED,
+                count: 4,
+                value: version.to_vec(),
+            });
+        }
+    }
+    exif.push(OutEntry {
+        tag: TAG_COMPONENTS_CONFIGURATION,
+        field_type: TYPE_UNDEFINED,
+        count: 4,
+        value: if facts.grayscale {
+            vec![1, 0, 0, 0]
+        } else {
+            vec![1, 2, 3, 0]
+        },
+    });
+    exif.push(OutEntry::short(
+        TAG_COLOR_SPACE,
+        facts.color_space.exif_code(),
+    ));
+    exif.push(OutEntry::long(TAG_PIXEL_X_DIMENSION, facts.width));
+    exif.push(OutEntry::long(TAG_PIXEL_Y_DIMENSION, facts.height));
+
+    let mut interop: Vec<_> = source
+        .interop
+        .iter()
+        .flat_map(|dir| &dir.entries)
+        .filter(|e| match e.tag {
+            0x0002 => e.field_type == TYPE_UNDEFINED && e.count == 4,
+            0x1000 => e.field_type == TYPE_ASCII,
+            0x1001 | 0x1002 => matches!(e.field_type, TYPE_SHORT | TYPE_LONG) && e.count == 1,
+            _ => false,
+        })
+        .filter_map(|e| reencode(e, order))
+        .collect();
+    let index = match facts.color_space {
+        OutputColorSpace::Srgb => Some("R98"),
+        OutputColorSpace::AdobeRgb => Some("R03"),
+        OutputColorSpace::Other => None,
+    };
+    if let Some(index) = index {
+        interop.push(OutEntry::ascii(TAG_INTEROP_INDEX, index));
+        if !interop.iter().any(|e| e.tag == 2) {
+            interop.push(OutEntry {
+                tag: 2,
+                field_type: TYPE_UNDEFINED,
+                count: 4,
+                value: b"0100".to_vec(),
+            });
+        }
     }
 
-    // Make it fit one APP1 segment.
-    let mut tiff = serialize(&ifd0, exif.as_deref(), interop.as_deref(), gps.as_deref());
-    while tiff.len() > MAX_EXIF_TIFF_BYTES {
-        let victim = [
-            Some(&mut ifd0),
-            exif.as_mut(),
-            interop.as_mut(),
-            gps.as_mut(),
-        ]
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .flat_map(|(li, list)| {
-            list.iter()
-                .enumerate()
-                .filter(|(_, e)| !PROTECTED_TAGS.contains(&e.tag))
-                .map(move |(ei, e)| (e.value.len(), li, ei))
-                .collect::<Vec<_>>()
-        })
-        .max();
-        let Some((_, li, ei)) = victim else {
-            out.warnings
-                .push("EXIF data too large for a JPEG; EXIF not written".into());
-            return out;
-        };
-        let list = [
-            Some(&mut ifd0),
-            exif.as_mut(),
-            interop.as_mut(),
-            gps.as_mut(),
-        ]
-        .into_iter()
-        .flatten()
-        .nth(li);
-        if let Some(list) = list {
-            let removed = list.remove(ei);
-            out.warnings.push(format!(
-                "EXIF tag {} ({} bytes) dropped: EXIF data must fit in 64 KB",
-                tag_name(removed.tag),
-                removed.value.len()
-            ));
-        }
-        tiff = serialize(&ifd0, exif.as_deref(), interop.as_deref(), gps.as_deref());
-    }
+    fit_app1(
+        [&mut ifd0, &mut exif, &mut interop, &mut gps],
+        &mut out.warnings,
+    );
+    let tiff = serialize(
+        &ifd0,
+        Some(&exif),
+        (!interop.is_empty()).then_some(&interop),
+        (!gps.is_empty()).then_some(&gps),
+    );
+    debug_assert!(tiff.len() <= MAX_EXIF_TIFF_BYTES);
 
     // Report what was written.
-    let find = |list: Option<&Vec<OutEntry>>, tag| {
-        list.and_then(|l| l.iter().find(|e| e.tag == tag))
-            .and_then(OutEntry::text)
-    };
-    let make = find(Some(&ifd0), TAG_MAKE);
-    let model = find(Some(&ifd0), TAG_MODEL);
+    let find = |list: &[OutEntry], tag| list.iter().find(|e| e.tag == tag).and_then(OutEntry::text);
+    let make = find(&ifd0, TAG_MAKE);
+    let model = find(&ifd0, TAG_MODEL);
     out.camera = match (make, model) {
         (Some(make), Some(model)) if model.to_lowercase().starts_with(&make.to_lowercase()) => {
             Some(model)
@@ -494,7 +521,7 @@ pub fn build(
         (Some(make), Some(model)) => Some(format!("{make} {model}")),
         (a, b) => a.or(b),
     };
-    out.lens = find(exif.as_ref(), TAG_LENS_MODEL);
+    out.lens = find(&exif, TAG_LENS_MODEL);
     for (date, sub, off) in [
         (
             TAG_DATE_TIME_ORIGINAL,
@@ -507,36 +534,89 @@ pub fn build(
             TAG_OFFSET_TIME_DIGITIZED,
         ),
     ] {
-        if let Some(mut t) = find(exif.as_ref(), date) {
-            if let Some(s) = find(exif.as_ref(), sub) {
+        if let Some(mut t) = find(&exif, date) {
+            if let Some(s) = find(&exif, sub) {
                 t = format!("{t}.{s}");
             }
-            if let Some(o) = find(exif.as_ref(), off) {
+            if let Some(o) = find(&exif, off) {
                 t = format!("{t} {o}");
             }
             out.capture_time = Some(t);
             break;
         }
     }
-    out.gps_written = gps.as_ref().is_some_and(|g| {
-        g.iter().any(|e| e.tag == TAG_GPS_LATITUDE) && g.iter().any(|e| e.tag == TAG_GPS_LONGITUDE)
-    });
+    out.gps_written = gps.iter().any(|e| e.tag == TAG_GPS_LATITUDE)
+        && gps.iter().any(|e| e.tag == TAG_GPS_LONGITUDE);
     out.tiff = Some(tiff);
     out
 }
 
-/// Sorts by tag and removes duplicate tags (first occurrence wins).
-fn normalize(list: &mut Vec<OutEntry>) {
-    let mut seen = Vec::with_capacity(list.len());
-    list.retain(|e| {
-        if seen.contains(&e.tag) {
-            false
-        } else {
-            seen.push(e.tag);
-            true
+/// Reserve each IFD header and pointer, then account for inline values and
+/// word padding exactly as write_ifd does. Serialize only the survivors.
+fn fit_app1(mut dirs: [&mut Vec<OutEntry>; 4], warnings: &mut Vec<String>) {
+    const TEXT_LIMIT: usize = 4096;
+    let entry_size = |len: usize| 12 + if len > 4 { len.next_multiple_of(2) } else { 0 };
+    let mut total = 8; // TIFF header
+    let mut optional = Vec::new();
+    let mut counts = [0; 4];
+    for (i, dir) in dirs.iter_mut().enumerate() {
+        if dir.is_empty() {
+            continue;
         }
-    });
-    list.sort_by_key(|e| e.tag);
+        dir.sort_by_key(|e| e.tag);
+        dir.dedup_by_key(|e| e.tag);
+        counts[i] = dir.len();
+        total += if i == 0 { 6 } else { 6 + 12 };
+        for e in dir.iter_mut() {
+            let protected = PROTECTED_TAGS.contains(&e.tag);
+            if e.value.len() > TEXT_LIMIT
+                && matches!(e.field_type, TYPE_ASCII | TYPE_UNDEFINED)
+                && (protected
+                    || matches!(
+                        e.tag,
+                        TAG_IMAGE_DESCRIPTION | TAG_ARTIST | TAG_COPYRIGHT | TAG_USER_COMMENT
+                    ))
+            {
+                warnings.push(format!(
+                    "EXIF tag {} truncated to {TEXT_LIMIT} bytes",
+                    tag_name(e.tag)
+                ));
+                e.value.truncate(TEXT_LIMIT);
+                if e.field_type == TYPE_ASCII {
+                    e.value[TEXT_LIMIT - 1] = 0;
+                }
+                e.count = TEXT_LIMIT as u32;
+            }
+            let len = e.value.len();
+            total += entry_size(len);
+            if !protected {
+                optional.push((len, i, e.tag));
+            }
+        }
+    }
+    if total <= MAX_EXIF_TIFF_BYTES {
+        return;
+    }
+    optional.sort_unstable();
+    let mut dropped = std::collections::HashSet::new();
+    for (len, i, tag) in optional.into_iter().rev() {
+        dropped.insert((i, tag));
+        total -= entry_size(len);
+        counts[i] -= 1;
+        if counts[i] == 0 {
+            total -= 6 + 12;
+        }
+        warnings.push(format!(
+            "EXIF tag {} ({len} bytes) dropped: EXIF data must fit in 64 KB",
+            tag_name(tag)
+        ));
+        if total <= MAX_EXIF_TIFF_BYTES {
+            break;
+        }
+    }
+    for (i, dir) in dirs.into_iter().enumerate() {
+        dir.retain(|e| !dropped.contains(&(i, e.tag)));
+    }
 }
 
 /// Writes the directories in order IFD0, Exif, Interop, GPS and patches the
@@ -638,7 +718,8 @@ mod tests {
     const FACTS: OutputFacts = OutputFacts {
         width: 1600,
         height: 1067,
-        converted_to_srgb: false,
+        color_space: OutputColorSpace::AdobeRgb,
+        axes_swapped: false,
         grayscale: false,
     };
 
@@ -829,7 +910,7 @@ mod tests {
             ..Default::default()
         };
         let facts = OutputFacts {
-            converted_to_srgb: true,
+            color_space: OutputColorSpace::Srgb,
             grayscale: false,
             ..FACTS
         };
@@ -882,7 +963,8 @@ mod tests {
         let out = build(&src, &settings, &FACTS);
         let e = parse_out(out.tiff.as_ref().unwrap());
         assert!(field(&e, exif::Tag::XResolution).is_none());
-        assert!(field(&e, exif::Tag::PixelXDimension).is_none());
+        assert!(field(&e, exif::Tag::PixelXDimension).is_some());
+        assert!(field(&e, exif::Tag::ColorSpace).is_some());
         assert!(!out.resolution_written);
         assert_eq!(out.camera.as_deref(), Some("Fictional"));
     }
@@ -1015,7 +1097,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_block_drops_largest_optional_entries() {
+    fn oversized_user_comment_is_capped() {
         let b = TiffBuilder::new(ByteOrder::LittleEndian);
         let mut comment = b"ASCII\0\0\0".to_vec();
         comment.extend(vec![b'x'; 70_000]);
@@ -1036,7 +1118,9 @@ mod tests {
         let tiff = out.tiff.unwrap();
         assert!(tiff.len() <= MAX_EXIF_TIFF_BYTES);
         let e = parse_out(&tiff);
-        assert!(field(&e, exif::Tag::UserComment).is_none());
+        assert!(
+            matches!(&field(&e, exif::Tag::UserComment).unwrap().value, exif::Value::Undefined(data, _) if data.len() == 4096)
+        );
         assert!(field(&e, exif::Tag::ImageDescription).is_some());
         assert!(field(&e, exif::Tag::DateTimeOriginal).is_some());
         assert_eq!(out.warnings.len(), 1);
@@ -1045,6 +1129,90 @@ mod tests {
             "{:?}",
             out.warnings
         );
+    }
+
+    #[test]
+    fn optional_entries_are_trimmed_largest_first_and_dates_survive() {
+        let b = TiffBuilder::new(ByteOrder::BigEndian);
+        let t = b.build(
+            &[
+                b.ascii(TAG_SOFTWARE, &"s".repeat(36_000)),
+                b.ascii(TAG_ARTIST, &"a".repeat(10_000)),
+                b.ascii(TAG_COPYRIGHT, &"c".repeat(66_000)),
+                b.ascii(TAG_IMAGE_DESCRIPTION, &"d".repeat(5_000)),
+            ],
+            Some(&[
+                b.ascii(TAG_DATE_TIME_DIGITIZED, "2024:06:01 18:22:05"),
+                b.ascii(TAG_OFFSET_TIME_DIGITIZED, "+02:00"),
+                b.ascii(TAG_SUB_SEC_TIME_DIGITIZED, "31"),
+                b.ascii(TAG_OFFSET_TIME, "+02:00"),
+                b.ascii(TAG_SUB_SEC_TIME, "12"),
+                b.ascii(0xA430, &"o".repeat(33_000)),
+            ]),
+            None,
+            None,
+        );
+        let out = build(
+            &read_tiff_metadata(&t).unwrap(),
+            &MetadataSettings::default(),
+            &FACTS,
+        );
+        assert_eq!(
+            out.capture_time.as_deref(),
+            Some("2024:06:01 18:22:05.31 +02:00")
+        );
+        assert_eq!(out.warnings.len(), 4);
+        assert!(out.warnings[3].contains("Software"));
+        let tiff = out.tiff.unwrap();
+        assert!(tiff.len() <= MAX_EXIF_TIFF_BYTES);
+        let back = read_tiff_metadata(&tiff).unwrap();
+        assert!(back.ifd0.get(TAG_SOFTWARE).is_none());
+        for tag in [TAG_IMAGE_DESCRIPTION, TAG_COPYRIGHT, TAG_ARTIST] {
+            let field = back.ifd0.get(tag).unwrap();
+            assert_eq!(field.count, 4096);
+            assert_eq!(field.value.last(), Some(&0));
+        }
+        let exif = back.exif.unwrap();
+        assert!(exif.get(0xA430).is_some());
+        assert!(back.ifd0.get(TAG_YCBCR_POSITIONING).is_some());
+        for tag in [
+            TAG_OFFSET_TIME,
+            TAG_SUB_SEC_TIME,
+            TAG_EXIF_VERSION,
+            TAG_FLASHPIX_VERSION,
+            TAG_COMPONENTS_CONFIGURATION,
+            TAG_COLOR_SPACE,
+            TAG_PIXEL_X_DIMENSION,
+            TAG_PIXEL_Y_DIMENSION,
+        ] {
+            assert!(exif.get(tag).is_some(), "{tag:04X}");
+        }
+    }
+
+    #[test]
+    fn misplaced_entries_are_excluded_even_with_all_switches_on() {
+        let b = TiffBuilder::new(ByteOrder::LittleEndian);
+        let bad = [
+            b.long(273, &[123]),
+            b.short(TAG_ORIENTATION, &[6]),
+            b.ascii(0xC62F, "TEST-SN"),
+            b.long(0xC612, &[1]),
+            b.short(0xFFFF, &[1]),
+        ];
+        let t = b.build(&[], Some(&bad), Some(&bad), Some(&bad));
+        let settings = MetadataSettings {
+            location: true,
+            serial_numbers: true,
+            ..Default::default()
+        };
+        let out = build(&read_tiff_metadata(&t).unwrap(), &settings, &FACTS);
+        let back = read_tiff_metadata(&out.tiff.unwrap()).unwrap();
+        assert!(back.gps.is_none());
+        for dir in [back.exif.unwrap(), back.interop.unwrap()] {
+            for tag in [273, TAG_ORIENTATION, 0xC62F, 0xC612, 0xFFFF] {
+                assert!(dir.get(tag).is_none());
+            }
+        }
     }
 
     #[test]

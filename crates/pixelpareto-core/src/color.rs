@@ -476,6 +476,9 @@ pub struct ColorOutcome {
     pub embedded_profile: Option<String>,
     #[serde(skip)]
     pub icc: Option<Vec<u8>>,
+    /// The output's standard space, when it is one (untagged counts as sRGB).
+    #[serde(skip)]
+    pub output_standard: Option<Standard>,
     pub warnings: Vec<String>,
 }
 
@@ -523,11 +526,17 @@ pub fn apply(
                 .as_ref()
                 .map(|_| format!("{} (compact)", srgb_like.name())),
             icc,
+            output_standard: Some(srgb_like),
             warnings,
         });
     }
 
     // Preserve: keep code values, carry the profile.
+    let output_standard = match &profile {
+        SourceProfile::Untagged | SourceProfile::Unusable { .. } => Some(srgb_like),
+        SourceProfile::Standard(s) => Some(*s),
+        SourceProfile::Other { .. } => None,
+    };
     let (output, icc, embedded) = match &profile {
         SourceProfile::Untagged | SourceProfile::Unusable { .. } => {
             ("sRGB".to_string(), None, None)
@@ -576,6 +585,7 @@ pub fn apply(
         converted_to_srgb: false,
         embedded_profile: embedded,
         icc,
+        output_standard,
         warnings,
     })
 }

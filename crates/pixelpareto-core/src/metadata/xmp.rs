@@ -2,17 +2,20 @@
 //!
 //! The packet is tokenized with quick-xml; properties are identified by
 //! namespace *URI* and local name (never by prefix), whether they are
-//! written as attributes of a top-level `rdf:Description` or as child
-//! elements of it. Removing or changing a property is done by editing the
+//! written as attributes or elements at any depth. Edits are applied to the
 //! original text, so everything that is kept stays byte-for-byte as it was
 //! (formatting, comments, ordering, unknown namespaces).
 //!
 //! The result is wrapped in a fresh, unpadded `<?xpacket?>` envelope and is
 //! guaranteed to fit one JPEG APP1 segment; Extended XMP is never produced.
 
-use quick_xml::events::Event;
-use quick_xml::name::{QName, ResolveResult};
-use quick_xml::reader::NsReader;
+use std::collections::HashSet;
+
+use super::OutputColorSpace;
+use quick_xml::escape::unescape;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{Namespace, NamespaceResolver, QName, ResolveResult};
+use quick_xml::{Reader, XmlVersion};
 
 /// Largest packet that fits one APP1 segment: 65535 − 2 (length) − 29
 /// (`http://ns.adobe.com/xap/1.0/\0`) − 2 bytes of slack.
@@ -45,13 +48,12 @@ pub struct XmpPolicy {
     /// GPS coordinates and textual location.
     pub location: bool,
     pub serial_numbers: bool,
-    /// `crs:*`, `xmpMM:History/DerivedFrom/Ingredients/Pantry`, `photoshop:DocumentAncestors`.
+    /// `crs:*`, `xmpMM:History/DerivedFrom/Ingredients`, `photoshop:DocumentAncestors`.
     pub edit_history: bool,
     /// `tiff:XResolution/YResolution/ResolutionUnit`.
     pub dpi: bool,
-    /// Pixels were converted to sRGB: `photoshop:ICCProfile` is removed and
-    /// `exif:ColorSpace` set to 1.
-    pub converted_to_srgb: bool,
+    pub color_space: OutputColorSpace,
+    pub axes_swapped: bool,
 }
 
 /// Kinds of sensitive or optional data, for reporting.
@@ -81,18 +83,19 @@ pub struct XmpResult {
     pub warnings: Vec<String>,
 }
 
-/// Classification of one top-level property.
+/// Classification of one property.
 #[derive(Debug, Clone, Copy, Default)]
 struct Class {
     storage: bool,
     gps: bool,
-    gps_coordinate: bool,
+    latitude: bool,
+    longitude: bool,
     location_name: bool,
     serial: bool,
     history: bool,
     camera: bool,
     resolution: bool,
-    profile_name: bool,
+    swapped_name: Option<&'static str>,
     extended_pointer: bool,
     orientation: bool,
     color_space: bool,
@@ -112,18 +115,48 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
             b"SamplesPerPixel",
             b"PlanarConfiguration",
             b"YCbCrSubSampling",
+            b"YCbCrPositioning",
+            b"YCbCrCoefficients",
+            b"StripOffsets",
+            b"RowsPerStrip",
+            b"StripByteCounts",
+            b"TransferFunction",
+            b"WhitePoint",
+            b"PrimaryChromaticities",
+            b"ReferenceBlackWhite",
+            b"SampleFormat",
+            b"TileWidth",
+            b"TileLength",
+            b"TileOffsets",
+            b"TileByteCounts",
         ],
-    ) || is(ns::EXIF, &[b"PixelXDimension", b"PixelYDimension"])
+    ) || is(ns::EXIF, &[b"PixelXDimension", b"PixelYDimension", b"ComponentsConfiguration", b"CompressedBitsPerPixel"])
+        || is(ns::PHOTOSHOP, &[b"ICCProfile"])
+        || is(ns::XMP_MM, &[b"Pantry"])
         // Embedded preview JPEGs (base64): stale after conversion and
         // redundant; viewers build their own previews from the image.
         || is(ns::XMP, &[b"Thumbnails"]);
-    c.gps = ns == ns::EXIF && local.starts_with(b"GPS");
-    c.gps_coordinate = is(ns::EXIF, &[b"GPSLatitude", b"GPSLongitude"]);
+    // Camera vendors use their own namespaces, prefixes and capitalization.
+    let contains = |name: &[u8]| {
+        local
+            .windows(name.len())
+            .any(|w| w.eq_ignore_ascii_case(name))
+    };
+    let ends = |name: &[u8]| {
+        local
+            .get(local.len().saturating_sub(name.len())..)
+            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+    };
+    c.latitude = ends(b"Latitude");
+    c.longitude = ends(b"Longitude");
+    c.gps = contains(b"gps")
+        || contains(b"Latitude")
+        || contains(b"Longitude")
+        || contains(b"Altitude");
     c.location_name = is(ns::PHOTOSHOP, &[b"City", b"State", b"Country"])
         || is(ns::IPTC_CORE, &[b"Location", b"CountryCode"])
         || is(ns::IPTC_EXT, &[b"LocationCreated", b"LocationShown"]);
-    c.serial = is(ns::AUX, &[b"SerialNumber", b"LensSerialNumber"])
-        || is(ns::EXIF_EX, &[b"BodySerialNumber", b"LensSerialNumber"]);
+    c.serial = contains(b"SerialNumber");
     c.history = ns == ns::CRS
         || ns == ns::CRSS
         || is(
@@ -137,7 +170,11 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         ns::TIFF,
         &[b"XResolution", b"YResolution", b"ResolutionUnit"],
     );
-    c.profile_name = is(ns::PHOTOSHOP, &[b"ICCProfile"]);
+    c.swapped_name = match (ns, local) {
+        (ns::TIFF, b"XResolution") => Some("YResolution"),
+        (ns::TIFF, b"YResolution") => Some("XResolution"),
+        _ => None,
+    };
     c.extended_pointer = is(ns::XMP_NOTE, &[b"HasExtendedXMP"]);
     c.orientation = is(ns::TIFF, &[b"Orientation"]);
     c.color_space = is(ns::EXIF, &[b"ColorSpace"]);
@@ -148,7 +185,8 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
 enum Action {
     Keep,
     Remove,
-    SetOne,
+    Set(&'static str),
+    Rename(&'static str),
 }
 
 /// Bookkeeping of one filter pass.
@@ -156,58 +194,54 @@ enum Action {
 struct Stats {
     found: Categories,
     removed: Categories,
-    gps_written: bool,
+    latitude: bool,
+    longitude: bool,
 }
 
 impl Stats {
-    fn decide(&mut self, c: Class, p: &XmpPolicy) -> Action {
+    fn decide(&mut self, c: Class, p: &XmpPolicy, hidden: bool) -> Action {
         let f = &mut self.found;
-        f.gps |= c.gps_coordinate;
+        self.latitude |= c.latitude;
+        self.longitude |= c.longitude;
+        f.gps = self.latitude && self.longitude;
         f.location_names |= c.location_name;
         f.serials |= c.serial;
         f.history |= c.history;
         f.camera |= c.camera;
 
-        let rm_gps = c.gps && (!p.location || !p.exif);
-        let rm_loc = c.location_name && !p.location;
-        let rm_serial = c.serial && (!p.serial_numbers || !p.exif);
-        let rm_history = c.history && !p.edit_history;
-        let rm_camera = c.camera && !p.exif;
-        let remove = c.storage
+        if hidden
+            || c.storage
             || c.extended_pointer
-            || rm_gps
-            || rm_loc
-            || rm_serial
-            || rm_history
-            || rm_camera
+            || (c.gps && (!p.location || !p.exif))
+            || (c.location_name && !p.location)
+            || (c.serial && (!p.serial_numbers || !p.exif))
+            || (c.history && !p.edit_history)
+            || (c.camera && !p.exif)
             || (c.resolution && !p.dpi)
-            || (c.profile_name && p.converted_to_srgb);
-        if remove {
+        {
             let r = &mut self.removed;
-            r.gps |= c.gps_coordinate;
-            r.location_names |= rm_loc;
+            r.location_names |= c.location_name;
             r.serials |= c.serial;
-            r.history |= rm_history;
-            r.camera |= rm_camera;
+            r.history |= c.history;
+            r.camera |= c.camera && !p.exif;
             return Action::Remove;
         }
-        self.gps_written |= c.gps_coordinate;
-        if c.orientation || (c.color_space && p.converted_to_srgb) {
-            Action::SetOne
+        if c.orientation {
+            Action::Set("1")
+        } else if c.color_space {
+            Action::Set(if p.color_space == OutputColorSpace::Srgb {
+                "1"
+            } else {
+                "65535"
+            })
+        } else if p.axes_swapped
+            && let Some(name) = c.swapped_name
+        {
+            Action::Rename(name)
         } else {
             Action::Keep
         }
     }
-}
-
-/// Element roles while walking the tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
-    Rdf,
-    TopDescription,
-    /// A property element; `Some(start)` when its content is to be replaced by "1".
-    Property(Option<usize>),
-    Other,
 }
 
 /// Byte span of one attribute inside a start tag.
@@ -267,9 +301,27 @@ fn scan_attributes(tag: &[u8], base: usize) -> Option<Vec<Attr>> {
     }
 }
 
-fn namespace<'a>(r: &'a ResolveResult) -> Result<&'a [u8], String> {
+/// Bind normalized xmlns values once per declaration. NsReader otherwise
+/// compares the raw, escaped spelling of each namespace URI.
+fn push_namespaces(resolver: &mut NamespaceResolver, e: &BytesStart) -> Result<(), String> {
+    resolver.set_level(resolver.level().checked_add(1).ok_or("too deeply nested")?);
+    for a in e.attributes().with_checks(false) {
+        let a = a.map_err(|e| e.to_string())?;
+        if let Some(prefix) = a.key.as_namespace_binding() {
+            let uri = a
+                .normalized_value(XmlVersion::Implicit1_0)
+                .map_err(|e| e.to_string())?;
+            resolver
+                .add(prefix, Namespace(&uri))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn namespace(r: ResolveResult<'_>) -> Result<&[u8], String> {
     match r {
-        ResolveResult::Bound(n) => Ok(n.as_ref().as_bytes()),
+        ResolveResult::Bound(n) => Ok(n.into_inner().as_bytes()),
         ResolveResult::Unbound => Ok(b""),
         ResolveResult::Unknown(p) => Err(format!("undeclared namespace prefix '{p}'")),
     }
@@ -287,152 +339,192 @@ fn whitespace_before(text: &[u8], mut pos: usize) -> usize {
 /// envelope) and what happened.
 fn filter_once(text: &str, policy: &XmpPolicy) -> Result<(String, Stats), String> {
     let bytes = text.as_bytes();
-    let mut reader = NsReader::from_str(text);
+    let mut reader = Reader::from_str(text);
+    let mut resolver = NamespaceResolver::default();
     let mut stats = Stats::default();
-    let mut stack: Vec<Role> = Vec::new();
-    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
-    // Depth (stack length before push) and start of a property being removed.
-    let mut removing: Option<(usize, usize)> = None;
+    // Keep scanning suppressed subtrees for the source report, but only
+    // edit the outermost removed property or replaced scalar.
+    let mut suppressed = None;
     let mut saw_rdf = false;
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    let mut edit = |from, to, replacement: &str| -> Result<(), String> {
+        out.push_str(text.get(cursor..from).ok_or("invalid edit range")?);
+        out.push_str(replacement);
+        cursor = to;
+        Ok(())
+    };
 
     loop {
         let start = usize::try_from(reader.buffer_position()).map_err(|e| e.to_string())?;
         let event = reader.read_event().map_err(|e| format!("XML error: {e}"))?;
         let end = usize::try_from(reader.buffer_position()).map_err(|e| e.to_string())?;
+        let depth = resolver.level();
         match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
+                push_namespaces(&mut resolver, e)?;
                 let empty = matches!(event, Event::Empty(_));
                 if bytes.get(start) != Some(&b'<') || end > bytes.len() {
                     return Err("unexpected tokenizer position".into());
                 }
-                let (res, local) = reader.resolver().resolve_element(e.name());
-                let ns = namespace(&res)?;
-                let local = local.as_ref().as_bytes();
-                if removing.is_some() {
-                    if !empty {
-                        stack.push(Role::Other);
-                    }
-                    continue;
+                let (res, local) = resolver.resolve_element(e.name());
+                let ns = namespace(res)?;
+                let local = local.into_inner();
+                saw_rdf |= ns == ns::RDF && local == "RDF";
+                let action =
+                    stats.decide(classify(ns, local.as_bytes()), policy, suppressed.is_some());
+                if let Action::Rename(name) = action {
+                    let to = start + 1 + e.name().0.len();
+                    edit(to - local.len(), to, name)?;
                 }
-                let parent = stack.last().copied();
-                let role = match parent {
-                    None | Some(Role::Other) if ns == ns::RDF && local == b"RDF" => {
-                        saw_rdf = true;
-                        Role::Rdf
+                let attrs =
+                    scan_attributes(&bytes[start..end], start).ok_or("unparsable attributes")?;
+                for a in attrs {
+                    let name = QName(text.get(a.name.0..a.name.1).ok_or("bad attribute")?);
+                    if name.as_namespace_binding().is_some() {
+                        continue;
                     }
-                    Some(Role::Rdf) if ns == ns::RDF && local == b"Description" => {
-                        let attrs = scan_attributes(&bytes[start..end], start)
-                            .ok_or("unparsable attributes")?;
-                        for a in attrs {
-                            let name = text.get(a.name.0..a.name.1).ok_or("bad attribute")?;
-                            let name_bytes = name.as_bytes();
-                            if name_bytes == b"xmlns" || name_bytes.starts_with(b"xmlns:") {
-                                continue;
-                            }
-                            let (r, attr_local) = reader.resolver().resolve_attribute(QName(name));
-                            let attr_ns = namespace(&r)?;
-                            if attr_ns == ns::RDF {
-                                continue;
-                            }
-                            match stats
-                                .decide(classify(attr_ns, attr_local.as_ref().as_bytes()), policy)
-                            {
-                                Action::Keep => {}
-                                Action::Remove => edits.push((a.full.0, a.full.1, "")),
-                                Action::SetOne => edits.push((a.value.0, a.value.1, "1")),
-                            }
-                        }
-                        Role::TopDescription
+                    let (res, local) = resolver.resolve_attribute(name);
+                    let attr_ns = namespace(res)?;
+                    let local = local.into_inner();
+                    let hidden = action == Action::Remove;
+                    let attr = stats.decide(classify(attr_ns, local.as_bytes()), policy, hidden);
+                    if hidden {
+                        continue;
                     }
-                    Some(Role::TopDescription) => match stats.decide(classify(ns, local), policy) {
+                    match attr {
+                        Action::Remove => edit(a.full.0, a.full.1, "")?,
+                        Action::Set(value) => edit(a.value.0, a.value.1, value)?,
+                        Action::Rename(name) => edit(a.name.1 - local.len(), a.name.1, name)?,
+                        Action::Keep => {}
+                    }
+                }
+                if suppressed.is_none() {
+                    match action {
                         Action::Remove => {
                             let from = whitespace_before(bytes, start);
                             if empty {
-                                edits.push((from, end, ""));
+                                edit(from, end, "")?;
                             } else {
-                                removing = Some((stack.len(), from));
+                                suppressed = Some((depth, from, action));
                             }
-                            Role::Other
                         }
-                        Action::SetOne if !empty => Role::Property(Some(end)),
-                        _ => Role::Property(None),
-                    },
-                    _ => Role::Other,
-                };
-                if !empty {
-                    stack.push(role);
-                }
-            }
-            Event::End(_) => {
-                let role = stack.pop().ok_or("unbalanced end tag")?;
-                if let Some((depth, from)) = removing {
-                    if stack.len() == depth {
-                        edits.push((from, end, ""));
-                        removing = None;
+                        Action::Set(value) if empty => {
+                            edit(end - 2, end, &format!(">{value}</{}>", e.name().0))?;
+                        }
+                        Action::Set(_) => suppressed = Some((depth, end, action)),
+                        _ => {}
                     }
-                } else if let Role::Property(Some(content_start)) = role {
-                    edits.push((content_start, start, "1"));
+                }
+                if empty {
+                    resolver.pop();
                 }
             }
-            Event::PI(_) | Event::Decl(_) if stack.is_empty() => {
-                // Old packet wrapper / XML declaration: a new envelope is written.
-                edits.push((start, end, ""));
+            Event::End(e) => {
+                let depth = depth.checked_sub(1).ok_or("unbalanced end tag")?;
+                if let Some((at, from, action)) = suppressed {
+                    if depth == at {
+                        if let Action::Set(value) = action {
+                            edit(from, start, value)?;
+                        } else {
+                            edit(from, end, "")?;
+                        }
+                        suppressed = None;
+                    }
+                } else if policy.axes_swapped {
+                    let (res, local) = resolver.resolve_element(e.name());
+                    let local = local.into_inner();
+                    if let Some(name) = classify(namespace(res)?, local.as_bytes()).swapped_name {
+                        let to = start + 2 + e.name().0.len();
+                        edit(to - local.len(), to, name)?;
+                    }
+                }
+                resolver.pop();
             }
+            Event::PI(_) | Event::Decl(_) if depth == 0 => edit(start, end, "")?,
             Event::DocType(_) => return Err("DOCTYPE is not allowed in XMP".into()),
             Event::Eof => break,
             _ => {}
         }
     }
-    if !stack.is_empty() {
-        return Err("unclosed elements".into());
+    if resolver.level() != 0 || !saw_rdf {
+        return Err("incomplete XMP or missing rdf:RDF".into());
     }
-    if !saw_rdf {
-        return Err("no rdf:RDF element".into());
-    }
-
-    edits.sort_by_key(|e| e.0);
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for (from, to, replacement) in edits {
-        if from < cursor || to < from {
-            return Err("overlapping edits".into());
-        }
-        out.push_str(text.get(cursor..from).ok_or("edit splits a character")?);
-        out.push_str(replacement);
-        cursor = to;
-    }
-    out.push_str(text.get(cursor..).ok_or("edit splits a character")?);
-    let body = out.trim().to_string();
-    check_well_formed(&body)?;
-    Ok((body, stats))
+    out.push_str(text.get(cursor..).ok_or("invalid edit range")?);
+    Ok((out.trim().to_string(), stats))
 }
 
-/// Cheap re-parse of our own output.
-fn check_well_formed(text: &str) -> Result<(), String> {
-    let mut reader = NsReader::from_str(text);
-    let mut depth = 0usize;
+/// Validate the final packet independently of editing decisions and count
+/// coordinate properties that actually survived.
+fn check_well_formed(text: &str) -> Result<bool, String> {
+    let mut reader = Reader::from_str(text);
+    let mut resolver = NamespaceResolver::default();
+    reader.config_mut().check_comments = true;
+    let mut root = false;
+    let mut rdf = false;
+    let (mut latitude, mut longitude) = (false, false);
+    let mut observe = |c: Class| {
+        latitude |= c.latitude;
+        longitude |= c.longitude;
+    };
     loop {
-        match reader.read_resolved_event() {
-            Ok((ResolveResult::Unknown(p), _)) => return Err(format!("undeclared prefix '{p}'")),
-            Ok((_, Event::Start(_))) => depth += 1,
-            Ok((_, Event::End(_))) => depth = depth.checked_sub(1).ok_or("unbalanced")?,
-            Ok((_, Event::Eof)) => break,
-            Ok(_) => {}
-            Err(e) => return Err(format!("filtered XMP is not well-formed: {e}")),
+        let event = reader.read_event().map_err(|e| e.to_string())?;
+        let depth = resolver.level();
+        match event {
+            Event::Start(ref e) | Event::Empty(ref e) => {
+                push_namespaces(&mut resolver, e)?;
+                if depth == 0 {
+                    if root {
+                        return Err("multiple root elements".into());
+                    }
+                    root = true;
+                }
+                let (res, local) = resolver.resolve_element(e.name());
+                let ns = namespace(res)?;
+                let local = local.into_inner();
+                rdf |= ns == ns::RDF && local == "RDF";
+                observe(classify(ns, local.as_bytes()));
+                let mut names = HashSet::new();
+                for a in e.attributes() {
+                    let a = a.map_err(|e| e.to_string())?;
+                    if a.value.contains('<') {
+                        return Err("unescaped '<' in attribute".into());
+                    }
+                    unescape(&a.value).map_err(|e| e.to_string())?;
+                    if a.key.as_namespace_binding().is_some() {
+                        continue;
+                    }
+                    let (res, local) = resolver.resolve_attribute(a.key);
+                    let ns = namespace(res)?;
+                    let local = local.into_inner();
+                    observe(classify(ns, local.as_bytes()));
+                    if !names.insert((ns, local)) {
+                        return Err("duplicate expanded attribute".into());
+                    }
+                }
+                if matches!(event, Event::Empty(_)) {
+                    resolver.pop();
+                }
+            }
+            Event::End(_) => resolver.pop(),
+            Event::Text(t) if depth == 0 && !t.trim().is_empty() => {
+                return Err("text outside root".into());
+            }
+            Event::CData(_) | Event::GeneralRef(_) if depth == 0 => {
+                return Err("content outside root".into());
+            }
+            Event::GeneralRef(r) => {
+                unescape(&format!("&{};", r.as_ref())).map_err(|e| e.to_string())?;
+            }
+            Event::DocType(_) | Event::Decl(_) => return Err("unexpected declaration".into()),
+            Event::Eof => break,
+            _ => {}
         }
     }
-    if depth != 0 {
-        return Err("filtered XMP is not well-formed".into());
+    if resolver.level() != 0 || !rdf {
+        return Err("incomplete filtered XMP".into());
     }
-    Ok(())
-}
-
-fn wrap(body: &str) -> Vec<u8> {
-    let mut v = Vec::with_capacity(PACKET_HEADER.len() + body.len() + PACKET_TRAILER.len());
-    v.extend(PACKET_HEADER.as_bytes());
-    v.extend(body.as_bytes());
-    v.extend(PACKET_TRAILER.as_bytes());
-    v
+    Ok(latitude && longitude)
 }
 
 /// Filters an XMP packet according to `policy`. Never fails: malformed or
@@ -460,7 +552,8 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
     };
     result.found = stats.found;
     let (mut body, mut stats) = (body, stats);
-    if wrap(&body).len() > MAX_XMP_PACKET && policy.edit_history {
+    const OVERHEAD: usize = PACKET_HEADER.len() + PACKET_TRAILER.len();
+    if body.len() + OVERHEAD > MAX_XMP_PACKET && policy.edit_history {
         let stricter = XmpPolicy {
             edit_history: false,
             ..*policy
@@ -480,17 +573,26 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             }
         }
     }
-    let packet = wrap(&body);
-    if packet.len() > MAX_XMP_PACKET {
+    if body.len() + OVERHEAD > MAX_XMP_PACKET {
         result.warnings.push(format!(
             "XMP is {} KB even after filtering; a JPEG holds at most 64 KB: XMP not written",
-            packet.len() / 1024
+            (body.len() + OVERHEAD) / 1024
         ));
         return result;
     }
+    let packet = format!("{PACKET_HEADER}{body}{PACKET_TRAILER}");
+    match check_well_formed(&packet) {
+        Ok(gps) => result.gps_written = gps,
+        Err(problem) => {
+            result
+                .warnings
+                .push(format!("XMP is malformed ({problem}); XMP not written"));
+            return result;
+        }
+    }
     result.removed = stats.removed;
-    result.gps_written = stats.gps_written;
-    result.packet = Some(packet);
+    result.removed.gps = result.found.gps && !result.gps_written;
+    result.packet = Some(packet.into_bytes());
     result
 }
 
@@ -505,7 +607,8 @@ mod tests {
         serial_numbers: true,
         edit_history: true,
         dpi: true,
-        converted_to_srgb: false,
+        color_space: OutputColorSpace::Other,
+        axes_swapped: false,
     };
     const DEFAULTS: XmpPolicy = XmpPolicy {
         location: false,
@@ -664,7 +767,7 @@ mod tests {
 <tiff:Orientation>8</tiff:Orientation>
 </rdf:Description></rdf:RDF></x:xmpmeta>"#;
         let p = XmpPolicy {
-            converted_to_srgb: true,
+            color_space: OutputColorSpace::Srgb,
             dpi: false,
             ..ALL_ON
         };
@@ -677,7 +780,7 @@ mod tests {
         assert!(s.contains("<exif:ColorSpace>1</exif:ColorSpace>"));
         assert!(s.contains("<tiff:Orientation>1</tiff:Orientation>"));
         let s = String::from_utf8(filter(x.as_bytes(), &ALL_ON).packet.unwrap()).unwrap();
-        assert!(s.contains("ICCProfile") && s.contains("65535") && s.contains("XResolution"));
+        assert!(!s.contains("ICCProfile") && s.contains("65535") && s.contains("XResolution"));
         assert!(!s.contains("HasExtendedXMP"));
     }
 
@@ -685,10 +788,17 @@ mod tests {
     fn namespaces_resolved_by_uri_not_prefix() {
         // "exif" prefix bound to a foreign namespace must be left alone, and
         // a property in the real exif namespace under prefix "e" is found.
-        let x = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="urn:example:not-exif" xmlns:e="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="keep" e:GPSLatitude="1,2N"><e:GPSLongitude>3,4E</e:GPSLongitude><exif:GPSLongitude>keep</exif:GPSLongitude></rdf:Description></rdf:RDF>"#;
-        let r = filter(x.as_bytes(), &DEFAULTS);
+        let x = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="urn:example:not-exif" xmlns:e="http://ns.adobe.com/exif/1.0&#47;" exif:ExposureTime="keep" e:ExposureTime="gone" e:GPSLatitude="1,2N"><e:GPSLongitude>3,4E</e:GPSLongitude><exif:ExposureTime>keep</exif:ExposureTime></rdf:Description></rdf:RDF>"#;
+        let r = filter(
+            x.as_bytes(),
+            &XmpPolicy {
+                exif: false,
+                ..ALL_ON
+            },
+        );
         let s = String::from_utf8(r.packet.unwrap()).unwrap();
-        assert!(s.contains(r#"exif:GPSLatitude="keep""#) && s.contains("<exif:GPSLongitude>keep"));
+        assert!(!s.contains("gone"));
+        assert!(s.contains(r#"exif:ExposureTime="keep""#) && s.contains("<exif:ExposureTime>keep"));
         assert!(!s.contains("e:GPSLatitude") && !s.contains("<e:GPSLongitude>"));
         assert!(r.found.gps && r.removed.gps);
     }
@@ -701,12 +811,82 @@ mod tests {
     }
 
     #[test]
-    fn nested_fields_are_not_top_level_properties() {
-        // A struct field named like a removable property is only removed
-        // with its top-level parent.
+    fn nested_location_is_removed() {
         let x = r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:a="urn:example:a/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"><a:Struct rdf:parseType="Resource"><photoshop:City>Kept</photoshop:City></a:Struct></rdf:Description></rdf:RDF>"#;
         let s = String::from_utf8(filter(x.as_bytes(), &DEFAULTS).packet.unwrap()).unwrap();
-        assert!(s.contains("Kept"));
+        assert!(!s.contains("Kept"));
+    }
+
+    #[test]
+    fn nested_fields_and_opaque_pantry_are_filtered_independently() {
+        let packet = br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description xmlns:v="urn:vendor" xmlns:mm="http://ns.adobe.com/xap/1.0/mm/"
+ xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0&#47;"
+ xmlns:t="http://ns.adobe.com/tiff/1.0/">
+ <mm:Pantry><rdf:Bag><rdf:li v:GpsLongitude="123" v:CameraSerialNumber="private"/></rdf:Bag></mm:Pantry>
+ <v:Struct><rdf:Description v:Latitude="12" v:RelativeAltitude="3" crs:Secret="a" t:Make="x">
+  <rdf:Bag><rdf:li v:MygPsTime="b" v:bodySERIALnumber="c"><v:AbsoluteAltitude>5</v:AbsoluteAltitude></rdf:li></rdf:Bag>
+  <mm:History>history</mm:History><v:FlightYawDegree>7</v:FlightYawDegree>
+ </rdf:Description></v:Struct>
+</rdf:Description></rdf:RDF>"#;
+        let r = filter(packet, &ALL_ON);
+        assert!(r.found.gps && !r.gps_written && r.removed.gps);
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        assert!(!s.contains("Pantry") && !s.contains("private") && !s.contains("Longitude"));
+        assert!(s.contains("Latitude") && s.contains("mm:History"));
+        let r = filter(
+            packet,
+            &XmpPolicy {
+                exif: false,
+                ..DEFAULTS
+            },
+        );
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        assert!(s.contains("FlightYawDegree"));
+        for gone in [
+            "Pantry",
+            "Latitude",
+            "Longitude",
+            "Altitude",
+            "MygPsTime",
+            "bodySERIALnumber",
+            "crs:Secret",
+            "t:Make",
+            "mm:History",
+        ] {
+            assert!(!s.contains(gone), "{gone}: {s}");
+        }
+    }
+
+    #[test]
+    fn sample_layout_and_profile_fields_are_always_dropped() {
+        for name in [
+            "t:YCbCrPositioning",
+            "t:YCbCrSubSampling",
+            "t:YCbCrCoefficients",
+            "t:StripOffsets",
+            "t:RowsPerStrip",
+            "t:StripByteCounts",
+            "t:TransferFunction",
+            "t:WhitePoint",
+            "t:PrimaryChromaticities",
+            "t:ReferenceBlackWhite",
+            "e:ComponentsConfiguration",
+            "e:CompressedBitsPerPixel",
+        ] {
+            let packet = format!(
+                r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+ xmlns:t="http://ns.adobe.com/tiff/1.0/" xmlns:e="http://ns.adobe.com/exif/1.0/">
+ <rdf:Description {name}="old"><{name}>old</{name}></rdf:Description></rdf:RDF>"#
+            );
+            let r = filter(packet.as_bytes(), &ALL_ON);
+            assert!(
+                !String::from_utf8(r.packet.unwrap())
+                    .unwrap()
+                    .contains("old"),
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -715,6 +895,11 @@ mod tests {
             &b"<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description>"[..],
             b"<x:xmpmeta xmlns:x='adobe:ns:meta/'></x:xmpmeta>",
             b"<a><b></a></b>",
+            br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:exif="http://ns.adobe.com/exif/1.0/"><exif:UserComment missing:foo="hello"/></rdf:Description></rdf:RDF>"#,
+            br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><a xmlns:x="urn:t/" xmlns:y="urn:t&#47;" x:value="1" y:value="2"/></rdf:RDF>"#,
+            br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/><extra/>"#,
+            br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">&unknown;</rdf:RDF>"#,
+            br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" a="&unknown;"/>"#,
             b"<rdf:RDF><undeclared:x/></rdf:RDF>",
             b"\xff\xfe<\0",
             b"<!DOCTYPE x [<!ENTITY a 'b'>]><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'/>",

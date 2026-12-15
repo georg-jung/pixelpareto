@@ -203,7 +203,14 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     let facts = OutputFacts {
         width: image.width,
         height: image.height,
-        converted_to_srgb: color.converted_to_srgb,
+        color_space: match color.output_standard {
+            Some(color::Standard::Srgb | color::Standard::GraySrgb) => {
+                metadata::OutputColorSpace::Srgb
+            }
+            Some(color::Standard::AdobeRgb) => metadata::OutputColorSpace::AdobeRgb,
+            _ => metadata::OutputColorSpace::Other,
+        },
+        axes_swapped: (5..=8).contains(&orientation),
         grayscale: image.channels == 1,
     };
     let mut prepared = metadata::prepare(&image.metadata, &settings.metadata, &facts);

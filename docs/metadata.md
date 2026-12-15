@@ -15,8 +15,9 @@ Code: `crates/pixelpareto-core/src/metadata/`. Switches:
    exists and confuse readers (a 16-bit `BitsPerSample` or a TIFF
    `ImageWidth` in a JPEG's Exif is simply wrong).
 3. Pixels are always delivered upright. Orientation is therefore written as
-   1 (Exif IFD0 and `tiff:Orientation` in XMP), and the Exif/XMP pixel
-   dimensions are the output's.
+   1 in Exif IFD0 and in any surviving XMP `tiff:Orientation`. Exif pixel
+   dimensions describe the output. XMP dimensions are removed. Orientations
+   5–8 exchange X and Y print resolution in Exif, JFIF and XMP.
 4. Location, serial numbers and edit history are separate switches and are
    removed from **every** container they appear in (EXIF, XMP, IPTC).
 5. Odd source metadata never fails a conversion. Damaged parts are dropped
@@ -49,14 +50,17 @@ is fuzzed with proptest (arbitrary bytes, mutated and truncated TIFFs).
 
 A fresh little-endian TIFF structure is built; multi-byte values are
 re-encoded from the source byte order. Only field types 1–12 are copied.
-ASCII values get a terminating NUL if they lack one.
+ASCII values get a terminating NUL if they lack one. For UserComment,
+GPSProcessingMethod and GPSAreaInformation with a `UNICODE\0` header, the
+writer converts the UCS-2 payload to little-endian. A byte order mark
+overrides the TIFF byte order and is omitted from the output.
 
 | Directory | Written |
 |-----------|---------|
 | IFD0 | ImageDescription, Make, Model, Software, DateTime, Artist, Copyright (copied); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs). Everything else is dropped. |
-| Exif IFD | All entries except MakerNote (0x927C), CompressedBitsPerPixel, OffsetSchema, Padding and pointers. PixelX/YDimension rewritten as LONG with the output size. ExifVersion "0232" added if missing. |
-| Interop IFD | Copied when the Exif IFD is written. |
-| GPS IFD | Copied only with `location`. |
+| Exif IFD | Allowlisted photographic fields with compatible types and counts. No baseline TIFF tags, DNG tags, private extensions, MakerNote or CompressedBitsPerPixel. Every Exif block gets an Exif IFD with ExifVersion (default "0232"), FlashpixVersion (default "0100"), rebuilt ComponentsConfiguration, ColorSpace and upright PixelX/YDimension as LONG. |
+| Interop IFD | Rebuilt InteroperabilityIndex (0x0001) where applicable, version (0x0002) and related image fields (0x1000–0x1002) only. |
+| GPS IFD | Only standard entries 0x0000–0x001F with compatible field types, and only with `location`. |
 | IFD1 / thumbnail | Never written. Embedded previews (EXIF IFD1, Photoshop resources, `xmp:Thumbnails`) are dropped: they would be stale or redundant, and every current viewer (browsers, Google Photos, Finder, Explorer) builds its own preview from the image. A re-encoded thumbnail would cost 5–20 KB per file for no benefit. |
 
 - **Maker notes are always dropped** (reported as "Maker notes"). They are
@@ -64,65 +68,75 @@ ASCII values get a terminating NUL if they lack one.
   original file; moving them silently corrupts them for every reader that
   understands them. A small Exif block without them is preferable to a
   large one that lies.
-- `serial_numbers = false` drops BodySerialNumber (0xA431) and
-  LensSerialNumber (0xA435). (The DNG CameraSerialNumber in IFD0 is never
-  copied anyway.)
-- `OutputFacts.converted_to_srgb` sets ColorSpace = 1 and
-  InteroperabilityIndex = "R98" (when an Interop IFD exists), so a
-  converted file does not claim Adobe RGB ("R03") or "uncalibrated".
+- `serial_numbers = false` removes BodySerialNumber (0xA431) and
+  LensSerialNumber (0xA435). No other directory accepts those tags. DNG
+  CameraSerialNumber (0xC62F) is excluded from all directories.
+- `OutputFacts.color_space` determines ColorSpace and InteroperabilityIndex.
+  sRGB, including untagged output treated as sRGB and gray with the sRGB
+  curve, gets 1 and "R98". Adobe RGB gets 65535 (uncalibrated) and "R03".
+  All other spaces get 65535 and no index. The embedded ICC profile defines
+  the actual color space.
 - Capture time (DateTimeOriginal, SubSecTime*, OffsetTime*) is copied as is.
   `report.capture_time` is built from what was written, e.g.
   `2024:06:01 18:22:05.31 +02:00` (falls back to DateTimeDigitized).
 - No Exif block is written when the source has nothing photographic (only
   storage tags, orientation and resolution). Then, and when `exif = false`,
   the print resolution goes into a JFIF APP0 segment instead.
-- Size: the block must fit one APP1 segment (65 527 bytes of TIFF). If it
-  does not, the largest optional entries (e.g. UserComment) are dropped one
-  by one, each with a warning; dates, camera, lens, dimensions and
-  orientation are never dropped.
+- One APP1 segment holds at most 65 527 bytes of Exif TIFF data.
+  ImageDescription, Artist, Copyright and UserComment are limited to
+  4096 bytes each, including any ASCII terminator. The same limit bounds
+  protected camera, lens and capture-time strings. The writer accounts
+  for directory pointers and padding, then drops the largest optional
+  values first until the block fits. Each truncation or removal produces
+  a warning. Required fields, print resolution, camera make and model,
+  lens model, both capture dates and all their subsecond and offset fields
+  are protected.
 
 ## XMP (`xmp.rs`)
 
-The packet is tokenized with quick-xml. Properties are recognized by
-namespace URI and local name — never by prefix — both as attributes of a
-top-level `rdf:Description` and as its child elements. Removals and
-changes are applied as edits to the original text, so everything kept is
-byte-identical (formatting, comments, unknown namespaces, nested
-structures). The result is re-parsed as a check, then wrapped in a fresh
+The filter uses quick-xml to resolve namespace URIs after XML unescaping.
+It checks elements and attributes at every depth, including typed nodes,
+structured properties and RDF list items. Edits preserve the original bytes
+of untouched properties, formatting and comments. The output has a fresh
 `<?xpacket begin="\u{FEFF}" id="W5M0MpCehiHzreSzNTczkc9d"?>` …
 `<?xpacket end="w"?>` envelope without padding.
 
-| Condition | Removed |
-|-----------|---------|
-| always | `tiff:ImageWidth/ImageLength/BitsPerSample/Compression/PhotometricInterpretation/SamplesPerPixel/PlanarConfiguration/YCbCrSubSampling`, `exif:PixelXDimension/PixelYDimension`, `xmpNote:HasExtendedXMP` (Extended XMP is never written) |
-| always | `tiff:Orientation` is set to 1 |
-| `location = false` | `exif:GPS*`; `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode`, `Iptc4xmpExt:LocationCreated/LocationShown` |
-| `serial_numbers = false` | `aux:SerialNumber/LensSerialNumber`, `exifEX:BodySerialNumber/LensSerialNumber` |
-| `edit_history = false` | all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients/Pantry`, `photoshop:DocumentAncestors` |
-| `exif = false` | `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*` ("camera data off" means off in XMP too) |
-| `dpi = false` | `tiff:XResolution/YResolution/ResolutionUnit` |
-| converted to sRGB | `photoshop:ICCProfile` removed, `exif:ColorSpace` set to 1 |
-| `xmp = false` | the whole packet |
+| Condition | Action |
+|-----------|--------|
+| Always | Remove TIFF dimensions, bit depth, compression, photometric interpretation, samples per pixel, sample format, planar configuration, strip and tile layout, YCbCr positioning, subsampling and coefficients, TransferFunction, WhitePoint, PrimaryChromaticities and ReferenceBlackWhite. Remove Exif PixelX/YDimension, ComponentsConfiguration and CompressedBitsPerPixel. |
+| Always | Remove `xmp:Thumbnails`, `xmpNote:HasExtendedXMP` and `xmpMM:Pantry`. Pantry can contain metadata from other documents. |
+| Always | Set existing `tiff:Orientation` to 1 and `exif:ColorSpace` to the Exif value. Remove `photoshop:ICCProfile`. |
+| `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode` and `Iptc4xmpExt:LocationCreated/LocationShown`. |
+| `serial_numbers = false` | Remove any property containing SerialNumber in any namespace, ignoring ASCII case. |
+| `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
+| `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
+| `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |
+| `xmp = false` | Omit the packet. |
 
-Size: the packet must be ≤ 65 502 bytes (one APP1 segment). If it is
-larger, edit history is dropped even when enabled (warning); if it is still
-too large, XMP is not written (warning). Malformed XML, undeclared prefixes,
-a DOCTYPE, non-UTF-8 data or a missing `rdf:RDF` drop the XMP with a
-warning.
-
-Rationale for removing XMP storage properties: Lightroom writes the TIFF's
-dimensions and bit depth into XMP as well; leaving them would contradict
-the JPEG.
+The packet must fit in one APP1 segment (65 502 bytes). If it is larger,
+the filter retries without edit history and warns. If it is still too
+large, XMP is omitted with a warning. The final packet must parse through
+EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
+expanded attribute names and valid XML references. Malformed packets,
+DOCTYPE declarations and non-UTF-8 data cause a warning and no XMP output.
 
 ## IPTC-IIM (`iptc.rs`)
 
-Written when `iptc = true` and the source has IIM data. The dataset
-structure is validated (0x1C markers, lengths; extended-length datasets are
-rejected; trailing zero padding of TIFF tag 33723 is ignored); damaged data
-is dropped with a warning. With `location = false`, datasets 2:26 (location
-code), 2:27 (location name), 2:90 (City), 2:92 (Sublocation), 2:95
-(Province/State), 2:100 (Country code) and 2:101 (Country name) are
-removed. Records containing only envelope/version datasets are not written.
+When `iptc = true`, the filter validates the 0x1C markers and lengths,
+ignoring trailing zero padding from TIFF tag 33723. It rejects damaged
+data and extended-length datasets with a warning. Only the following
+datasets can survive, in their original order.
+
+| Record | Datasets |
+|--------|----------|
+| 1 | 90 (CodedCharacterSet) |
+| 2 | 0, 5, 15, 20, 25, 40, 55, 60, 62, 63, 80, 85, 103, 105, 110, 115, 116, 118, 120, 122 |
+| 2, only with `location` | 90, 92, 95, 100, 101 |
+
+Object preview format, version and data (2:200–202) are always discarded
+because the embedded image can contain its own GPS and other private data.
+The report lists "IPTC preview" when the filter drops these datasets.
+Envelope and version markers alone do not produce an IPTC segment.
 Output: APP13 `Photoshop 3.0\0` + one `8BIM` resource 0x0404 (empty name,
 even-padded). No IPTC digest (0x0425) is written, so readers do not flag a
 mismatch with XMP.
@@ -149,9 +163,11 @@ existing APPn segments are left in place after ours.
 
 `written`: "EXIF", "Print resolution", "XMP", "IPTC", "GPS location".
 `removed`: "EXIF", "XMP", "IPTC" (switch off), "Print resolution",
-"Maker notes", "Serial numbers", "Location names", "Edit history",
+"Maker notes", "Serial numbers", "Location names", "Edit history", "IPTC preview",
 "GPS location". `source_had_location` is true when the GPS IFD or XMP has
-latitude and longitude; `location_written` when the output has them.
+both latitude and longitude. The output needs a pair in the written GPS IFD
+or the validated XMP packet for `location_written` to be true. A reference
+direction or altitude alone does not count.
 
 ## Testing
 
@@ -169,11 +185,10 @@ latitude and longitude; `location_written` when the output has them.
 
 - Only the first image's IFD0 is read; SubIFDs (e.g. DNG raw data) are
   ignored by design.
-- XMP must be UTF-8. Properties are only recognized at the top level of
-  `rdf:Description` elements directly under `rdf:RDF` (the XMP serialization
-  rule); typed top-level nodes are left untouched. `rdf:Description`
-  elements that become empty and now-unused namespace declarations are
-  left in place (valid RDF, a few bytes).
+- XMP must be UTF-8. Empty structures and unused namespace declarations
+  may remain after filtering. Privacy switches act on structured field
+  names. Captions, keywords, comments and other free text can still contain
+  personal information.
 - XMP that is too large is dropped rather than shortened property by
   property (beyond edit history).
 - `exif = false` does not remove `xmp:CreateDate` or

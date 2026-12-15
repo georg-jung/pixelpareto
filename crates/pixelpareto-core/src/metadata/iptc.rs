@@ -8,7 +8,7 @@
 
 /// Datasets describing *where* the photo was taken (record 2): content
 /// location code/name, city, sublocation, province/state, country code and
-/// country name. Removed when the location switch is off.
+/// country name. The first two are outside the photographic allowlist.
 pub const LOCATION_DATASETS: [u8; 7] = [26, 27, 90, 92, 95, 100, 101];
 
 /// Photoshop image resource ID that holds IPTC-IIM.
@@ -70,17 +70,37 @@ pub struct Filtered {
     pub had_location: bool,
     /// Location datasets were removed.
     pub removed_location: bool,
+    /// Object preview format, version or image data was discarded.
+    pub removed_preview: bool,
 }
 
-/// Validates IIM and drops location datasets unless `location` is true.
+/// Keep only descriptive datasets and their encoding/version markers.
+/// Opaque records can contain other images with their own private metadata.
 pub fn filter(iim: &[u8], location: bool) -> Result<Filtered, String> {
     let datasets = parse(iim)?;
     let is_location = |d: &Dataset| d.record == 2 && LOCATION_DATASETS.contains(&d.dataset);
     let had_location = datasets.iter().any(is_location);
     let mut out = Vec::with_capacity(iim.len());
     let mut has_content = false;
+    let mut removed_preview = false;
+    let mut removed_location = false;
     for d in &datasets {
-        if !location && is_location(d) {
+        let keep = match (d.record, d.dataset) {
+            (1, 90) => true,
+            (
+                2,
+                0 | 5 | 15 | 20 | 25 | 40 | 55 | 60 | 62 | 63 | 80 | 85 | 103 | 105 | 110 | 115
+                | 116 | 118 | 120 | 122,
+            ) => true,
+            (2, 90 | 92 | 95 | 100 | 101) => location,
+            (2, 200..=202) => {
+                removed_preview = true;
+                false
+            }
+            _ => false,
+        };
+        if !keep {
+            removed_location |= is_location(d);
             continue;
         }
         // 1:xx (envelope) and 2:00 (record version) alone carry no metadata.
@@ -94,7 +114,8 @@ pub fn filter(iim: &[u8], location: bool) -> Result<Filtered, String> {
     Ok(Filtered {
         records: has_content.then_some(out),
         had_location,
-        removed_location: had_location && !location,
+        removed_location,
+        removed_preview,
     })
 }
 
@@ -203,6 +224,28 @@ mod tests {
                 .all(|d| d.record != 2 || !LOCATION_DATASETS.contains(&d.dataset))
         );
         assert!(f.removed_location);
+    }
+
+    #[test]
+    fn only_descriptive_datasets_survive_even_with_location() {
+        let mut iim = sample();
+        for (record, id) in [
+            (1, 5),
+            (2, 10),
+            (2, 26),
+            (2, 27),
+            (2, 200),
+            (2, 201),
+            (2, 202),
+            (3, 25),
+        ] {
+            iim.extend(dataset(record, id, b"discard"));
+        }
+        let f = filter(&iim, true).unwrap();
+        assert_eq!(f.records.unwrap(), sample());
+        assert!(f.removed_preview && f.removed_location);
+        let f = filter(&dataset(2, 202, b"preview"), false).unwrap();
+        assert!(f.removed_preview && f.records.is_none());
     }
 
     #[test]
