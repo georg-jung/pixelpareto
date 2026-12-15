@@ -4,18 +4,19 @@
  *
  * Each settings change restarts a debounce timer. When it fires, the photo
  * is encoded (size and pixels appear), then measured (SSIMULACRA2, PSNR).
- * Measuring is slow in WebAssembly (about 2 s per megapixel), so it is a
- * separate step.
+ * Measuring is slow in WebAssembly (about 2 s per megapixel) and a WASM
+ * call blocks its worker, so it runs in a second, short-lived worker that
+ * opens the photo itself and gets the JPEG: the view worker stays free to
+ * render while it runs.
  *
  * Cancellation: the worker drops queued requests that newer ones replace.
  * An encode for older settings that finishes anyway is shown (labelled
  * with its settings, because the worker's pixels are now that JPEG) but not
- * measured. A WASM call cannot
- * be interrupted, though. A plain encode that is already running is left to
- * finish. A running measurement or target search (many encodes and
- * measurements) is abandoned by terminating the worker and opening the
- * photo in a new one. Reading and decoding the photo again is much faster
- * than waiting.
+ * measured. A WASM call cannot be interrupted, though: a plain encode that
+ * is already running is left to finish; a running measurement is abandoned
+ * by terminating its worker; a running target search (many encodes and
+ * measurements) by replacing the view worker and opening the photo again,
+ * which is much faster than waiting.
  */
 
 import type { Settings } from '../settings/model';
@@ -69,31 +70,25 @@ export interface SessionState {
 }
 
 export interface SessionDeps {
-  /** Creates a worker; called again to replace one that is busy with outdated work. */
+  /** Creates a worker: the view's, one per measurement, and replacements. */
   backend: () => CompareBackend;
   /** Encoder settings: the panel's, with the comparison's choices on top. */
   settings: Settings;
   onChange(state: SessionState): void;
-  setTimer?: (f: () => void, ms: number) => unknown;
-  clearTimer?: (t: unknown) => void;
   debounceMs?: number;
-}
-
-/** What the worker is doing for this session. */
-interface Busy {
-  kind: 'open' | 'encode' | 'measure';
-  /** A target search (several encodes and measurements). */
-  slow: boolean;
 }
 
 export class CompareSession {
   private settings: Settings;
   private backend: CompareBackend;
   private file: Blob | null = null;
-  private timer: unknown = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   /** Number of the newest request; older ones are not measured or continued. */
   private request = 0;
-  private busy: Busy | null = null;
+  /** A target search (many encodes and measurements) runs in the view worker. */
+  private search = false;
+  /** The worker measuring the last encode, if any. */
+  private measurer: CompareBackend | null = null;
   /** The worker failed as a whole; the next run replaces it. */
   private broken = false;
   private closed = false;
@@ -108,14 +103,10 @@ export class CompareSession {
     jpegReady: false,
     error: null,
   };
-  private readonly setTimer: (f: () => void, ms: number) => unknown;
-  private readonly clearTimer: (t: unknown) => void;
 
   constructor(private readonly deps: SessionDeps) {
     this.settings = deps.settings;
     this.backend = deps.backend();
-    this.setTimer = deps.setTimer ?? ((f, ms) => setTimeout(f, ms));
-    this.clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   }
 
   private emit(): void {
@@ -132,6 +123,7 @@ export class CompareSession {
 
   private reset(): void {
     this.cancelTimer();
+    this.stopMeasuring();
     Object.assign(this.state, {
       phase: 'opening',
       info: null,
@@ -150,13 +142,14 @@ export class CompareSession {
     this.cancelTimer();
     // Whatever is on its way is for older settings.
     this.request += 1;
+    this.stopMeasuring();
     if (this.state.phase !== 'opening') {
       this.state.phase = 'encoding';
       this.state.progress = 0;
       this.state.error = null;
       this.emit();
     }
-    this.timer = this.setTimer(() => {
+    this.timer = setTimeout(() => {
       this.timer = null;
       void this.run(false);
     }, this.deps.debounceMs ?? ENCODE_DEBOUNCE_MS);
@@ -172,24 +165,17 @@ export class CompareSession {
     if (!file) return;
     const stale = () => n !== this.request || this.closed;
 
-    if (this.broken || (this.busy && (this.busy.kind === 'measure' || this.busy.slow))) {
-      // Abandon slow, outdated work (a new worker is faster than waiting),
-      // or replace a worker that failed.
+    if (this.broken || this.search) {
+      // Abandon an outdated target search (a new worker is faster than
+      // waiting), or replace a worker that failed.
       this.backend.terminate();
       this.backend = this.deps.backend();
-      this.busy = null;
+      this.search = false;
       this.broken = false;
       reopen = true;
     }
     const backend = this.backend;
     const current = () => backend === this.backend && file === this.file && !this.closed;
-    /** Mark the worker busy with `b` until the returned function is called. */
-    const working = (b: Busy) => {
-      this.busy = b;
-      return () => {
-        if (this.busy === b) this.busy = null;
-      };
-    };
     const failed = (r: { cancelled: boolean; code: string; message: string }) => {
       if (r.code === 'worker-failed' && current()) this.broken = true;
       if (!stale() && !r.cancelled) this.fail(r);
@@ -202,9 +188,7 @@ export class CompareSession {
       this.state.progress = 0;
       this.state.error = null;
       this.emit();
-      const done = working({ kind: 'open', slow: false });
       const r = await backend.open(file, this.settings.color);
-      done();
       if (r.ok && current()) {
         // Prepared, even if this request is outdated: renders use it.
         this.state.info = r.value;
@@ -219,7 +203,9 @@ export class CompareSession {
     this.state.progress = 0;
     this.state.error = null;
     this.emit();
-    const encoded = working({ kind: 'encode', slow: settings.targetSsimulacra2 !== null });
+    const search = settings.targetSsimulacra2 !== null;
+    // A newer search on this worker would have replaced it first.
+    if (search) this.search = true;
     const e = await backend.encode(settings, (stage, fraction) => {
       if (stale()) return;
       // Encode (stage 2) is nearly all the work; decode and color run only
@@ -227,7 +213,7 @@ export class CompareSession {
       this.state.progress = stage < 2 ? 0 : stage === 2 ? 0.9 * fraction : 0.9 + 0.1 * fraction;
       this.emit();
     });
-    encoded();
+    if (search && backend === this.backend) this.search = false;
     if (!e.ok) return failed(e);
     if (!current()) return;
     // The worker now holds this JPEG (and, after a color change, this
@@ -255,12 +241,21 @@ export class CompareSession {
 
     this.state.phase = 'measuring';
     this.emit();
-    const measured = working({ kind: 'measure', slow: true });
-    const m = await backend.measure();
-    measured();
-    if (!m.ok) return failed(m);
-    if (stale()) return;
-    this.state.report = { ...e.value.report, metrics: m.value };
+    const measurer = this.deps.backend();
+    this.measurer = measurer;
+    const opened = await measurer.open(file, settings.color);
+    const m = opened.ok ? await measurer.measure(e.value.jpeg) : opened;
+    measurer.terminate();
+    if (this.measurer === measurer) this.measurer = null;
+    if (stale() || (!m.ok && m.cancelled)) return;
+    // A failed measurement (e.g. out of memory for the second copy) leaves
+    // the JPEG, its size and its pixels valid: say so, don't fail the view.
+    this.state.report = m.ok
+      ? { ...e.value.report, metrics: m.value }
+      : {
+          ...e.value.report,
+          warnings: [...e.value.report.warnings, `SSIMULACRA2 and PSNR could not be measured: ${m.message}`],
+        };
     this.state.phase = 'ready';
     this.emit();
   }
@@ -289,12 +284,19 @@ export class CompareSession {
   retry(): void {
     if (this.closed || this.file === null) return;
     this.request += 1;
+    // Its photo copy would only compete for memory with the reopen.
+    this.stopMeasuring();
     void this.run(true);
+  }
+
+  private stopMeasuring(): void {
+    this.measurer?.terminate();
+    this.measurer = null;
   }
 
   private cancelTimer(): void {
     if (this.timer !== null) {
-      this.clearTimer(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
   }
@@ -303,6 +305,7 @@ export class CompareSession {
   close(): void {
     this.closed = true;
     this.cancelTimer();
+    this.stopMeasuring();
     this.backend.terminate();
   }
 }

@@ -224,26 +224,37 @@ One photo, original vs. JPEG at the settings being tried, before a batch
   color) and `pipeline::finish` (encode, metadata, measure) are what
   `convert` runs; the comparison keeps the prepared image and calls
   `finish` per settings change. Size and metrics are therefore those of the
-  file a batch writes with the same settings (the size is tested to match
-  exactly). A
-  change of color handling re-reads the photo instead of keeping a second
+  file a batch writes with the same settings (the JPEG bytes are tested to
+  match). A change of color handling re-reads the photo instead of keeping a second
   copy of the pixels.
-- **Measuring is a separate step.** SSIMULACRA2 in WASM costs about 2 s per
-  megapixel, several times the encode. The size and pixels appear when the
-  encode finishes; the metrics follow.
+- **Measuring is a separate step, in a separate worker.** SSIMULACRA2 in
+  WASM costs about 2 s per megapixel, several times the encode, and a WASM
+  call blocks its worker. The size and pixels appear when the encode
+  finishes. The JPEG then goes to a second, short-lived worker that opens
+  the photo itself and measures it, so panning, zooming and switching views
+  keep drawing meanwhile (they wait only for a running encode). That
+  worker is terminated afterwards, which frees its memory. The price: each
+  measurement reads and decodes the photo again first (a second or two for
+  a large TIFF), and while it runs a second copy of the photo is in memory.
 - **Cancellation.** A WASM call cannot be interrupted without shared
   memory (needs cross-origin isolation, see 8). Changes are debounced; the
   worker drops queued requests that newer ones replace; outdated results
   are not measured (an outdated encode that finishes is shown, labelled,
   because the worker's pixels now are that JPEG). A plain encode already
-  running finishes. A running
-  measurement or target search is abandoned by terminating the worker and
-  opening the photo in a new one, which is much faster than waiting.
+  running finishes. A running measurement is abandoned by terminating its
+  worker. A running target search (encodes and measurements in the view
+  worker) is abandoned by terminating the view worker and opening the photo
+  in a new one, which is much faster than waiting.
 - **Bounded memory.** The page never holds the full-resolution image: the
   worker renders a whole-image overview (fit size, ≤ 2560 px) and 1:1 crops
-  of the visible area plus a margin (≤ 16 MP), as sRGB RGBA. The comparison
-  has its own worker (one prepared image plus one 8-bit decode) and is only
-  available while no batch runs. It keeps the pixels during encoding, which
+  of the visible area plus a margin (≤ 16 MP), as sRGB RGBA: overviews of
+  all three views and crops of the original and the JPEG stay drawn even
+  when hidden, so flipping between them has no gap (this raises the page's
+  canvas memory to at most about 250 MB in difference view at 100%). The
+  comparison
+  has its own worker (one prepared image plus one 8-bit decode), plus the
+  measuring worker while a measurement runs, and is only available while
+  no batch runs. It keeps the pixels during encoding, which
   a batch without measurement releases, so its peak is somewhat above a
   batch worker's: a photo at the edge of the memory limit can convert in a
   batch but fail in the comparison. Closing it

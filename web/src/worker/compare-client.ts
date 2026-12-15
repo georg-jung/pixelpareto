@@ -22,6 +22,8 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; cancelled: boolea
 
 export interface Encoded {
   report: ConversionReport;
+  /** The JPEG, for measuring it in another worker. */
+  jpeg: ArrayBuffer;
   /** Set when the image was prepared again (the color handling changed). */
   info?: PreviewInfo;
 }
@@ -36,8 +38,8 @@ export interface Rendered {
 export interface CompareBackend {
   open(input: Blob, color: Settings['color']): Promise<Outcome<PreviewInfo>>;
   encode(settings: Settings, onProgress?: (stage: number, fraction: number) => void): Promise<Outcome<Encoded>>;
-  /** PSNR and SSIMULACRA2 of the last encode. */
-  measure(): Promise<Outcome<Metrics>>;
+  /** PSNR and SSIMULACRA2 of a JPEG of the open photo (transferred). */
+  measure(jpeg: ArrayBuffer): Promise<Outcome<Metrics>>;
   render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>>;
   terminate(): void;
 }
@@ -133,7 +135,7 @@ export class CompareClient implements CompareBackend {
         p.resolve({ ok: true, value: m.info });
         break;
       case 'encoded':
-        p.resolve({ ok: true, value: m.info ? { report: m.report, info: m.info } : { report: m.report } });
+        p.resolve({ ok: true, value: { report: m.report, jpeg: m.jpeg, ...(m.info ? { info: m.info } : {}) } });
         break;
       case 'measured':
         p.resolve({ ok: true, value: m.metrics });
@@ -153,6 +155,7 @@ export class CompareClient implements CompareBackend {
   private async send<T>(
     make: (id: number) => ToCompareWorker,
     onProgress?: (stage: number, fraction: number) => void,
+    transfer: Transferable[] = [],
   ): Promise<Outcome<T>> {
     // Allocate the id now, so requests keep the order they were made in.
     const id = this.nextId++;
@@ -170,7 +173,7 @@ export class CompareClient implements CompareBackend {
     return new Promise<Outcome<T>>((resolve) => {
       this.pending.set(id, { resolve: resolve as (o: Outcome<unknown>) => void, onProgress });
       try {
-        worker.postMessage(make(id), []);
+        worker.postMessage(make(id), transfer);
       } catch (e) {
         this.pending.delete(id);
         resolve({ ok: false, cancelled: false, code: 'worker-failed', message: String(e) });
@@ -186,8 +189,8 @@ export class CompareClient implements CompareBackend {
     return this.send((id) => ({ type: 'encode', id, settings }), onProgress);
   }
 
-  measure(): Promise<Outcome<Metrics>> {
-    return this.send((id) => ({ type: 'measure', id }));
+  measure(jpeg: ArrayBuffer): Promise<Outcome<Metrics>> {
+    return this.send((id) => ({ type: 'measure', id, jpeg }), undefined, [jpeg]);
   }
 
   render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>> {

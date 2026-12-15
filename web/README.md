@@ -110,19 +110,24 @@ batch runs.
   WASM (`pp_preview_*`, `crates/pixelpareto-core/src/preview.rs`).
 - Each settings change is debounced (300 ms), then encoded with the batch's
   own pipeline (size and pixels appear), then measured (SSIMULACRA2 and
-  PSNR, about 2 s per megapixel in WASM). Settings not shown in the dialog
+  PSNR, about 2 s per megapixel in WASM) in a second, short-lived worker
+  that gets the JPEG, so drawing never waits for a measurement. Settings not shown in the dialog
   (metadata) come from the settings panel, so the size is the size of the
   file the batch would write.
 - Cancellation: queued requests are replaced by newer ones; an outdated
-  encode that still finishes is shown with its settings but not measured. A running encode finishes. A running measurement or
-  target search is abandoned by terminating the worker and opening the
-  photo again in a new one.
+  encode that still finishes is shown with its settings but not measured.
+  A running encode finishes. A running measurement is abandoned by
+  terminating its worker; a running target search by terminating the view
+  worker and opening the photo again in a new one.
 - Display: the worker renders sRGB RGBA, a whole-image overview (fit size,
   ≤ 2560 px) and 1:1 crops of the visible area plus 25%, so memory depends
   on the screen, not the photo. Wide-gamut sources kept in their space are
   converted for display with the core's sRGB conversion (both sides).
   Downscaling averages in linear light. 100% = one photo pixel per device
-  pixel.
+  pixel. Overviews of all three views, and crops of the original and the
+  JPEG, are kept drawn even when hidden, so flipping between them is
+  instant; right after a pan, the hidden crop follows once the view is at
+  rest.
 - Views: split (draggable divider, a `role="slider"`), original, JPEG,
   amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
   sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.
@@ -207,7 +212,7 @@ accepts handles that page script already holds.
   outputs, empty leftovers, worker transport failures, download names); the
   comparison geometry (fit, 100% = device pixel, clamping, zoom anchor,
   crops) and session (debounce, outdated encodes shown but not measured, worker restart
-  for outdated measurements and target searches, Apply to batch); the
+  for outdated target searches, measuring in a second worker, Apply to batch); the
   FSA adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
   each awaited step, missing or failing `move()`, empty reservations, long

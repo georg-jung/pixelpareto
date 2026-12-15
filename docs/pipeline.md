@@ -158,5 +158,9 @@ The comparison view (`preview.rs`) keeps the prepared samples (144 MB at
 24 MP, 16-bit) and an 8-bit decode of the last JPEG (72 MB) between
 encodes, plus the encoder's working memory while encoding. Unlike a batch
 without measurement it keeps the pixels during the encode, so its peak is
-somewhat above a batch worker's. It hands the page only display pixels: an overview of at most
+somewhat above a batch worker's. While a measurement runs, a second worker
+holds another prepared copy and the measurement's working memory (about a
+measuring batch worker), and the page briefly holds the JPEG on its way
+there; the worker is terminated afterwards. The view hands the
+page only display pixels: an overview of at most
 2560 px and crops of the visible area.

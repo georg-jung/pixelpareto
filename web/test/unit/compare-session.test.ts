@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings, type Settings } from '../../src/settings/model';
-import {
-  applyCompare,
-  CompareSession,
-  ENCODE_DEBOUNCE_MS,
-  pickCompare,
-  type SessionState,
-} from '../../src/ui/compare-session';
+import { applyCompare, CompareSession, ENCODE_DEBOUNCE_MS, pickCompare } from '../../src/ui/compare-session';
 import type { CompareBackend, Encoded, Outcome, Rendered } from '../../src/worker/compare-client';
 import type { ConversionReport, Metrics, PreviewInfo } from '../../src/worker/protocol';
 
@@ -34,8 +28,8 @@ class FakeBackend implements CompareBackend {
   encode(settings: Settings) {
     return this.call<Encoded>('encode', settings);
   }
-  measure() {
-    return this.call<Metrics>('measure', null);
+  measure(jpeg: ArrayBuffer) {
+    return this.call<Metrics>('measure', jpeg);
   }
   render(slot: string) {
     return this.call<Rendered>('render', slot);
@@ -68,6 +62,7 @@ function report(quality: number, metrics: Metrics | null = null): ConversionRepo
     output: { bytes: 1000 + quality, encode: { quality } },
     input: { bytes: 99999 },
     metrics,
+    warnings: [],
   } as unknown as ConversionReport;
 }
 
@@ -77,19 +72,28 @@ const flush = async () => {
 
 describe('comparison session', () => {
   let backends: FakeBackend[];
-  let states: SessionState[];
   let session: CompareSession;
+  /** The newest worker; right after an encode that is the measuring one. */
   const latest = () => backends[backends.length - 1] as FakeBackend;
+  /** The view worker (the first one, until a test replaces it). */
+  let view: FakeBackend;
   const settings = (q: number, patch: Partial<Settings> = {}): Settings => ({
     ...defaultSettings(),
     quality: q,
     ...patch,
   });
+  const encoded = (q: number, metrics: Metrics | null = null) => ({
+    ok: true as const,
+    value: { report: report(q, metrics), jpeg: new ArrayBuffer(4) },
+  });
+  const later = async (ms = ENCODE_DEBOUNCE_MS) => {
+    vi.advanceTimersByTime(ms);
+    await flush();
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
     backends = [];
-    states = [];
     session = new CompareSession({
       backend: () => {
         const b = new FakeBackend();
@@ -97,224 +101,236 @@ describe('comparison session', () => {
         return b;
       },
       settings: settings(90),
-      onChange: (s) => states.push({ ...s }),
+      onChange: () => undefined,
     });
+    view = backends[0] as FakeBackend;
   });
   afterEach(() => vi.useRealTimers());
+
+  /** The measuring worker opens the photo and measures. */
+  async function measured(m: Metrics = { psnr: 40, ssimulacra2: 85 }): Promise<void> {
+    const w = latest();
+    w.take('open').resolve({ ok: true, value: info });
+    await flush();
+    w.take('measure').resolve({ ok: true, value: m });
+    await flush();
+  }
 
   async function openAndFinish(q = 90): Promise<void> {
     void session.open(new Blob(['x']));
     await flush();
-    latest().take('open').resolve({ ok: true, value: info });
+    view.take('open').resolve({ ok: true, value: info });
     await flush();
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(q) } });
+    view.take('encode').resolve(encoded(q));
     await flush();
-    latest()
-      .take('measure')
-      .resolve({ ok: true, value: { psnr: 40, ssimulacra2: 85 } });
-    await flush();
+    await measured();
   }
 
-  it('opens, encodes, then measures, showing the size before the metrics', async () => {
+  it('measures in a second worker, so the view worker stays free to render', async () => {
     void session.open(new Blob(['x']));
     await flush();
     expect(session.state.phase).toBe('opening');
-    const open = latest().take('open');
+    const open = view.take('open');
     expect(open.arg).toBe('preserve');
     open.resolve({ ok: true, value: info });
     await flush();
     expect(session.state.phase).toBe('encoding');
     expect(session.state.sourceGeneration).toBe(1);
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(90) } });
+    const jpeg = new ArrayBuffer(4);
+    view.take('encode').resolve({ ok: true, value: { report: report(90), jpeg } });
     await flush();
+    // Size and pixels first.
     expect(session.state.phase).toBe('measuring');
     expect(session.state.report?.output.bytes).toBe(1090);
     expect(session.state.report?.metrics).toBeNull();
-    expect(session.state.jpegGeneration).toBeGreaterThan(0);
-    latest()
-      .take('measure')
-      .resolve({ ok: true, value: { psnr: 40, ssimulacra2: 85 } });
+    // The measurement goes to its own worker, which gets the JPEG.
+    const measurer = latest();
+    expect(measurer).not.toBe(view);
+    const mopen = measurer.take('open');
+    expect(mopen.arg).toBe('preserve');
+    mopen.resolve({ ok: true, value: info });
     await flush();
+    expect(measurer.take('measure').arg).toBe(jpeg);
+    expect(view.pending('measure')).toBe(0);
+    // Rendering is not stuck behind it.
+    void session.render('ov-jpeg', { layer: 'jpeg', x: 0, y: 0, w: 40, h: 30, outW: 40, outH: 30, gain: 1 });
+    expect(view.pending('render')).toBe(1);
+    expect(measurer.pending('render')).toBe(0);
+  });
+
+  it('shows the metrics when the measuring worker finishes, then frees it', async () => {
+    await openAndFinish();
     expect(session.state.phase).toBe('ready');
     expect(session.state.report?.metrics?.ssimulacra2).toBe(85);
     expect(session.state.encodedSettings?.quality).toBe(90);
+    expect(latest().terminated).toBe(true);
+    expect(view.terminated).toBe(false);
   });
 
   it('debounces changes into one encode with the latest settings', async () => {
     await openAndFinish();
     session.update(settings(80));
     session.update(settings(70));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS - 1);
-    await flush();
+    await later(ENCODE_DEBOUNCE_MS - 1);
     session.update(settings(60));
     expect(session.state.phase).toBe('encoding');
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS - 1);
-    await flush();
-    expect(latest().pending('encode')).toBe(0);
-    vi.advanceTimersByTime(1);
-    await flush();
-    expect(latest().pending('encode')).toBe(1);
-    expect((latest().take('encode').arg as Settings).quality).toBe(60);
-    expect(backends).toHaveLength(1);
+    await later(ENCODE_DEBOUNCE_MS - 1);
+    expect(view.pending('encode')).toBe(0);
+    await later(1);
+    expect(view.pending('encode')).toBe(1);
+    expect((view.take('encode').arg as Settings).quality).toBe(60);
   });
 
   it('shows but does not measure an encode for older settings, and lets a plain encode finish', async () => {
     await openAndFinish();
     session.update(settings(80));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    const old = latest().take('encode');
+    await later();
+    const old = view.take('encode');
     session.update(settings(70));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    // No restart for a plain encode; the new request queues behind it.
-    expect(backends).toHaveLength(1);
-    expect(backends[0]?.terminated).toBe(false);
+    await later();
+    const count = backends.length;
     const gen = session.state.jpegGeneration;
-    old.resolve({ ok: true, value: { report: report(80) } });
+    old.resolve(encoded(80));
     await flush();
     // The worker's pixels are now Q80: report and generation follow them.
     expect(session.state.report?.output.encode.quality).toBe(80);
     expect(session.state.encodedSettings?.quality).toBe(80);
     expect(session.state.jpegGeneration).toBe(gen + 1);
     expect(session.state.phase).toBe('encoding');
-    expect(latest().pending('measure')).toBe(0);
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(70) } });
+    expect(backends).toHaveLength(count); // no measuring worker for it
+    expect(view.terminated).toBe(false);
+    view.take('encode').resolve(encoded(70));
     await flush();
-    expect(session.state.report?.output.encode.quality).toBe(70);
+    expect(session.state.phase).toBe('measuring');
     expect(session.state.encodedSettings?.quality).toBe(70);
   });
 
-  it('abandons a running measurement by replacing the worker', async () => {
+  it('abandons a running measurement by terminating only its worker', async () => {
     await openAndFinish();
     session.update(settings(80));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(80) } });
+    await later();
+    view.take('encode').resolve(encoded(80));
     await flush();
     expect(session.state.phase).toBe('measuring');
-    const first = latest();
+    const measurer = latest();
+    measurer.take('open').resolve({ ok: true, value: info });
+    await flush();
+    expect(measurer.pending('measure')).toBe(1);
     session.update(settings(70));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    expect(first.terminated).toBe(true);
-    expect(backends).toHaveLength(2);
-    // The JPEG layers wait for the new worker's encode.
-    expect(session.state.jpegReady).toBe(false);
-    // The new worker opens the same photo, then encodes the newest settings.
-    latest().take('open').resolve({ ok: true, value: info });
-    await flush();
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(70) } });
-    await flush();
+    expect(measurer.terminated).toBe(true);
+    await later();
+    // The view worker keeps its photo: no reopen, the encode goes straight to it.
+    expect(view.terminated).toBe(false);
+    expect(view.pending('open')).toBe(0);
     expect(session.state.jpegReady).toBe(true);
+    expect((view.take('encode').arg as Settings).quality).toBe(70);
   });
 
-  it('abandons a running target search the same way', async () => {
+  it('abandons a running target search by replacing the view worker', async () => {
     await openAndFinish();
     session.update(settings(80, { targetSsimulacra2: 80 }));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    expect(latest().pending('encode')).toBe(1);
+    await later();
+    expect(view.pending('encode')).toBe(1);
+    const count = backends.length;
     session.update(settings(80, { targetSsimulacra2: 85 }));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    expect(backends).toHaveLength(2);
-    latest().take('open').resolve({ ok: true, value: info });
+    await later();
+    expect(view.terminated).toBe(true);
+    expect(backends).toHaveLength(count + 1);
+    view = latest();
+    // The JPEG layers wait for the new worker's encode.
+    expect(session.state.jpegReady).toBe(false);
+    view.take('open').resolve({ ok: true, value: info });
     await flush();
     // Target mode reports metrics from its search: no separate measurement.
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(77, { psnr: 41, ssimulacra2: 85.2 }) } });
+    view.take('encode').resolve(encoded(77, { psnr: 41, ssimulacra2: 85.2 }));
     await flush();
     expect(session.state.phase).toBe('ready');
-    expect(latest().pending('measure')).toBe(0);
+    expect(session.state.jpegReady).toBe(true);
+    expect(backends).toHaveLength(count + 1);
   });
 
   it('an older request finishing does not hide a newer target search from the restart rule', async () => {
     await openAndFinish();
     session.update(settings(80));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    const plain = latest().take('encode');
+    await later();
+    const plain = view.take('encode');
     session.update(settings(80, { targetSsimulacra2: 80 }));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    plain.resolve({ ok: true, value: { report: report(80) } });
+    await later();
+    plain.resolve(encoded(80));
     await flush();
     // The target search is queued/running; a change must abandon it.
     session.update(settings(80, { targetSsimulacra2: 85 }));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    expect(backends).toHaveLength(2);
+    await later();
+    expect(view.terminated).toBe(true);
   });
 
-  it('replaces a worker that failed as a whole on the next change', async () => {
+  it('replaces a view worker that failed as a whole on the next change', async () => {
     await openAndFinish();
     session.update(settings(80));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    latest().take('encode').resolve({ ok: false, cancelled: false, code: 'worker-failed', message: 'gone' });
+    await later();
+    view.take('encode').resolve({ ok: false, cancelled: false, code: 'worker-failed', message: 'gone' });
     await flush();
     expect(session.state.phase).toBe('error');
     session.update(settings(70));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
+    await later();
+    expect(view.terminated).toBe(true);
+    view = latest();
+    view.take('open').resolve({ ok: true, value: info });
     await flush();
-    expect(backends).toHaveLength(2);
-    latest().take('open').resolve({ ok: true, value: info });
-    await flush();
-    expect((latest().take('encode').arg as Settings).quality).toBe(70);
+    expect((view.take('encode').arg as Settings).quality).toBe(70);
   });
 
-  it('reports failures, and ignores cancellations', async () => {
+  it('reports encode failures, ignores cancellations, and keeps the JPEG when measuring fails', async () => {
     await openAndFinish();
     session.update(settings(80));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    latest().take('encode').resolve({ ok: false, cancelled: true, code: 'cancelled', message: '' });
+    await later();
+    view.take('encode').resolve({ ok: false, cancelled: true, code: 'cancelled', message: '' });
     await flush();
     expect(session.state.phase).toBe('encoding');
     session.update(settings(70));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
-    latest().take('encode').resolve({ ok: false, cancelled: false, code: 'crashed', message: 'boom' });
+    await later();
+    view.take('encode').resolve({ ok: false, cancelled: false, code: 'crashed', message: 'boom' });
     await flush();
     expect(session.state.phase).toBe('error');
     expect(session.state.error).toEqual({ code: 'crashed', message: 'boom' });
+    session.update(settings(60));
+    await later();
+    view.take('encode').resolve(encoded(60));
+    await flush();
+    latest().take('open').resolve({ ok: false, cancelled: false, code: 'out-of-memory', message: 'full' });
+    await flush();
+    // A failed measurement keeps the JPEG and says so.
+    expect(session.state.phase).toBe('ready');
+    expect(session.state.error).toBeNull();
+    expect(session.state.report?.output.encode.quality).toBe(60);
+    expect(session.state.report?.warnings.at(-1)).toMatch(/could not be measured: full/);
   });
 
   it('takes new image info when the color handling changed', async () => {
     await openAndFinish();
     const gen = session.state.sourceGeneration;
     session.update(settings(90, { color: 'convertToSrgb' }));
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS);
-    await flush();
+    await later();
     const converted = { ...info, displayConverted: true };
-    latest()
-      .take('encode')
-      .resolve({ ok: true, value: { report: report(90), info: converted } });
+    view.take('encode').resolve({ ok: true, value: { ...encoded(90).value, info: converted } });
     await flush();
     expect(session.state.info?.displayConverted).toBe(true);
     expect(session.state.sourceGeneration).toBe(gen + 1);
+    // The measuring worker prepares the photo with the same color handling.
+    expect(latest().take('open').arg).toBe('convertToSrgb');
   });
 
-  it('closing terminates the worker and stops timers', async () => {
+  it('closing terminates both workers and stops timers', async () => {
     await openAndFinish();
     session.update(settings(50));
-    session.close();
-    vi.advanceTimersByTime(ENCODE_DEBOUNCE_MS * 2);
+    await later();
+    view.take('encode').resolve(encoded(50));
     await flush();
-    expect(latest().terminated).toBe(true);
-    expect(latest().pending('encode')).toBe(0);
+    const measurer = latest();
+    session.close();
+    await later(ENCODE_DEBOUNCE_MS * 2);
+    expect(view.terminated).toBe(true);
+    expect(measurer.terminated).toBe(true);
   });
 });
 
