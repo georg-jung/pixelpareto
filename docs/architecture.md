@@ -38,6 +38,31 @@ The core is synchronous, single-threaded per file and does no I/O except
 through byte slices, so it runs unchanged natively, in WASM and (later) in a
 Tauri app. Parallelism lives in the callers (CLI threads, web worker pool).
 
+## Offline web app
+
+On secure origins, production and test builds register `./sw.js` for the
+app's own directory (`web/sw.js`; the build prepends the version and the
+precache list from `web/precache.ts`). The list holds every shipped file
+(encoder, worker, licenses, Lightroom preset, icons) with its SHA-256;
+source maps and hidden files are excluded.
+
+- **Install** fetches each file bypassing the HTTP cache, rejects any whose
+  bytes do not match the build (a deployment in progress), and stores
+  redirected responses as plain ones (some hosts redirect `/index.html` to
+  `/`, and a redirected response cannot answer a navigation). A failed
+  install leaves the previous version in charge.
+- **Fetch** answers only same-origin GETs: the shell for the app's entry
+  URLs and shipped files (query ignored) from this version's cache, else
+  the network. Other navigations, such as nested paths, are not touched. User
+  files never pass through it, and only installation writes to the cache.
+- **Activate** deletes older versions' caches. Cache names encode the
+  scope, so installations under different paths of one origin never delete
+  each other's caches.
+- **Updates** wait. The notice offers a new version only while no batch
+  runs; the page reloads only on the user's click while idle. If the worker
+  changes during a batch or from another tab, the tab says so and waits for
+  the user to reload.
+
 ## Contracts that span languages
 
 - **Settings JSON** (`settings.rs`): camelCase, unknown fields rejected,

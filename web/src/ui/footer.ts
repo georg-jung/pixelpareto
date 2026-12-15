@@ -11,17 +11,7 @@ export function sourceUrl(): string {
   return __GIT_COMMIT__ ? `${REPO_URL}/tree/${__GIT_COMMIT__}` : REPO_URL;
 }
 
-async function thirdPartyAvailable(): Promise<boolean> {
-  try {
-    const r = await fetch(THIRD_PARTY_URL, { method: 'HEAD', cache: 'no-store' });
-    return r.ok && (r.headers.get('content-type') ?? '').includes('html');
-  } catch {
-    return false;
-  }
-}
-
 export function openLicenses(): void {
-  const generated = h('p', { class: 'muted' }, 'Checking for the full third-party license list…');
   const row = (name: string, license: string, note: string, url?: string) =>
     h(
       'tr',
@@ -81,26 +71,23 @@ export function openLicenses(): void {
           row('Other Rust crates', 'various permissive', 'See the full list below'),
         ),
       ),
-      generated,
+      h(
+        'p',
+        { class: 'muted' },
+        __HAS_LICENSES__
+          ? h(
+              'a',
+              { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener' },
+              'Third-party licenses (full texts for all Rust dependencies)',
+            )
+          : 'The full third-party license list is generated for release builds and is not part of this development build.',
+      ),
       h(
         'p',
         { class: 'muted small' },
         'The web interface uses no third-party runtime code; build tools are not shipped.',
       ),
     ],
-  });
-  void thirdPartyAvailable().then((ok) => {
-    generated.replaceChildren(
-      ok
-        ? h(
-            'a',
-            { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener' },
-            'Third-party licenses (full texts for all Rust dependencies)',
-          )
-        : document.createTextNode(
-            'The full third-party license list is generated for release builds and is not part of this development build.',
-          ),
-    );
   });
 }
 
@@ -114,14 +101,6 @@ export function footer(engine: HTMLElement): HTMLElement {
     : h('span', { title: `Built ${__BUILD_DATE__}` }, __GIT_MODIFIED__ ? 'local build (modified)' : 'local build');
   const licensesBtn = h('button', { type: 'button', class: 'linkbtn' }, 'Licenses');
   licensesBtn.addEventListener('click', openLicenses);
-  const thirdParty = h(
-    'a',
-    { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener', hidden: true },
-    'Third-party licenses',
-  );
-  void thirdPartyAvailable().then((ok) => {
-    thirdParty.hidden = !ok;
-  });
   return h(
     'footer',
     { class: 'footer' },
@@ -134,7 +113,7 @@ export function footer(engine: HTMLElement): HTMLElement {
       engine,
       h('a', { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer' }, 'Source code (AGPL-3.0)'),
       licensesBtn,
-      thirdParty,
+      __HAS_LICENSES__ && h('a', { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener' }, 'Third-party licenses'),
     ),
   );
 }
