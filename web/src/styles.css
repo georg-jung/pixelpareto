@@ -208,6 +208,13 @@ code {
   color: var(--danger);
 }
 
+.btn-primary.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--accent-ink);
+  white-space: normal;
+}
+
 .btn-quiet {
   border-color: var(--line-2);
   box-shadow: none;

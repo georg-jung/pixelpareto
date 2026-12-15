@@ -1,5 +1,7 @@
 /** Injected by vite.config.ts `define`. */
 declare const __APP_VERSION__: string;
+/** Whether this build includes the generated third-party notices. */
+declare const __HAS_LICENSES__: boolean;
 /** Full commit hash of a clean, pushed build, or ''. */
 declare const __GIT_COMMIT__: string;
 /** Built from a modified or unpushed tree (no exact source commit to link). */

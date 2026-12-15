@@ -44,6 +44,10 @@ export interface ConversionReport {
       effort: string;
       adaptiveQuantization: boolean;
     };
+    /** zenjpeg's trellis for this image size; 'legacy' above ≈22 MP at 4:4:4 (balanced). */
+    trellis: 'none' | 'rdo' | 'legacy';
+    /** AQ requested and effective (the legacy trellis ignores it). */
+    adaptiveQuantizationApplied: boolean;
   };
   color: {
     source: string;

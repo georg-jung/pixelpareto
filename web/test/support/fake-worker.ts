@@ -66,6 +66,8 @@ export function fakeReport(bytes: number): ConversionReport {
       height: 1000,
       bytes,
       encode: { quality: 90, chroma: '444', progressive: 'standard', effort: 'balanced', adaptiveQuantization: true },
+      trellis: 'rdo',
+      adaptiveQuantizationApplied: true,
     },
     color: { source: 'sRGB', output: 'sRGB', convertedToSrgb: false, embeddedProfile: null, warnings: [] },
     metadata: {

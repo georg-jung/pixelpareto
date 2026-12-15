@@ -319,9 +319,14 @@ describe('BatchController: authority of operations', () => {
     const { ctrl, adapter, root } = setup({ 'a.tif': 'a' }, 1);
     root.put('.old.jpg.x-1.pixelpareto-partial', 'p', Date.now() - 60 * 60 * 1000);
     root.put('.new.jpg.y-1.pixelpareto-partial', 'p', Date.now());
+    // Old, but not a name our writers create: never deleted.
+    root.put('.notes.pixelpareto-partial', 'p', Date.now() - 60 * 60 * 1000);
     await ctrl.open(adapter, skip);
     await run(ctrl);
-    expect(root.list().filter((n) => n.includes('partial'))).toEqual(['.new.jpg.y-1.pixelpareto-partial']);
+    expect(root.list().filter((n) => n.includes('partial'))).toEqual([
+      '.new.jpg.y-1.pixelpareto-partial',
+      '.notes.pixelpareto-partial',
+    ]);
   });
 });
 

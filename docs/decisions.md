@@ -190,8 +190,9 @@ and relative `base: './'` paths for subpath hosting.
 ## 10. File safety
 
 Sources are only ever read. Outputs are written to a hidden partial file
-(`.<name>.jpg….pixelpareto-partial`; the CLI adds a per-writer token so
-concurrent runs never share or delete each other's partials) and published
+(`.<name>.jpg.<token>-<n>.pixelpareto-partial`; CLI and web add a
+per-writer token so concurrent runs never share or delete each other's
+partials, and cleanup deletes only stale names of exactly that shape) and published
 when complete: CLI via hard link, which fails instead of clobbering a file
 that appeared meanwhile, or, on file systems without hard links, by
 exclusively reserving the name and renaming over the reservation; browser

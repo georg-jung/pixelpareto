@@ -34,6 +34,7 @@ when it is not (dev builds).
 ```
 src/
   main.ts              bootstrap; test hook (test/dev builds only)
+  pwa.ts               service worker registration and batch-safe update notice
   capabilities.ts      WASM SIMD, workers, showDirectoryPicker detection
   batch/
     naming.ts          port of crates/pixelpareto-core/src/naming.rs
@@ -142,8 +143,9 @@ materializing the same name, could.
   server loads the worker by URL.
 - The browser tests assert that no request leaves the origin during load and
   conversion, and that the worker is started from a fetched blob.
-- No web fonts, CDNs or analytics. The only fetches are the app's own assets
-  and a `HEAD` request for `third-party-licenses.html`.
+- No web fonts, CDNs or analytics. Only the app's own static files are
+  fetched. Vite checks for the license list at build time so the link
+  also works offline.
 - Download mode (Firefox, Safari): choosing a folder may be called an
   "upload" by the browser; the files are only read locally.
 

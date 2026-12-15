@@ -11,7 +11,7 @@
 //! | progressive search     | `ProgressiveScanMode::ProgressiveSearch`             |
 //! | progressive standard   | `ProgressiveScanMode::Progressive`                   |
 //! | sequential             | `ProgressiveScanMode::Baseline`                      |
-//! | adaptive quantization  | `aq_enabled` (research setting, not in the UI; <0.1 % effect at balanced effort, and none above ≈22 MP at 4:4:4, where zenjpeg's older trellis ignores AQ) |
+//! | adaptive quantization  | `aq_enabled` (research setting, not in the UI; <0.1 % effect at balanced effort, and none where zenjpeg's older trellis runs, see [`trellis`]) |
 //! | chroma                 | `ChromaSubsampling::{None, HalfHorizontal, Quarter}` |
 //!
 //! Huffman tables are always optimized (zenjpeg forces this for progressive
@@ -87,6 +87,46 @@ impl EncodeParams {
                 Progressive::Sequential => ProgressiveScanMode::Baseline,
             })
             .aq_enabled(self.adaptive_quantization)
+    }
+}
+
+/// Which trellis optimization zenjpeg runs for an encode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Trellis {
+    /// Fast effort: no trellis.
+    None,
+    /// zenjpeg's rate-distortion trellis (uses adaptive quantization).
+    Rdo,
+    /// zenjpeg's older single-pass trellis, used when the retained raw DCT
+    /// would exceed 128 MiB (above ≈22 MP at 4:4:4, ≈44 MP at 4:2:0).
+    /// Adaptive quantization has no effect on this path.
+    Legacy,
+}
+
+/// zenjpeg 0.9.0's `MAX_RDO_RAW_DCT_BYTES`: raw DCT kept for the RDO trellis.
+const MAX_RDO_RAW_DCT_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The trellis zenjpeg 0.9.0 will use for an image of `width × height`
+/// encoded with `params` (mirrors its `streaming.rs` decision: 128 bytes of
+/// raw DCT per luma and chroma block, compared with the cap). Verified at
+/// the boundary by tests/encoder_paths.rs; re-check after a zenjpeg update.
+pub fn trellis(width: u32, height: u32, params: &EncodeParams) -> Trellis {
+    if params.effort == Effort::Fast {
+        return Trellis::None;
+    }
+    let (w, h) = (u64::from(width), u64::from(height));
+    let luma = w.div_ceil(8) * h.div_ceil(8);
+    let chroma = match params.chroma {
+        None => 0,
+        Some(Chroma::S444 | Chroma::Auto) => luma,
+        Some(Chroma::S422) => w.div_ceil(16) * h.div_ceil(8),
+        Some(Chroma::S420) => w.div_ceil(16) * h.div_ceil(16),
+    };
+    if (luma + 2 * chroma) * 128 <= MAX_RDO_RAW_DCT_BYTES {
+        Trellis::Rdo
+    } else {
+        Trellis::Legacy
     }
 }
 

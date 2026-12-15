@@ -134,6 +134,25 @@ fn subdirs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+/// The directory entry an explicit file argument names: the entry with
+/// exactly that name, else (the spelling differs in case or Unicode
+/// normalization on a case-insensitive file system) the only input with the
+/// same collision key. On a case-sensitive file system `A.tif` and `a.tif`
+/// are different files, so a key match must be unambiguous.
+fn explicit_entry(names: &[String], given: &str) -> Result<String, &'static str> {
+    if names.iter().any(|n| n == given) {
+        return Ok(given.to_string());
+    }
+    let mut by_key = names
+        .iter()
+        .filter(|n| naming::is_input(n) && naming::key(n) == naming::key(given));
+    match (by_key.next(), by_key.next()) {
+        (Some(one), None) => Ok(one.clone()),
+        (None, _) => Err("not found"),
+        (Some(_), Some(_)) => Err("ambiguous (several files differ only in case)"),
+    }
+}
+
 /// A same-directory temporary name unique to this writer (process + counter),
 /// so concurrent runs never share or delete each other's partial files.
 fn unique_partial(output: &str) -> String {
@@ -145,11 +164,11 @@ fn unique_partial(output: &str) -> String {
         let h = output.bytes().fold(0xcbf2_9ce4_8422_2325u64, |a, b| {
             (a ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
         });
-        format!("{h:016x}")
+        format!("pp-{h:016x}.jpg")
     } else {
         output.to_string()
     };
-    naming::partial_name(&format!("{base}.{}-{n}", std::process::id()))
+    naming::partial_name(&base, &std::process::id().to_string(), n)
 }
 
 /// Partial files older than this are leftovers of an interrupted run.
@@ -274,6 +293,13 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
             if !dry_run && only.is_none() {
                 remove_stale_partials(&dir, &names);
             }
+            let only = match &only {
+                None => None,
+                Some(o) => Some(
+                    explicit_entry(&names, o)
+                        .map_err(|e| format!("{o}: {e} in {}", dir.display()))?,
+                ),
+            };
             let mut matched = false;
             for mut p in naming::plan_with_dirs(&names, &subdirs, policy) {
                 let mut leftover = false;
@@ -293,18 +319,14 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
                     };
                     leftover = true;
                 }
-                // Explicit files match by collision key (case/Unicode
-                // spelling may differ from the directory entry).
-                if only
-                    .as_deref()
-                    .is_none_or(|o| naming::key(o) == naming::key(p.input()))
-                {
+                if only.as_deref().is_none_or(|o| o == p.input()) {
                     matched = true;
                     // The same input named twice (or via file and directory)
-                    // is converted once.
-                    let dup = jobs.iter().any(|j: &Job| {
-                        j.dir == dir && naming::key(j.plan.input()) == naming::key(p.input())
-                    });
+                    // is converted once. Inputs are directory entries, so they
+                    // are compared exactly, never by collision key.
+                    let dup = jobs
+                        .iter()
+                        .any(|j: &Job| j.plan.input() == p.input() && same_dir(&j.dir, &dir));
                     if !dup {
                         jobs.push(Job {
                             dir: dir.clone(),
@@ -630,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_files_match_by_key_and_unknown_files_error() {
+    fn the_same_file_named_twice_converts_once_and_unknown_files_error() {
         let d = tmp("alias");
         tiny_tiff(&d.join("Photo.tif"));
         // Same file named twice and via its directory: converted once.
@@ -646,6 +668,113 @@ mod tests {
         fs::write(d.join("notes.txt"), b"x").unwrap();
         assert!(run(args(&[d.join("notes.txt").to_str().unwrap()])).is_err());
         assert!(run(args(&[d.join("missing.tif").to_str().unwrap()])).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn inputs_differing_only_in_case_are_distinct_files() {
+        let d = tmp("case");
+        tiny_tiff(&d.join("A.tif"));
+        if d.join("a.tif").exists() {
+            // Case-insensitive file system (macOS, Windows): nothing to test.
+            fs::remove_dir_all(&d).unwrap();
+            return;
+        }
+        tiny_tiff(&d.join("a.tif"));
+        let _ = run(args(&[d.to_str().unwrap()])).unwrap();
+        let mut jpegs: Vec<String> = list_dir(&d)
+            .unwrap()
+            .into_iter()
+            .filter(|n| n.ends_with(".jpg"))
+            .collect();
+        jpegs.sort();
+        // Rule 3 and 4 of naming.rs (shared vectors): full names, then a number.
+        assert_eq!(jpegs, vec!["A.tif.jpg", "a.tif (2).jpg"]);
+
+        // An explicit file selects exactly that entry.
+        let e = tmp("case-explicit");
+        tiny_tiff(&e.join("A.tif"));
+        tiny_tiff(&e.join("a.tif"));
+        let _ = run(args(&[e.join("a.tif").to_str().unwrap()])).unwrap();
+        let jpegs: Vec<String> = list_dir(&e)
+            .unwrap()
+            .into_iter()
+            .filter(|n| n.ends_with(".jpg"))
+            .collect();
+        assert_eq!(jpegs, vec!["a.tif (2).jpg"]);
+        fs::remove_dir_all(&d).unwrap();
+        fs::remove_dir_all(&e).unwrap();
+    }
+
+    #[test]
+    fn explicit_entry_prefers_exact_names_and_needs_unambiguous_keys() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let both = names(&["A.tif", "a.tif", "notes.txt"]);
+        assert_eq!(explicit_entry(&both, "a.tif"), Ok("a.tif".into()));
+        assert_eq!(explicit_entry(&both, "A.tif"), Ok("A.tif".into()));
+        assert!(explicit_entry(&both, "a.TIF").is_err_and(|e| e.contains("ambiguous")));
+        let one = names(&["Photo.tif", "photo.jpg"]);
+        assert_eq!(explicit_entry(&one, "photo.TIF"), Ok("Photo.tif".into()));
+        // NFD spelling of a precomposed (NFC) entry.
+        let cafe = names(&["Caf\u{e9}.tif"]);
+        assert_eq!(
+            explicit_entry(&cafe, "Cafe\u{301}.tif"),
+            Ok("Caf\u{e9}.tif".into())
+        );
+        assert_eq!(explicit_entry(&one, "other.tif"), Err("not found"));
+        // Only inputs can be key matches.
+        assert_eq!(explicit_entry(&one, "PHOTO.JPG"), Err("not found"));
+    }
+
+    #[test]
+    fn explicit_file_in_another_case_works_on_case_insensitive_file_systems() {
+        let d = tmp("case-insensitive");
+        tiny_tiff(&d.join("Photo.tif"));
+        if !d.join("photo.TIF").exists() {
+            // Case-sensitive file system: covered by the test above.
+            fs::remove_dir_all(&d).unwrap();
+            return;
+        }
+        let _ = run(args(&[d.join("photo.TIF").to_str().unwrap()])).unwrap();
+        assert!(list_dir(&d).unwrap().contains(&"Photo.jpg".to_string()));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn the_same_directory_spelled_differently_converts_once() {
+        let d = tmp("dirspell");
+        tiny_tiff(&d.join("a.tif"));
+        // `d/../<name>/a.tif`: same directory, different path text.
+        let dotted = d.join("..").join(d.file_name().unwrap()).join("a.tif");
+        let report = std::env::temp_dir().join(format!("pp-dirspell-{}.json", std::process::id()));
+        let _ = fs::remove_file(&report);
+        let _ = run(args(&[
+            "--report",
+            report.to_str().unwrap(),
+            dotted.to_str().unwrap(),
+            d.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+        assert_eq!(v[0]["status"], "converted");
+        fs::remove_file(&report).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn only_our_partial_names_are_cleaned_up() {
+        let d = tmp("strict-partials");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let ours = ".a.jpg.123-0.pixelpareto-partial";
+        let foreign = ".notes.pixelpareto-partial";
+        for n in [ours, foreign] {
+            let f = fs::File::create(d.join(n)).unwrap();
+            f.set_modified(old).unwrap();
+        }
+        remove_stale_partials(&d, &list_dir(&d).unwrap());
+        assert!(!d.join(ours).exists());
+        assert!(d.join(foreign).exists());
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -698,6 +827,8 @@ mod tests {
         write_atomic(&d, &name, b"jpeg", false).unwrap();
         assert_eq!(fs::read(d.join(&name)).unwrap(), b"jpeg");
         assert!(unique_partial(&name).len() < 100);
+        assert!(naming::is_partial(&unique_partial(&name)));
+        assert!(naming::is_partial(&unique_partial("a (2).jpg")));
         fs::remove_dir_all(&d).unwrap();
     }
 }

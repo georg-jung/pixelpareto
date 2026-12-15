@@ -160,10 +160,16 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         || contains(b"Latitude")
         || contains(b"Longitude")
         || contains(b"Altitude");
+    // Textual location. Beyond the standard fields, any property whose name
+    // mentions a location (vendor namespaces such as MicrosoftPhoto) and
+    // `dc:coverage`, which may hold a place or coordinates. Exif's
+    // SubjectLocation is a pixel position, not a place.
     c.location_name = is(ns::PHOTOSHOP, &[b"City", b"State", b"Country"])
         || is(ns::XMP_DM, &[b"shotLocation"])
         || is(ns::IPTC_CORE, &[b"Location", b"CountryCode"])
-        || is(ns::IPTC_EXT, &[b"LocationCreated", b"LocationShown"]);
+        || is(ns::IPTC_EXT, &[b"LocationCreated", b"LocationShown"])
+        || is(ns::DC, &[b"coverage"])
+        || (contains(b"Location") && !ends(b"SubjectLocation"));
     // Identifiers of a camera, its owner or the file (mirrors the EXIF rule).
     c.serial = contains(b"SerialNumber")
         || contains(b"OwnerName")
@@ -1021,6 +1027,33 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("Rating"), "{out}");
+    }
+
+    #[test]
+    fn coverage_and_vendor_location_properties_follow_the_location_switch() {
+        let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:MicrosoftPhoto="http://ns.microsoft.com/photo/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/"
+ dc:coverage="-31.5, 150.25" MicrosoftPhoto:LocationName="Hidden Cove" exif:SubjectLocation="100 200">
+ <dc:description><rdf:Alt><rdf:li xml:lang="x-default">A caption</rdf:li></rdf:Alt></dc:description>
+</rdf:Description>
+</rdf:RDF></x:xmpmeta>"#;
+        let r = filter(packet.as_bytes(), &DEFAULTS);
+        let out = String::from_utf8(r.packet.clone().expect("kept")).unwrap();
+        for gone in ["-31.5, 150.25", "Hidden Cove"] {
+            assert!(!out.contains(gone), "{gone} survived: {out}");
+        }
+        assert!(r.found.location_names && r.removed.location_names);
+        // A pixel position is not a place; free text is not rewritten.
+        assert!(
+            out.contains("100 200") && out.contains("A caption"),
+            "{out}"
+        );
+        let all =
+            String::from_utf8(filter(packet.as_bytes(), &ALL_ON).packet.expect("kept")).unwrap();
+        assert!(
+            all.contains("-31.5, 150.25") && all.contains("Hidden Cove"),
+            "{all}"
+        );
     }
 
     #[test]

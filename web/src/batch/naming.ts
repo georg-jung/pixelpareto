@@ -56,12 +56,38 @@ export function isInput(name: string): boolean {
   return stemPart.length > 0 && (ext === 'tif' || ext === 'tiff' || ext === 'png');
 }
 
-/** Is this one of our partial-output files? */
+/**
+ * Is this one of our partial-output files? Only the exact shape our writers
+ * create counts, because stale partials are deleted:
+ * `.<output>.<token>-<n>.pixelpareto-partial` with a JPEG `<output>`
+ * (non-empty stem, not starting with `.`, `.jpg` in any case), a 1–32
+ * character alphanumeric `<token>` and a 1–20 digit `<n>`. Same rule as
+ * naming.rs; shared vectors in testdata/partial-cases.json.
+ */
 export function isPartial(name: string): boolean {
-  return name.startsWith('.') && name.endsWith(PARTIAL_SUFFIX);
+  if (!name.startsWith('.') || !name.endsWith(PARTIAL_SUFFIX)) return false;
+  const rest = name.slice(1, name.length - PARTIAL_SUFFIX.length);
+  const dot = rest.lastIndexOf('.');
+  if (dot < 0) return false;
+  const output = rest.slice(0, dot);
+  const writer = rest.slice(dot + 1);
+  const dash = writer.lastIndexOf('-');
+  if (dash < 0) return false;
+  const token = writer.slice(0, dash);
+  const n = writer.slice(dash + 1);
+  return (
+    output.length > 4 &&
+    asciiLower(output.slice(-4)) === '.jpg' &&
+    !output.startsWith('.') &&
+    /^[0-9A-Za-z]{1,32}$/.test(token) &&
+    /^[0-9]{1,20}$/.test(n)
+  );
 }
 
-/** Name of the temporary file for an output (shared form, see naming.rs). */
+/**
+ * `.<name>.pixelpareto-partial`: internal helper of writerPartialName, which
+ * appends the writer part that isPartial requires.
+ */
 export function partialName(output: string): string {
   return `.${output}${PARTIAL_SUFFIX}`;
 }

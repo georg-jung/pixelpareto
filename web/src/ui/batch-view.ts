@@ -157,7 +157,11 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const s = ctrl.summary;
     const changeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Choose another folder');
     changeBtn.addEventListener('click', () => deps.chooseFolder());
-    const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, 'Start');
+    // Downloads overwrite nothing on disk, so only in-place writes warn.
+    const replacing = ctrl.adapter?.writesInPlace ? (s?.replacing ?? 0) : 0;
+    const startLabel = replacing > 0 ? `Replace ${fmt.plural(replacing, 'JPEG')} and start` : 'Start';
+    const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, startLabel);
+    if (replacing > 0) startBtn.classList.add('btn-danger');
     startBtn.addEventListener('click', () => deps.start());
     const facts: HTMLElement[] = [];
     const fact = (n: number | string, label: string, cls = '') =>
@@ -172,7 +176,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         fact(fmt.count(s.toConvert), s.toConvert === 1 ? 'image to convert' : 'images to convert', 'fact-main'),
       );
       if (s.alreadyConverted) facts.push(fact(fmt.count(s.alreadyConverted), 'already converted → skipped'));
-      if (s.replacing) facts.push(fact(fmt.count(s.replacing), 'existing JPEGs replaced'));
+      if (s.replacing) facts.push(fact(fmt.count(s.replacing), 'existing JPEGs replaced', 'fact-warn'));
       if (s.emptyLeftovers) {
         facts.push(fact(fmt.count(s.emptyLeftovers), 'empty leftover JPEGs → will be replaced', 'fact-warn'));
       }
@@ -208,7 +212,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         const starting = ctrl.phase === 'starting';
         startBtn.disabled = !!nothing || starting;
         changeBtn.disabled = starting;
-        setText(startBtn, starting ? 'Starting…' : 'Start');
+        setText(startBtn, starting ? 'Starting…' : startLabel);
       },
     };
   }

@@ -12,9 +12,13 @@ Google Photos or any other service.
 
 - **Local-first.** Everything runs in your browser via WebAssembly. No upload,
   no account, no analytics, no third-party requests.
+- **Works offline after the first visit.** Install PixelPareto from your browser’s address bar.
 - **Better compression at the same quality.** The encoder is
-  [zenjpeg](https://github.com/imazen/zenjpeg): jpegli's perceptual adaptive
-  quantization plus trellis coefficient optimization. On real Lightroom
+  [zenjpeg](https://github.com/imazen/zenjpeg): trellis coefficient
+  optimization plus jpegli's perceptual adaptive quantization (at balanced
+  effort, above ≈22 MP at 4:4:4 or ≈44 MP at 4:2:0 zenjpeg uses its older
+  trellis, which ignores AQ; see [docs/benchmarks.md](docs/benchmarks.md)).
+  On real Lightroom
   exports, files are 9–18 % smaller than libjpeg-turbo's at the same
   SSIMULACRA2 score (see [docs/benchmarks.md](docs/benchmarks.md)). Output
   is plain 8-bit JPEG that every device opens.
@@ -22,9 +26,10 @@ Google Photos or any other service.
   intermediate; colors are carried exactly (sRGB, Display P3, Adobe RGB,
   ProPhoto RGB) with a compact embedded ICC profile.
 - **Metadata done carefully.** Photographic EXIF/XMP/IPTC is carried over;
-  TIFF storage details are rebuilt; GPS, location names, serial numbers and
-  Lightroom edit history are removed from *every* container unless you keep
-  them. Verified with ExifTool.
+  TIFF storage details are rebuilt; GPS, structured location fields, serial
+  numbers and Lightroom edit history are removed from *every* container
+  unless you keep them (free text such as captions is not rewritten).
+  Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written
   atomically; existing files are skipped by default; interrupted batches
   resume where they stopped.
