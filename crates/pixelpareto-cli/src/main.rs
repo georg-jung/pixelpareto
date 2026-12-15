@@ -26,6 +26,8 @@ CONVERT OPTIONS:
         --to-srgb                Convert wide-gamut sources to sRGB
         --settings <FILE>        Settings JSON (same format as the web app)
         --measure                Report PSNR and SSIMULACRA2
+        --target <30-99>         Smallest JPEG reaching this SSIMULACRA2 (slow:
+                                 several encodes per image)
         --existing <skip|keep-both|replace>       [default: skip]
     -r, --recursive              Include subdirectories
     -j, --jobs <N>               Parallel conversions [default: CPU count, max 8]

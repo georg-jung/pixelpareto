@@ -24,6 +24,9 @@ pub struct Settings {
     pub color: ColorHandling,
     pub metadata: MetadataSettings,
     pub measure: Measure,
+    /// When set, search the quality that reaches this SSIMULACRA2 score with
+    /// the fewest bytes (several encodes per image; `quality` is the start).
+    pub target_ssimulacra2: Option<f32>,
 }
 
 impl Default for Settings {
@@ -37,6 +40,7 @@ impl Default for Settings {
             color: ColorHandling::Preserve,
             metadata: MetadataSettings::default(),
             measure: Measure::Off,
+            target_ssimulacra2: None,
         }
     }
 }
@@ -55,6 +59,13 @@ impl Settings {
             return Err(crate::Error::InvalidSettings(format!(
                 "quality must be between 1 and 100, got {}",
                 self.quality
+            )));
+        }
+        if let Some(t) = self.target_ssimulacra2
+            && !(t.is_finite() && (30.0..=99.0).contains(&t))
+        {
+            return Err(crate::Error::InvalidSettings(format!(
+                "target SSIMULACRA2 must be between 30 and 99, got {t}"
             )));
         }
         Ok(())

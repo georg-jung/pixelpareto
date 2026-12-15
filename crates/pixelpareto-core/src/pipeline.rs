@@ -25,6 +25,8 @@ pub struct ConversionReport {
     pub color: ColorOutcome,
     pub metadata: MetadataReport,
     pub metrics: Option<Metrics>,
+    /// Present when a target SSIMULACRA2 was requested.
+    pub target: Option<crate::target::TargetReport>,
     pub timings_ms: Timings,
     /// All warnings from every stage, for display.
     pub warnings: Vec<String>,
@@ -168,14 +170,31 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
 
     hooks.progress(Stage::Encode, 0.0);
     let t = hooks.now_ms();
-    let params = EncodeParams::from_settings(settings, image.channels == 1);
+    let mut params = EncodeParams::from_settings(settings, image.channels == 1);
     let pixels = EncodeInput {
         width: image.width,
         height: image.height,
         channels: image.channels,
         samples: &image.samples,
     };
-    let bare = encode::encode(&pixels, &params, &mut |f| hooks.progress(Stage::Encode, f))?;
+    let mut target_report = None;
+    let mut target_metrics = None;
+    let bare = match settings.target_ssimulacra2 {
+        None => encode::encode(&pixels, &params, &mut |f| hooks.progress(Stage::Encode, f))?,
+        Some(t) => {
+            // Chroma is fixed for the whole search (see target.rs).
+            if params.chroma.is_some() {
+                params.chroma = Some(crate::target::resolve_chroma(settings.chroma, t));
+            }
+            let r = crate::target::search(&pixels, &params, t, &mut |f| {
+                hooks.progress(Stage::Encode, f)
+            })?;
+            params = r.params;
+            target_metrics = Some(r.metrics);
+            target_report = Some(r.report);
+            r.jpeg
+        }
+    };
     timings.encode = hooks.now_ms() - t;
 
     hooks.progress(Stage::Metadata, 0.0);
@@ -194,7 +213,10 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     drop(bare);
     timings.metadata = hooks.now_ms() - t;
 
-    let metrics = if settings.measure == Measure::Full {
+    let metrics = if target_metrics.is_some() {
+        // Already measured on these exact pixels during the search.
+        target_metrics
+    } else if settings.measure == Measure::Full {
         hooks.progress(Stage::Measure, 0.0);
         let t = hooks.now_ms();
         let m = metrics::measure(&pixels, &jpeg)?;
@@ -225,6 +247,7 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
         color,
         metadata: prepared.report,
         metrics,
+        target: target_report,
         timings_ms: timings,
         warnings,
     };

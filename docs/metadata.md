@@ -57,7 +57,7 @@ ASCII values get a terminating NUL if they lack one.
 | Exif IFD | All entries except MakerNote (0x927C), CompressedBitsPerPixel, OffsetSchema, Padding and pointers. PixelX/YDimension rewritten as LONG with the output size. ExifVersion "0232" added if missing. |
 | Interop IFD | Copied when the Exif IFD is written. |
 | GPS IFD | Copied only with `location`. |
-| IFD1 / thumbnail | Never written. |
+| IFD1 / thumbnail | Never written. Embedded previews (EXIF IFD1, Photoshop resources, `xmp:Thumbnails`) are dropped: they would be stale or redundant, and every current viewer (browsers, Google Photos, Finder, Explorer) builds its own preview from the image. A re-encoded thumbnail would cost 5–20 KB per file for no benefit. |
 
 - **Maker notes are always dropped** (reported as "Maker notes"). They are
   vendor-private structures whose internal offsets are relative to the

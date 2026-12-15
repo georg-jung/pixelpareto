@@ -29,6 +29,7 @@ pub mod ns {
     pub const AUX: &[u8] = b"http://ns.adobe.com/exif/1.0/aux/";
     pub const CRS: &[u8] = b"http://ns.adobe.com/camera-raw-settings/1.0/";
     pub const CRSS: &[u8] = b"http://ns.adobe.com/camera-raw-saved-settings/1.0/";
+    pub const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/";
     pub const XMP_MM: &[u8] = b"http://ns.adobe.com/xap/1.0/mm/";
     pub const XMP_NOTE: &[u8] = b"http://ns.adobe.com/xmp/note/";
     pub const PHOTOSHOP: &[u8] = b"http://ns.adobe.com/photoshop/1.0/";
@@ -112,7 +113,10 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
             b"PlanarConfiguration",
             b"YCbCrSubSampling",
         ],
-    ) || is(ns::EXIF, &[b"PixelXDimension", b"PixelYDimension"]);
+    ) || is(ns::EXIF, &[b"PixelXDimension", b"PixelYDimension"])
+        // Embedded preview JPEGs (base64): stale after conversion and
+        // redundant; viewers build their own previews from the image.
+        || is(ns::XMP, &[b"Thumbnails"]);
     c.gps = ns == ns::EXIF && local.starts_with(b"GPS");
     c.gps_coordinate = is(ns::EXIF, &[b"GPSLatitude", b"GPSLongitude"]);
     c.location_name = is(ns::PHOTOSHOP, &[b"City", b"State", b"Country"])
@@ -793,5 +797,20 @@ mod tests {
                 prop_assert!(check_well_formed(&text).is_ok());
             }
         }
+    }
+
+    #[test]
+    fn embedded_xmp_thumbnails_are_always_removed() {
+        let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:xmpGImg="http://ns.adobe.com/xap/1.0/g/img/" xmp:Rating="4">
+<xmp:Thumbnails><rdf:Alt><rdf:li rdf:parseType="Resource"><xmpGImg:format>JPEG</xmpGImg:format><xmpGImg:image>/9j/4AAQSkZJRgABAQ</xmpGImg:image></rdf:li></rdf:Alt></xmp:Thumbnails>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#;
+        let r = filter(packet.as_bytes(), &ALL_ON);
+        let out = String::from_utf8(r.packet.expect("packet kept")).unwrap();
+        assert!(
+            !out.contains("Thumbnails") && !out.contains("/9j/"),
+            "{out}"
+        );
+        assert!(out.contains("Rating"), "{out}");
     }
 }

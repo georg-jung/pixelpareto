@@ -71,6 +71,9 @@ pub fn parse_settings(a: &mut Args) -> Result<Settings, String> {
     if a.flag(&["--to-srgb"]) {
         s.color = ColorHandling::ConvertToSrgb;
     }
+    if let Some(t) = a.parsed::<f32>(&["--target"])? {
+        s.target_ssimulacra2 = Some(t);
+    }
     if a.flag(&["--measure"]) {
         s.measure = Measure::Full;
     }

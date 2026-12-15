@@ -403,3 +403,19 @@ fn png_inputs_work() {
         "same pixels via PNG and TIFF must encode identically"
     );
 }
+
+#[test]
+fn target_quality_mode_reaches_the_target_and_reports_it() {
+    let input = tiff(&photo_like(200, 150, 12));
+    let s = settings(|s| s.target_ssimulacra2 = Some(80.0));
+    let out = convert(&input, &s).unwrap();
+    let t = out.report.target.as_ref().expect("target report");
+    let m = out.report.metrics.expect("metrics come from the search");
+    assert_eq!(t.reached, m.ssimulacra2 >= 80.0);
+    assert!(t.reached, "{t:?}");
+    assert_eq!(out.report.output.encode.quality, t.chosen_quality);
+    // Chroma fixed to 4:4:4 for high targets.
+    assert_eq!(frame(&out.jpeg).0.sampling[0], (1, 1));
+    // Invalid targets are rejected up front.
+    assert!(convert(&input, &settings(|s| s.target_ssimulacra2 = Some(5.0))).is_err());
+}

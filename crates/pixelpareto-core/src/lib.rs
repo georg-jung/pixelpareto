@@ -17,6 +17,7 @@ pub mod orientation;
 pub mod pipeline;
 pub mod settings;
 pub mod synth;
+pub mod target;
 
 pub use error::{Error, Result};
 pub use pipeline::{Conversion, ConversionReport, convert};
