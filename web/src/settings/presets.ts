@@ -27,7 +27,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'balanced',
     name: 'Balanced',
-    summary: 'Visually lossless for most photos. Default.',
+    summary: 'High quality, efficient. Default.',
     values: {
       quality: 90,
       chroma: 'auto',

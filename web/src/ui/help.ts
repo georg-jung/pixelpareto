@@ -25,7 +25,7 @@ export const HELP: Record<string, HelpTopic> = {
         null,
         li(
           b('Balanced'),
-          ' — quality 90, automatic chroma, standard progressive, balanced effort. Visually lossless for most photos at normal viewing. The default.',
+          ' — quality 90, automatic chroma, standard progressive, balanced effort. High quality: on real 24 MP exports it scores SSIMULACRA2 ≈ 83–87, with differences visible only on close inspection. The default.',
         ),
         li(b('High Fidelity'), ' — quality 95, full chroma (4:4:4). For prints, client deliveries and pixel-peeping.'),
         li(

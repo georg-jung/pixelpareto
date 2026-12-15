@@ -448,11 +448,11 @@ code {
 }
 
 .drop::after {
-  /* inner hairline frame: reads as a target without dashed borders */
+  /* inner dashed frame: the drop target */
   content: "";
   position: absolute;
   inset: 10px;
-  border: 1px solid var(--line-2);
+  border: 1px dashed var(--line-2);
   pointer-events: none;
 }
 

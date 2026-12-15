@@ -73,7 +73,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       h(
         'p',
         { class: 'drop-sub' },
-        '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.',
+        deps.caps.directoryPicker
+          ? '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
+          : '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       frontierFigure(),

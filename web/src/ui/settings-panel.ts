@@ -48,9 +48,9 @@ interface Option<T extends string> {
 }
 
 export function qualityHint(q: number): string {
-  if (q >= 95) return 'For close scrutiny and printing.';
-  if (q >= 88) return 'Visually lossless for most photos.';
-  if (q >= 75) return 'High quality; fine artifacts possible under scrutiny.';
+  if (q >= 95) return 'Very high quality, for close scrutiny and printing.';
+  if (q >= 88) return 'High quality: differences show only on close inspection.';
+  if (q >= 75) return 'Good quality; fine artifacts visible under scrutiny.';
   return 'Artifacts likely in smooth areas such as skies.';
 }
 

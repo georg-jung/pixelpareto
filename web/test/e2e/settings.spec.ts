@@ -99,7 +99,7 @@ test('presets: selecting, custom state, metadata untouched', async ({ page }) =>
   await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
   await expect(custom).toBeHidden();
   await page.getByText('Encoder details').click();
-  await page.locator('label').filter({ hasText: /^Max$/ }).click();
+  await page.locator('label').filter({ hasText: /^Fast$/ }).click();
   await expect(custom).toHaveText('Custom');
   // Measurement is not part of presets.
   await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
