@@ -823,6 +823,18 @@ export function assignDownloadNames(items: BatchItem[]): void {
       (i as { downloadName: string }).downloadName = `${i.dir.join('_')}_${i.output}`;
     }
   }
+  // Prefixed names can still collide ("a_b/x" vs "a/b/x", or a root file
+  // already named "day1_print.jpg"): number duplicates so the name shown is
+  // the name the browser saves.
+  const used = new Set<string>();
+  for (const i of items) {
+    let name = i.downloadName;
+    const dot = name.lastIndexOf('.');
+    const [stemPart, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    for (let n = 2; used.has(key(name)); n++) name = `${stemPart} (${n})${ext}`;
+    used.add(key(name));
+    (i as { downloadName: string }).downloadName = name;
+  }
 }
 
 /** Warnings to show for a finished file, including an unreached quality target. */

@@ -40,7 +40,13 @@ const STRIP_ROWS: usize = 512;
 
 pub fn measure(reference: &EncodeInput<'_>, jpeg: &[u8]) -> Result<Metrics> {
     let gray = reference.channels == 1;
+    // zenjpeg's default decoder cap (512 MiB) fails above ~83 MP; allow what
+    // this image needs (coefficients + 8-bit output) with headroom.
+    let samples =
+        u64::from(reference.width) * u64::from(reference.height) * reference.channels as u64;
     let decoded = Decoder::new()
+        .max_pixels(crate::decode::MAX_PIXELS)
+        .max_memory(samples.saturating_mul(6).saturating_add(256 << 20))
         .output_format(if gray {
             zenjpeg::decoder::PixelFormat::Gray
         } else {

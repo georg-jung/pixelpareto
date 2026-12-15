@@ -16,6 +16,8 @@ use crate::args::Args;
 struct Job {
     dir: PathBuf,
     plan: Planned,
+    /// Replaces a 0-byte leftover (not a user-requested replace).
+    leftover: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -137,7 +139,17 @@ fn subdirs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 fn unique_partial(output: &str) -> String {
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    naming::partial_name(&format!("{output}.{}-{n}", std::process::id()))
+    // Keep the temporary name within common 255-byte name limits even when
+    // the output name itself is long (same idea as the web app).
+    let base = if output.len() > 200 {
+        let h = output.bytes().fold(0xcbf2_9ce4_8422_2325u64, |a, b| {
+            (a ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        });
+        format!("{h:016x}")
+    } else {
+        output.to_string()
+    };
+    naming::partial_name(&format!("{base}.{}-{n}", std::process::id()))
 }
 
 /// Partial files older than this are leftovers of an interrupted run.
@@ -256,6 +268,7 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
             }
             let mut matched = false;
             for mut p in naming::plan_with_dirs(&names, &subdirs, policy) {
+                let mut leftover = false;
                 // A 0-byte JPEG is an interrupted write (e.g. a reservation on
                 // a file system without hard links), not a converted photo.
                 if let Planned::Skip { input, output } = &p
@@ -270,6 +283,7 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
                         input: input.clone(),
                         output: output.clone(),
                     };
+                    leftover = true;
                 }
                 // Explicit files match by collision key (case/Unicode
                 // spelling may differ from the directory entry).
@@ -287,6 +301,7 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
                         jobs.push(Job {
                             dir: dir.clone(),
                             plan: p,
+                            leftover,
                         });
                     }
                 }
@@ -436,6 +451,13 @@ fn process(job: &Job, settings: &Settings, totals: &Mutex<(u64, u64, u64)>) -> O
         Ok(Err(e)) => return fail(format!("[{}] {e}", e.code())),
         Err(_) => return fail("[crashed] internal error while converting this file".into()),
     };
+    // A leftover is replaced only while it is still empty (it may have been
+    // completed by another run meanwhile).
+    if job.leftover
+        && !fs::symlink_metadata(job.dir.join(output)).is_ok_and(|m| m.is_file() && m.len() == 0)
+    {
+        return fail(format!("{output} changed since planning; not replaced"));
+    }
     if let Err(e) = write_atomic(&job.dir, output, &conv.jpeg, replace) {
         return fail(format!("cannot write {output}: {e}"));
     }
@@ -658,6 +680,16 @@ mod tests {
                 .starts_with(&[0xFF, 0xD8])
         );
         assert_eq!(fs::read(d.join("b.jpg")).unwrap(), b"not empty");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn long_output_names_get_short_partial_names() {
+        let d = tmp("longname");
+        let name = format!("{}.jpg", "x".repeat(245));
+        write_atomic(&d, &name, b"jpeg", false).unwrap();
+        assert_eq!(fs::read(d.join(&name)).unwrap(), b"jpeg");
+        assert!(unique_partial(&name).len() < 100);
         fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -110,8 +110,8 @@ of untouched properties, formatting and comments. The output has a fresh
 | Always | Set existing `tiff:Orientation` to 1 and `exif:ColorSpace` to the Exif value. Remove `photoshop:ICCProfile`. |
 | `location = false` (also) | `xmpDM:shotLocation`. |
 | `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode` and `Iptc4xmpExt:LocationCreated/LocationShown`. |
-| `serial_numbers = false` | Remove any property containing SerialNumber in any namespace, ignoring ASCII case, plus `aux:OwnerName` and `aux:ImageNumber`. |
-| `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID` (identifiers linking the JPEG to the source file's history). |
+| `serial_numbers = false` | Remove any property whose name contains SerialNumber, OwnerName or ImageUniqueID in any namespace (ignoring ASCII case), plus `aux:ImageNumber`. |
+| `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID`, `PreservedFileName` (identifiers and the original file name linking the JPEG to the source's history). |
 | `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
 | `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |

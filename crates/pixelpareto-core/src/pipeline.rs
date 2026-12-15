@@ -231,20 +231,29 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     drop(bare);
     timings.metadata = hooks.now_ms() - t;
 
+    let mut measure_warning = None;
     let metrics = if target_metrics.is_some() {
         // Already measured on these exact pixels during the search.
         target_metrics
     } else if settings.measure == Measure::Full {
         hooks.progress(Stage::Measure, 0.0);
         let t = hooks.now_ms();
-        let m = metrics::measure(&view(&image), &jpeg)?;
+        // Measuring is optional: a failure must not cost the user the JPEG.
+        let m = metrics::measure(&view(&image), &jpeg);
         timings.measure = hooks.now_ms() - t;
-        Some(m)
+        match m {
+            Ok(m) => Some(m),
+            Err(e) => {
+                measure_warning = Some(format!("Quality could not be measured: {e}"));
+                None
+            }
+        }
     } else {
         None
     };
 
     let mut warnings = image.info.warnings.clone();
+    warnings.extend(measure_warning);
     if let Some(t) = &target_report
         && !t.reached
     {

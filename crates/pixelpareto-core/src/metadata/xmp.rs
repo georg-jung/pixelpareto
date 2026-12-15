@@ -158,10 +158,19 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         || is(ns::XMP_DM, &[b"shotLocation"])
         || is(ns::IPTC_CORE, &[b"Location", b"CountryCode"])
         || is(ns::IPTC_EXT, &[b"LocationCreated", b"LocationShown"]);
-    c.serial = contains(b"SerialNumber") || is(ns::AUX, &[b"OwnerName", b"ImageNumber"]);
+    // Identifiers of a camera, its owner or the file (mirrors the EXIF rule).
+    c.serial = contains(b"SerialNumber")
+        || contains(b"OwnerName")
+        || contains(b"ImageUniqueID")
+        || is(ns::AUX, &[b"ImageNumber"]);
     c.history = is(
         ns::XMP_MM,
-        &[b"DocumentID", b"InstanceID", b"OriginalDocumentID"],
+        &[
+            b"DocumentID",
+            b"InstanceID",
+            b"OriginalDocumentID",
+            b"PreservedFileName",
+        ],
     ) || ns == ns::CRS
         || ns == ns::CRSS
         || is(
@@ -1008,11 +1017,21 @@ mod tests {
     fn identifiers_and_shot_location_follow_their_switches() {
         let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:aux="http://ns.adobe.com/exif/1.0/aux/" xmlns:dc="http://purl.org/dc/elements/1.1/"
- xmpDM:shotLocation="Secret Beach" xmpMM:DocumentID="xmp.did:123" xmpMM:InstanceID="xmp.iid:456" aux:OwnerName="Jane Doe" dc:format="image/tiff"/>
+ xmpDM:shotLocation="Secret Beach" xmpMM:DocumentID="xmp.did:123" xmpMM:InstanceID="xmp.iid:456" aux:OwnerName="Jane Doe" dc:format="image/tiff"
+ xmpMM:PreservedFileName="DSC_0001.ARW" xmlns:exifEX="http://cipa.jp/exif/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" exifEX:CameraOwnerName="Erika Owner" exifEX:ImageUniqueID="UID456" exif:ImageUniqueID="UID123"/>
 </rdf:RDF></x:xmpmeta>"#;
         let out =
             String::from_utf8(filter(packet.as_bytes(), &DEFAULTS).packet.expect("kept")).unwrap();
-        for gone in ["Secret Beach", "xmp.did:123", "xmp.iid:456", "Jane Doe"] {
+        for gone in [
+            "Secret Beach",
+            "xmp.did:123",
+            "xmp.iid:456",
+            "Jane Doe",
+            "DSC_0001.ARW",
+            "Erika Owner",
+            "UID456",
+            "UID123",
+        ] {
             assert!(!out.contains(gone), "{gone} survived: {out}");
         }
         let all =
