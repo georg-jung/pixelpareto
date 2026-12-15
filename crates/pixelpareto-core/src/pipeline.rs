@@ -174,7 +174,20 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
     let mut params = EncodeParams::from_settings(settings, image.channels == 1);
     let mut target_report = None;
     let mut target_metrics = None;
-    let bare = match settings.target_ssimulacra2 {
+    let mut size_warning = None;
+    // SSIMULACRA2 needs at least 8×8 pixels: smaller images get the
+    // starting quality instead of a search.
+    let target = settings.target_ssimulacra2.filter(|_| {
+        let ok = image.width >= 8 && image.height >= 8;
+        if !ok {
+            size_warning = Some(format!(
+                "Target quality needs at least 8×8 pixels; encoded at quality {}.",
+                params.quality
+            ));
+        }
+        ok
+    });
+    let bare = match target {
         // Nothing needs the pixels after encoding: release them before the
         // encoder's memory peak.
         None if settings.measure == Measure::Off => {
@@ -254,11 +267,18 @@ fn run(input: Input<'_>, settings: &Settings, hooks: &mut dyn Hooks) -> Result<C
 
     let mut warnings = image.info.warnings.clone();
     warnings.extend(measure_warning);
+    warnings.extend(size_warning);
     if let Some(t) = &target_report
         && !t.reached
     {
+        let best = t
+            .attempts
+            .iter()
+            .find(|a| a.quality == t.chosen_quality)
+            .map(|a| format!("best attempt scores {:.1}", a.ssimulacra2))
+            .unwrap_or_else(|| "best attempt used".to_owned());
         warnings.push(format!(
-            "Target SSIMULACRA2 {} not reached; the best attempt (quality {}) was used.",
+            "Target SSIMULACRA2 {} not reached; {best} (quality {}).",
             t.target, t.chosen_quality
         ));
     }

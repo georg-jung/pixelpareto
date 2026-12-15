@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BatchController, type PlanOptions } from '../../src/batch/controller';
+import { BatchController, type PlanOptions, reportWarnings } from '../../src/batch/controller';
 import { FallbackAdapter } from '../../src/fs/fallback';
 import { FsaAdapter } from '../../src/fs/fsa';
 import { defaultSettings, type Settings } from '../../src/settings/model';
-import { FakeWorkerFarm, flush } from '../support/fake-worker';
+import { FakeWorkerFarm, fakeReport, flush } from '../support/fake-worker';
 import { MemDir } from '../support/memfs';
 
 type Lock = { held: boolean; acquire: () => Promise<(() => void) | null> };
@@ -132,6 +132,44 @@ describe('BatchController: plan and run', () => {
     expect(ctrl.items[1]).toMatchObject({ status: 'done', attempts: 2 });
     expect(root.list()).toContain('bad.jpg');
     expect((farm.settingsSeen.at(-1) as Settings).quality).toBe(77);
+  });
+
+  it.each(['permission', 'lock'])('restores failures when retry is blocked by %s', async (blocker) => {
+    const { farm, ctrl, adapter, root, lock } = setup({ 'a.tif': 'a', 'b.tif': 'b' });
+    await ctrl.open(adapter, skip);
+    await run(ctrl);
+    for (const fraction of [0.25, 0.75]) {
+      farm.pending[0]?.progress?.(2, fraction);
+      farm.finish({ ok: false, code: 'malformed', message: `failed at ${fraction}` });
+    }
+    await flush();
+    const original = ctrl.items.map(({ error, fraction }) => ({ status: 'failed', error, fraction }));
+    if (blocker === 'permission') root.faults.permission = 'denied';
+    else lock.held = true;
+    ctrl.retryFailed();
+    await flush();
+    expect(ctrl.phase).toBe('finished');
+    expect(ctrl.notice).toMatch(blocker === 'permission' ? /permission/ : /Another PixelPareto tab/);
+    expect(ctrl.items).toMatchObject(original);
+    expect(ctrl.stats()).toMatchObject({ failed: 2, remaining: 0 });
+
+    root.faults.permission = 'granted';
+    lock.held = false;
+    ctrl.retryFailed();
+    await finishAll(farm);
+    expect(ctrl.phase).toBe('finished');
+    expect(ctrl.stats().done).toBe(2);
+    expect(farm.settingsSeen).toHaveLength(4);
+  });
+
+  it('shows the missed target warning exactly once as reported by the core', () => {
+    const report = fakeReport(80);
+    report.target = { target: 99, reached: false, chosenQuality: 100, attempts: [] };
+    report.metrics = { ssimulacra2: 96, psnr: 45 };
+    const warning = 'Target SSIMULACRA2 99 not reached; best attempt scores 96 (quality 100).';
+    report.warnings = [warning];
+    expect(reportWarnings(report)).toEqual([warning]);
+    expect(reportWarnings(null)).toEqual([]);
   });
 
   it('pause stops dispatching; resume continues', async () => {
@@ -372,7 +410,9 @@ describe('BatchController: download mode', () => {
         { segments: ['day2', 'print.tif'], file: file('print.tif') },
         { segments: ['day2', 'solo.tif'], file: file('solo.tif') },
       ],
-      (name) => names.push(name),
+      (name) => {
+        names.push(name);
+      },
     );
     const ctrl = new BatchController({
       createWorker: farm.create,

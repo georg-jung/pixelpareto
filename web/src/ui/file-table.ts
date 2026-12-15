@@ -1,6 +1,6 @@
 /**
  * Dense, windowed file table: only the visible rows exist in the DOM, so a
- * folder with thousands of TIFFs stays fast. One row at a time can be
+ * folder with thousands of images stays fast. One row at a time can be
  * expanded to show the per-file report.
  */
 
@@ -108,9 +108,13 @@ export function fileTable(ctrl: BatchController): FileTable {
     { class: 'tr th', role: 'row' },
     h('span', { class: 'td c-status', role: 'columnheader' }, 'Status'),
     h('span', { class: 'td c-name', role: 'columnheader' }, 'File'),
-    h('span', { class: 'td c-num c-in', role: 'columnheader' }, 'TIFF'),
+    h('span', { class: 'td c-num c-in', role: 'columnheader' }, 'Source'),
     h('span', { class: 'td c-num c-out', role: 'columnheader' }, 'JPEG'),
-    h('span', { class: 'td c-num c-saved', role: 'columnheader', title: 'JPEG size compared to the TIFF' }, 'Change'),
+    h(
+      'span',
+      { class: 'td c-num c-saved', role: 'columnheader', title: 'JPEG size compared to the original' },
+      'Change',
+    ),
     h('span', { class: 'td c-num c-metric', role: 'columnheader', title: 'SSIMULACRA2 (higher is better)' }, 'SSIMU2'),
     h('span', { class: 'td c-num c-metric', role: 'columnheader', title: 'PSNR in dB' }, 'PSNR'),
     h('span', { class: 'td c-num c-time', role: 'columnheader' }, 'Time'),
@@ -212,9 +216,14 @@ export function fileTable(ctrl: BatchController): FileTable {
     return r;
   }
 
+  function outputName(i: BatchItem): string {
+    return ctrl.adapter?.writesInPlace === false ? i.downloadName : i.output;
+  }
+
   function updateRow(r: RowEl, i: BatchItem, index: number): void {
     const warnings = warningCount(i);
-    const key = `${i.status}|${i.stage}|${i.fraction.toFixed(2)}|${i.outputBytes}|${expanded === i.id}|${warnings}|${index}|${i.input}|${i.output}|${i.inputBytes}`;
+    const output = outputName(i);
+    const key = `${i.status}|${i.stage}|${i.fraction.toFixed(2)}|${i.outputBytes}|${expanded === i.id}|${warnings}|${index}|${i.input}|${output}|${i.inputBytes}`;
     if (r.key === key) return;
     r.key = key;
     r.root.dataset.status = i.status;
@@ -224,7 +233,7 @@ export function fileTable(ctrl: BatchController): FileTable {
     r.bar.style.setProperty('--p', busy ? String(itemProgress(i)) : '0');
     setAttr(r.bar, 'hidden', !busy);
     setText(r.name, displayPath(i, i.input));
-    setText(r.out, `→ ${i.output}`);
+    setText(r.out, `→ ${output}`);
     setAttr(r.toggle, 'aria-expanded', expanded === i.id ? 'true' : 'false');
     setAttr(r.toggle, 'aria-controls', expanded === i.id ? detailId : null);
     setText(r.srStatus, `, ${STATUS_LABEL[i.status]}`);
@@ -303,8 +312,8 @@ export function fileTable(ctrl: BatchController): FileTable {
           h(
             'dl',
             null,
-            kv('File', i.output),
-            kv('Size', `${fmt.bytes(i.outputBytes)} (${fmt.reduction(i.inputBytes, i.outputBytes)} vs. TIFF)`),
+            kv('File', outputName(i)),
+            kv('Size', `${fmt.bytes(i.outputBytes)} (${fmt.reduction(i.inputBytes, i.outputBytes)} vs. source)`),
             kv(
               'Encoder',
               `Q${r.output.encode.quality} · ${r.output.encode.chroma ? `${r.output.encode.chroma[0]}:${r.output.encode.chroma[1]}:${r.output.encode.chroma[2]}` : 'gray'} · ${r.output.encode.progressive} · ${r.output.encode.effort}${r.output.encode.adaptiveQuantization ? '' : ' · no AQ'}`,
@@ -381,7 +390,8 @@ export function fileTable(ctrl: BatchController): FileTable {
       }
     }
     if (!r && i.status !== 'failed' && i.status !== 'skipped') {
-      blocks.push(h('div', { class: 'dblock' }, h('p', { class: 'muted' }, `Will be written as ${i.output}.`)));
+      const verb = ctrl.adapter?.writesInPlace === false ? 'downloaded' : 'written';
+      blocks.push(h('div', { class: 'dblock' }, h('p', { class: 'muted' }, `Will be ${verb} as ${outputName(i)}.`)));
     }
     replace(detailCell, h('div', { class: 'dgrid' }, ...blocks));
     setAttr(detailCell, 'aria-label', `Details for ${displayPath(i, i.input)}`);

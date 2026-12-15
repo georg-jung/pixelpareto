@@ -37,7 +37,7 @@ export function openLicenses(): void {
       h(
         'p',
         null,
-        'PixelPareto is free software under the GNU Affero General Public License v3.0 or later. The complete source code of the version you are using is available at ',
+        'PixelPareto is free software under the GNU Affero General Public License v3.0 or later; because it includes zenjpeg (AGPL-3.0-only), this application as a whole is distributed under AGPL-3.0. The complete source code of the version you are using is available at ',
         h(
           'a',
           { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer' },

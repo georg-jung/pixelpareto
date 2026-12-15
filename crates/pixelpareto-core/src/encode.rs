@@ -11,7 +11,7 @@
 //! | progressive search     | `ProgressiveScanMode::ProgressiveSearch`             |
 //! | progressive standard   | `ProgressiveScanMode::Progressive`                   |
 //! | sequential             | `ProgressiveScanMode::Baseline`                      |
-//! | adaptive quantization  | `aq_enabled` (CLI research flag; <0.1 % effect at balanced effort, where trellis dominates) |
+//! | adaptive quantization  | `aq_enabled` (research setting, not in the UI; <0.1 % effect at balanced effort, and none above ≈22 MP at 4:4:4, where zenjpeg's older trellis ignores AQ) |
 //! | chroma                 | `ChromaSubsampling::{None, HalfHorizontal, Quarter}` |
 //!
 //! Huffman tables are always optimized (zenjpeg forces this for progressive

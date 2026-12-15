@@ -108,6 +108,12 @@ test('presets: selecting, custom state, metadata untouched', async ({ page }) =>
   await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
   await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
   await expect(custom).toBeHidden();
+  const target = page.getByRole('switch', { name: /Target quality/ });
+  await target.check();
+  await expect(custom).toHaveText('Custom');
+  await page.locator('.preset').filter({ hasText: 'High Fidelity' }).click();
+  await expect(target).not.toBeChecked();
+  await expect(custom).toBeHidden();
 });
 
 test('settings are locked while a batch runs', async ({ page }) => {
@@ -131,6 +137,14 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'paused');
+  await expect(page.getByRole('radio', { name: /^Balanced Q/ })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Include subfolders' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Explain: Subfolders' })).toBeEnabled();
+  const help = page.getByRole('button', { name: 'Explain: Quality', exact: true });
+  await help.click();
+  await expect(page.getByRole('dialog', { name: 'Quality' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(help).toBeFocused();
   await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });

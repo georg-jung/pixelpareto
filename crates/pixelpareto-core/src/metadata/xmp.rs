@@ -39,6 +39,7 @@ pub mod ns {
     pub const PHOTOSHOP: &[u8] = b"http://ns.adobe.com/photoshop/1.0/";
     pub const IPTC_CORE: &[u8] = b"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
     pub const IPTC_EXT: &[u8] = b"http://iptc.org/std/Iptc4xmpExt/2008-02-29/";
+    pub const DC: &[u8] = b"http://purl.org/dc/elements/1.1/";
 }
 
 /// Which properties to keep.
@@ -100,6 +101,7 @@ struct Class {
     extended_pointer: bool,
     orientation: bool,
     color_space: bool,
+    format: bool,
 }
 
 fn classify(ns: &[u8], local: &[u8]) -> Class {
@@ -132,7 +134,11 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
             b"TileByteCounts",
         ],
     ) || is(ns::EXIF, &[b"PixelXDimension", b"PixelYDimension", b"ComponentsConfiguration", b"CompressedBitsPerPixel"])
-        || is(ns::PHOTOSHOP, &[b"ICCProfile"])
+        // Digests of the source's TIFF/Exif/IPTC fields: they no longer
+        // match what is written, and readers compare them.
+        || is(ns::TIFF, &[b"NativeDigest"])
+        || is(ns::EXIF, &[b"NativeDigest"])
+        || is(ns::PHOTOSHOP, &[b"ICCProfile", b"LegacyIPTCDigest"])
         || is(ns::XMP_MM, &[b"Pantry"])
         // Embedded preview JPEGs (base64): stale after conversion and
         // redundant; viewers build their own previews from the image.
@@ -192,6 +198,7 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
     c.extended_pointer = is(ns::XMP_NOTE, &[b"HasExtendedXMP"]);
     c.orientation = is(ns::TIFF, &[b"Orientation"]);
     c.color_space = is(ns::EXIF, &[b"ColorSpace"]);
+    c.format = is(ns::DC, &[b"format"]);
     c
 }
 
@@ -242,6 +249,9 @@ impl Stats {
         }
         if c.orientation {
             Action::Set("1")
+        } else if c.format {
+            // The source's MIME type (Lightroom writes image/tiff).
+            Action::Set("image/jpeg")
         } else if c.color_space {
             Action::Set(if p.color_space == OutputColorSpace::Srgb {
                 "1"
@@ -1041,6 +1051,30 @@ mod tests {
                 all.contains(kept),
                 "{kept} missing with everything on: {all}"
             );
+        }
+        for out in [&out, &all] {
+            assert!(
+                out.contains(r#"dc:format="image/jpeg""#) && !out.contains("image/tiff"),
+                "{out}"
+            );
+        }
+    }
+
+    #[test]
+    fn source_format_and_digests_are_not_carried_over() {
+        let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+ tiff:NativeDigest="256,257;ABC" exif:NativeDigest="36864;DEF" photoshop:LegacyIPTCDigest="0123456789ABCDEF" photoshop:Headline="Kept">
+<dc:format>image/tiff</dc:format>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#;
+        for policy in [&DEFAULTS, &ALL_ON] {
+            let out =
+                String::from_utf8(filter(packet.as_bytes(), policy).packet.expect("kept")).unwrap();
+            for gone in ["NativeDigest", "LegacyIPTCDigest", "image/tiff"] {
+                assert!(!out.contains(gone), "{gone} survived: {out}");
+            }
+            assert!(out.contains("<dc:format>image/jpeg</dc:format>"), "{out}");
+            assert!(out.contains("Kept"), "{out}");
         }
     }
 }

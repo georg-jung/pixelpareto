@@ -142,13 +142,13 @@ describe('autoPoolSize', () => {
   });
 
   it('fits workers × estimated peak into max(1 GB, half the device memory)', () => {
-    const mp24 = 144_000_000; // 24 MP 16-bit RGB, ~0.5 GB per worker
-    expect(estimateWorkerBytes(mp24)).toBeGreaterThan(450 * 2 ** 20);
+    const mp24 = 24_000_000;
+    expect(estimateWorkerBytes(mp24)).toBe(100 * 1024 ** 2 + 17 * mp24);
     expect(autoPoolSize(16, 8, mp24)).toBe(6); // 4 GB budget → 8, capped at 6
     expect(autoPoolSize(16, 4, mp24)).toBe(4); // 2 GB → 4
     expect(autoPoolSize(16, 2, mp24)).toBe(2); // 1 GB minimum budget → 2
     expect(autoPoolSize(16, 0.5, mp24)).toBe(2);
-    const mp100 = 600_000_000; // 100 MP, ~1.7 GB per worker
+    const mp100 = 100_000_000;
     expect(autoPoolSize(16, 8, mp100)).toBe(2);
     expect(autoPoolSize(16, 2, mp100)).toBe(1);
     expect(autoPoolSize(16, undefined, mp100)).toBe(2); // 8 assumed

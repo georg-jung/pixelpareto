@@ -22,7 +22,8 @@ CONVERT OPTIONS:
         --chroma <auto|444|422|420>              [default: auto]
         --progressive <search|standard|sequential> [default: standard]
         --effort <fast|balanced>             [default: balanced]
-        --no-aq                  Disable adaptive quantization
+        --no-aq                  Disable adaptive quantization (research; no effect
+                                 at balanced effort above ~22 MP at 4:4:4)
         --to-srgb                Convert wide-gamut sources to sRGB
         --settings <FILE>        Settings JSON (same format as the web app)
         --measure                Report PSNR and SSIMULACRA2

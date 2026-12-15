@@ -1239,9 +1239,11 @@ fieldset {
   min-width: 0;
 }
 
-fieldset:disabled .sec,
-fieldset:disabled .field {
+.lockable input:disabled,
+.lockable input:disabled + .seg-face,
+.lockable input:disabled + .preset-face {
   opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .sec {

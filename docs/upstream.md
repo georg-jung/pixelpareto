@@ -32,9 +32,23 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    loop invariants) produced **byte-identical** output on 12 real 24 MP
    Lightroom exports × 4 settings and sped up the whole encode by 1.28×
    natively (4:4:4) and 1.22–1.25× in WASM (2.11 s → 1.73 s per photo).
-   No effect on 4:2:0/4:2:2, which use the newer RDO trellis. SIMD or
-   algorithmic changes would be needed for more. The prototype was not
-   applied to PixelPareto (it would mean maintaining a fork).
+   No effect on 4:2:0/4:2:2, which use the newer RDO trellis.
+   **Exact SIMD on top (2026-12-15):** vectorizing the DP across 4
+   predecessor positions (`wide::f32x4`: NEON, SSE, wasm SIMD128) with
+   structure-of-arrays predecessor slots, a per-rate-table lookup of exact
+   integer rates indexed by `63 − zero_run`, the scalar per-lane evaluation
+   order `((rate + dist) + zero_run_dist) + prev_cost`, and a reduction that
+   picks the lexicographically first `(j, k)` among lanes holding the
+   minimum (the scalar first-minimum tie-break). Still **byte-identical**
+   on the same 48 outputs and on 20,000 random blocks against the reference
+   implementation. Whole encode vs stock 0.9.0, balanced 4:4:4: native
+   (Apple Silicon) 1.55× at q90 and 1.69× at q95; WASM 1.57× on a detailed
+   photo (2.09 s → 1.33 s), 1.25× on a low-detail one (short DP chains).
+   Both prototypes live on branches of the fork
+   [georg-jung/zenjpeg](https://github.com/georg-jung/zenjpeg)
+   (`perf/ac-trellis-scalar-cleanup`, `perf/ac-trellis-simd`, based on
+   upstream main). PixelPareto still uses the crates.io release: adopting
+   them would mean depending on and maintaining a fork.
 5. **No wasm32 SIMD arm in `LinearDispatch`** (`encode/linear_lut.rs`): the
    f32 linear RGB → YCbCr path is scalar on wasm32 while NEON/AVX2 are
    vectorized (PixelPareto now bypasses it via planar input).

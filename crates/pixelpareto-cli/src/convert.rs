@@ -165,33 +165,41 @@ pub fn write_atomic(dir: &Path, output: &str, bytes: &[u8], replace: bool) -> st
         .write(true)
         .create_new(true)
         .open(&partial)?;
-    let result = (|| {
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        if replace {
-            return fs::rename(&partial, &target);
-        }
-        // hard_link fails if the target exists: an atomic no-clobber publish.
-        match fs::hard_link(&partial, &target) {
-            Ok(()) => fs::remove_file(&partial),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
-            Err(_) => {
-                // No hard links on this file system (e.g. exFAT): reserve the
-                // name exclusively, then move the complete file over our own
-                // reservation. Never replaces someone else's file.
-                fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)?;
-                fs::rename(&partial, &target)
-            }
-        }
-    })();
+    let written = f.write_all(bytes).and_then(|()| f.sync_all());
+    // Close before publishing: Windows cannot rename or delete a file that
+    // is still open without shared-delete access.
     drop(f);
+    let result = written.and_then(|()| publish(&partial, &target, replace));
     if result.is_err() {
         let _ = fs::remove_file(&partial);
     }
     result
+}
+
+/// Move the complete `partial` to `target`; without `replace`, never
+/// replaces an existing file.
+fn publish(partial: &Path, target: &Path, replace: bool) -> std::io::Result<()> {
+    if replace {
+        return fs::rename(partial, target);
+    }
+    // hard_link fails if the target exists: an atomic no-clobber publish.
+    match fs::hard_link(partial, target) {
+        Ok(()) => fs::remove_file(partial),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            // No hard links on this file system (e.g. exFAT): reserve the
+            // name exclusively, then move the complete file over our own
+            // reservation. Never replaces someone else's file.
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)?;
+            fs::rename(partial, target).inspect_err(|_| {
+                // Our own empty reservation must not stay behind.
+                let _ = fs::remove_file(target);
+            })
+        }
+    }
 }
 
 /// Delete our partial files left over by an interrupted run (old enough not

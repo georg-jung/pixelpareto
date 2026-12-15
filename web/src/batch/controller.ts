@@ -24,6 +24,7 @@ import type { Settings } from '../settings/model';
 import { toWireSettings } from '../settings/model';
 import type { ConvertOutcome, ConvertWorker } from '../worker/client';
 import type { ConversionReport } from '../worker/protocol';
+import { readPixelCount } from './dimensions';
 import { type ExistingPolicy, isInput, key, plan } from './naming';
 import { WorkerPool } from './pool';
 
@@ -79,7 +80,7 @@ export interface PlanSummary {
   /** Other files in the folder(s) (existing JPEGs, sidecars, ...). */
   ignored: number;
   totalInputBytes: number;
-  largestInputBytes: number;
+  largestInputPixels: number;
 }
 
 export interface Stats {
@@ -113,8 +114,8 @@ export type LockFn = () => Promise<(() => void) | null>;
 
 export interface ControllerDeps {
   createWorker: () => ConvertWorker;
-  /** Pool size; receives the largest input of the plan (bytes) for memory estimates. */
-  poolSize: (largestInputBytes: number) => number;
+  /** Pool size from the estimated largest image in the plan. */
+  poolSize: (largestInputPixels: number) => number;
   now?: () => number;
   acquireLock?: LockFn;
 }
@@ -145,6 +146,30 @@ interface Completion {
 }
 
 const THROUGHPUT_WINDOW_MS = 60_000;
+
+/** Sample at most 4 MiB per plan. Slow or unreadable files must not stall planning. */
+async function largestInputPixels(adapter: DirectoryAdapter, items: BatchItem[]): Promise<number> {
+  const sample = items
+    .filter((i) => i.action !== 'skip')
+    .sort((a, b) => b.inputBytes - a.inputBytes)
+    .slice(0, 16);
+  let largest = 0;
+  const probes = sample.map(async (i) => {
+    try {
+      const count = await readPixelCount(await adapter.getFile(i.dir, i.input));
+      if (count !== null) largest = Math.max(largest, count);
+    } catch {
+      // Conversion handles any file access errors that persist.
+    }
+  });
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, 1000);
+  });
+  await Promise.race([Promise.all(probes), timeout]).finally(() => clearTimeout(timer));
+  // Without readable dimensions assume uncompressed 16-bit RGB.
+  return largest || (sample[0]?.inputBytes ?? 0) / 6;
+}
 
 export class BatchController {
   phase: Phase = 'empty';
@@ -240,7 +265,13 @@ export class BatchController {
     try {
       const listings = await adapter.enumerate(options.recursive);
       if (token !== this.scanToken || this.adapter !== adapter) return;
-      this.buildPlan(adapter, listings, options);
+      const { items, summary } = this.buildPlan(adapter, listings, options);
+      summary.largestInputPixels = await largestInputPixels(adapter, items);
+      if (token !== this.scanToken || this.adapter !== adapter) return;
+      this.dirs = listings.map((l) => l.path);
+      this.items = items;
+      this.summary = summary;
+      this.planOptions = options;
       this.phase = 'ready';
     } catch (e) {
       if (token !== this.scanToken || this.adapter !== adapter) return;
@@ -259,7 +290,7 @@ export class BatchController {
     adapter: DirectoryAdapter,
     listings: Awaited<ReturnType<DirectoryAdapter['enumerate']>>,
     options: PlanOptions,
-  ): void {
+  ): { items: BatchItem[]; summary: PlanSummary } {
     const items: BatchItem[] = [];
     const summary: PlanSummary = {
       directories: listings.length,
@@ -270,7 +301,7 @@ export class BatchController {
       renamed: 0,
       ignored: 0,
       totalInputBytes: 0,
-      largestInputBytes: 0,
+      largestInputPixels: 0,
     };
     for (const l of listings) {
       const planned = plan(l.names, options.existingPolicy, l.dirs);
@@ -285,7 +316,6 @@ export class BatchController {
         else {
           summary.toConvert += 1;
           summary.totalInputBytes += bytes;
-          summary.largestInputBytes = Math.max(summary.largestInputBytes, bytes);
           if (emptyLeftover) summary.emptyLeftovers += 1;
           else if (action === 'replace') summary.replacing += 1;
           if (p.output !== plain) summary.renamed += 1;
@@ -313,10 +343,7 @@ export class BatchController {
       }
     }
     if (!adapter.writesInPlace) assignDownloadNames(items);
-    this.dirs = listings.map((l) => l.path);
-    this.items = items;
-    this.summary = summary;
-    this.planOptions = options;
+    return { items, summary };
   }
 
   /** Forget the folder. */
@@ -360,23 +387,37 @@ export class BatchController {
 
   /** Queue failed files again (same settings as their run) and run them. */
   retryFailed(): void {
-    const failed = this.items.filter((i) => i.status === 'failed');
-    if (failed.length === 0 || !(this.phase === 'finished' || this.phase === 'paused')) return;
-    for (const i of failed) {
-      i.status = 'queued';
-      i.error = null;
-      i.fraction = 0;
-      this.queue.push(i.id);
+    if (this.phase !== 'finished' && this.phase !== 'paused') return;
+    const failed = this.items
+      .filter((i) => i.status === 'failed')
+      .map((item) => ({ item, error: item.error, fraction: item.fraction }));
+    if (!failed.length) return;
+    const queueLength = this.queue.length;
+    for (const { item } of failed) {
+      item.status = 'queued';
+      item.error = null;
+      item.fraction = 0;
+      this.queue.push(item.id);
     }
-    if (this.phase === 'finished') void this.begin('finished', false);
-    else this.changed();
+    if (this.phase === 'paused') {
+      this.changed();
+      return;
+    }
+    void this.begin('finished', false, () => {
+      this.queue.length = queueLength;
+      for (const { item, error, fraction } of failed) {
+        item.status = 'failed';
+        item.error = error;
+        item.fraction = fraction;
+      }
+    });
   }
 
   /**
    * Common start path. The run ID and the 'starting' phase are set before
    * the first await; every continuation re-checks them.
    */
-  private async begin(previous: Phase, cleanStale: boolean): Promise<void> {
+  private async begin(previous: Phase, cleanStale: boolean, rollback?: () => void): Promise<void> {
     const adapter = this.adapter as DirectoryAdapter;
     const run = ++this.runId;
     this.phase = 'starting';
@@ -386,6 +427,7 @@ export class BatchController {
     this.changed();
     const stale = () => run !== this.runId || this.phase !== 'starting' || this.adapter !== adapter;
     const backTo = (notice: string) => {
+      rollback?.();
       this.phase = previous;
       this.notice = notice;
       this.changed();
@@ -395,7 +437,7 @@ export class BatchController {
     const granted = await adapter.requestAccess();
     if (stale()) return;
     if (!granted) {
-      backTo('PixelPareto needs permission to edit the folder. Press Start again and allow editing.');
+      backTo('PixelPareto needs permission to edit the folder. Try again and allow editing.');
       return;
     }
     const release = await this.acquireLock();
@@ -438,7 +480,7 @@ export class BatchController {
   }
 
   private ensurePool(): WorkerPool<BatchItem> {
-    const size = this.deps.poolSize(this.summary?.largestInputBytes ?? 0);
+    const size = this.deps.poolSize(this.summary?.largestInputPixels ?? 0);
     if (!this.pool) {
       this.pool = new WorkerPool<BatchItem>({
         size,
@@ -462,7 +504,7 @@ export class BatchController {
 
   /** Apply a changed worker count to a running batch. */
   resizePool(): void {
-    this.pool?.resize(this.deps.poolSize(this.summary?.largestInputBytes ?? 0));
+    this.pool?.resize(this.deps.poolSize(this.summary?.largestInputPixels ?? 0));
   }
 
   private nextItem(): BatchItem | undefined {
@@ -837,16 +879,9 @@ export function assignDownloadNames(items: BatchItem[]): void {
   }
 }
 
-/** Warnings to show for a finished file, including an unreached quality target. */
+/** The core includes any missed quality target in the report warnings. */
 export function reportWarnings(r: ConversionReport | null): string[] {
-  if (!r) return [];
-  const out = [...(r.warnings ?? [])];
-  const t = r.target;
-  if (t && !t.reached) {
-    const best = r.metrics ? ` (the chosen JPEG scores ${r.metrics.ssimulacra2.toFixed(1)})` : '';
-    out.push(`Target SSIMULACRA2 ${t.target} was not reached${best}.`);
-  }
-  return out;
+  return r?.warnings ?? [];
 }
 
 /** Rough 0–1 progress of one file across reading, the pipeline stages and writing. */

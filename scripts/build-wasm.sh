@@ -10,7 +10,13 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 profile="${PIXELPARETO_WASM_PROFILE:-release}"
-cargo build -p pixelpareto-wasm --profile "$profile" --target wasm32-unknown-unknown
+# Panic locations embed source paths: map the builder's cargo home and
+# checkout to neutral prefixes so no local path ships in the module. The
+# flags include .cargo/config.toml's SIMD flag (repeating it is harmless).
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+flags="\"-C\", \"target-feature=+simd128\", \"--remap-path-prefix=$cargo_home=/cargo\", \"--remap-path-prefix=$root=/pixelpareto\""
+cargo build --locked -p pixelpareto-wasm --profile "$profile" --target wasm32-unknown-unknown \
+  --config "target.wasm32-unknown-unknown.rustflags=[$flags]"
 
 src="target/wasm32-unknown-unknown/$profile/pixelpareto_wasm.wasm"
 dest_dir="web/src/wasm"

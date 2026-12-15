@@ -117,8 +117,9 @@ fn photographic_exif(e: &IfdEntry) -> bool {
         | 0xA20E
         | 0xA20F
         | 0xA215
-        | 0xA404
-        | 0xA500 => matches!(e.field_type, TYPE_RATIONAL | TYPE_SRATIONAL) && e.count == 1,
+        | 0xA404 => matches!(e.field_type, TYPE_RATIONAL | TYPE_SRATIONAL) && e.count == 1,
+        // Gamma (0xA500) is not copied: it describes the source's encoding,
+        // which the written ICC profile (or sRGB) defines for the JPEG.
         _ => false,
     }
 }
@@ -419,8 +420,11 @@ pub fn build(
         ifd0.push(OutEntry::short(TAG_RESOLUTION_UNIT, unit));
         out.resolution_written = true;
     }
-    // JPEG chroma samples are centered (JFIF convention).
-    ifd0.push(OutEntry::short(TAG_YCBCR_POSITIONING, 1));
+    // JPEG chroma samples are centered (JFIF convention). Meaningless for a
+    // single-component JPEG.
+    if !facts.grayscale {
+        ifd0.push(OutEntry::short(TAG_YCBCR_POSITIONING, 1));
+    }
 
     let mut gps: Vec<_> = source
         .gps

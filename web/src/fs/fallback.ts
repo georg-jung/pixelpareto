@@ -1,7 +1,7 @@
 /**
  * Fallback for browsers without `showDirectoryPicker` (Firefox, Safari):
  * inputs come from `<input type=file webkitdirectory>` or a drop, and each
- * JPEG is *offered* as a download as soon as it is ready. Whether and where
+ * JPEG is *offered* as a download in turn. Whether and where
  * it is saved is up to the browser (it may ask, block repeated downloads or
  * rename on conflicts), so the app never counts it as written. Never zipped:
  * a batch can be many gigabytes.
@@ -15,38 +15,62 @@ export interface RelativeFile {
   file: File;
 }
 
-export type Downloader = (name: string, bytes: ArrayBuffer) => void;
+export type Downloader = (name: string, bytes: ArrayBuffer, signal?: AbortSignal) => void | Promise<void>;
 
-/** At most this many object URLs stay alive; older ones are revoked early. */
-const MAX_LIVE_URLS = 16;
+const DOWNLOAD_INTERVAL_MS = 250;
 const URL_LIFETIME_MS = 60_000;
-const live: { url: string; timer: ReturnType<typeof setTimeout> }[] = [];
-
-function revokeOldest(): void {
-  const e = live.shift();
-  if (!e) return;
-  clearTimeout(e.timer);
-  URL.revokeObjectURL(e.url);
+interface PendingDownload {
+  name: string;
+  blob: Blob;
+  signal?: AbortSignal;
+  resolve(): void;
+  reject(error: unknown): void;
 }
 
-export function browserDownload(name: string, bytes: ArrayBuffer): void {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+const pending: PendingDownload[] = [];
+let busy = false;
+
+/** Keep the worker slot occupied until the browser has actually been offered the JPEG. */
+export function browserDownload(name: string, bytes: ArrayBuffer, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    pending.push({ name, blob: new Blob([bytes], { type: 'image/jpeg' }), signal, resolve, reject });
+    if (!busy) offerNext();
+  });
+}
+
+function offerNext(): void {
+  let next = pending.shift();
+  while (next?.signal?.aborted) {
+    next.reject(next.signal.reason);
+    next = pending.shift();
+  }
+  busy = !!next;
+  if (!next) return;
+  try {
+    clickDownload(next.name, next.blob);
+    next.resolve();
+  } catch (error) {
+    next.reject(error);
+  }
+  // Keep the gap even if the queue is temporarily empty.
+  setTimeout(offerNext, DOWNLOAD_INTERVAL_MS);
+}
+
+function clickDownload(name: string, blob: Blob): void {
   const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
   a.href = url;
   a.download = name;
   a.rel = 'noopener';
   a.style.display = 'none';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  // Revoking immediately can cancel the download; keep a bounded number alive.
-  const timer = setTimeout(() => {
-    const i = live.findIndex((x) => x.url === url);
-    if (i >= 0) live.splice(i, 1);
-    URL.revokeObjectURL(url);
-  }, URL_LIFETIME_MS);
-  live.push({ url, timer });
-  while (live.length > MAX_LIVE_URLS) revokeOldest();
+  try {
+    document.body.append(a);
+    a.click();
+  } finally {
+    a.remove();
+    // Earlier revocation can cancel a download, even during a long burst.
+    setTimeout(() => URL.revokeObjectURL(url), URL_LIFETIME_MS);
+  }
 }
 
 /** Group files of `<input webkitdirectory>` by their relative path. */
@@ -129,7 +153,7 @@ export class FallbackAdapter implements DirectoryAdapter {
 
   async writeOutput(_dir: DirPath, name: string, bytes: ArrayBuffer, options: WriteOptions): Promise<void> {
     options.signal?.throwIfAborted();
-    this.download(options.downloadName ?? name, bytes);
+    await this.download(options.downloadName ?? name, bytes, options.signal);
   }
 
   async removeStalePartials(): Promise<CleanupResult> {

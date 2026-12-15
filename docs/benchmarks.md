@@ -99,10 +99,20 @@ Headroom (analysis with Gemini 4 Neon, verified where noted): ~70 % of
 balanced WASM time is zenjpeg's scalar AC trellis. On 24 MP 4:4:4 its
 faster rate-distortion trellis is skipped (raw-DCT cap 128 MiB) and an older
 implementation runs, which recomputes per-block constants and uses a dense
-O(n²) lookback. Upstream improvements (hoisting constants, sparse DP, SIMD)
-could make balanced encoding 2–3× faster on every platform. Also upstream:
-adaptive quantization is computed and then discarded in that path (verified:
-byte-identical output with AQ off).
+O(n²) lookback. Measured with prototypes on a fork (scalar cleanup plus
+exact SIMD, byte-identical output): the whole balanced 4:4:4 encode gets
+1.55–1.69× faster natively and up to 1.57× in WASM; details in
+`docs/upstream.md`. Also upstream: adaptive quantization is computed and
+then discarded in that path (verified: byte-identical output with AQ off).
+
+The cap is on raw DCT data (128 bytes per block): it is exceeded above
+≈22 MP at 4:4:4 and ≈44 MP at 4:2:0. Smaller images, including the
+synthetic 3000×2000 sweeps above and 24 MP at 4:2:0, use zenjpeg's newer
+two-pass rate-distortion trellis with AQ; 24 MP 4:4:4 uses the older one.
+Compare 4:4:4 and 4:2:0 results with that in mind.
+
+Wide-gamut → sRGB conversion (24 MP, 16-bit ProPhoto, matrix/TRC path):
+0.17 s native, 0.42 s WASM, converted in place (no second pixel buffer).
 
 ## Memory
 

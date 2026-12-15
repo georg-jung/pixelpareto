@@ -171,9 +171,11 @@ describe('presets', () => {
       ...defaultSettings(),
       metadata: { ...defaultSettings().metadata, location: true },
       measure: 'full' as const,
+      targetSsimulacra2: 85,
     };
     for (const p of PRESETS) {
       const s = applyPreset(base, p.id);
+      expect(s.targetSsimulacra2).toBeNull();
       expect(detectPreset(s)).toBe(p.id);
       expect(s.metadata.location).toBe(true);
       expect(s.measure).toBe('full');
@@ -187,7 +189,8 @@ describe('presets', () => {
     expect(detectPreset({ ...b, chroma: '420' })).toBe('custom');
     expect(detectPreset({ ...b, progressive: 'standard' })).toBe('custom');
     expect(detectPreset({ ...b, effort: 'fast' })).toBe('custom');
-    expect(detectPreset({ ...b, measure: 'full', targetSsimulacra2: 85 })).toBe('fineDetail');
+    expect(detectPreset({ ...b, measure: 'full' })).toBe('fineDetail');
+    expect(detectPreset({ ...b, targetSsimulacra2: 85 })).toBe('custom');
   });
 
   it('preset values are as documented', () => {

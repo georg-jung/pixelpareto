@@ -205,7 +205,9 @@ impl<'a> Parser<'a> {
         data.get(usize::try_from(offset).ok()?..usize::try_from(end).ok()?)
     }
 
-    fn read_ifd(&mut self, offset: u64) -> Result<RawIfd, String> {
+    /// Reads a directory. Out-of-line values of entries whose tag `keep`
+    /// rejects are skipped unread (no memory, no budget).
+    fn read_ifd(&mut self, offset: u64, keep: fn(u16) -> bool) -> Result<RawIfd, String> {
         if self.visited.contains(&offset) {
             return Err(format!("directory loop at offset {offset}"));
         }
@@ -241,6 +243,12 @@ impl<'a> Parser<'a> {
             } else {
                 (u64::from(order.u32(&raw[4..8])), &raw[8..12])
             };
+            let inline = type_size(field_type)
+                .and_then(|size| count.checked_mul(size as u64))
+                .is_some_and(|len| len <= inline_len);
+            if !inline && !keep(tag) {
+                continue;
+            }
             match self.read_value(field_type, count, field, inline_len) {
                 Ok(value) => out.entries.push(IfdEntry {
                     tag,
@@ -308,7 +316,7 @@ impl<'a> Parser<'a> {
             ));
             return None;
         };
-        match self.read_ifd(offset) {
+        match self.read_ifd(offset, |_| true) {
             Ok(raw) => {
                 report_dropped(&raw.dropped, name, warnings);
                 Some(Ifd {
@@ -376,7 +384,11 @@ pub fn read_tiff_metadata(file: &[u8]) -> crate::Result<SourceMetadata> {
         total: 0,
     };
     let raw0 = parser
-        .read_ifd(ifd0_offset)
+        // Image data tags (strip tables, Photoshop layers, ...) can be
+        // large and are not needed here; inline values cost nothing.
+        .read_ifd(ifd0_offset, |t| {
+            ifd0_tag_is_relevant(t) || t == 256 || t == 257
+        })
         .map_err(|m| malformed(&format!("IFD0: {m}")))?;
 
     let mut warnings = Vec::new();

@@ -8,10 +8,9 @@
 //!   compact CC0 profile (≈0.4–0.7 KB instead of 3+ KB).
 //! - A wide-gamut image is never written without its profile, because every
 //!   viewer would then misread it as sRGB.
-//! - The encoder takes "linear" f32 input and applies the sRGB OETF itself
-//!   (at f32 precision). We feed it `srgb_eotf(code value)`, which that OETF
-//!   inverts, so the JPEG stores the source's code values for *any* RGB space.
-//!   The sRGB curve here is a numerical carrier, not a color interpretation.
+//! - The JPEG stores the source's code values for *any* RGB space (the
+//!   encoder gets YCbCr computed from code values; see `encode.rs`), and
+//!   the embedded profile says what they mean.
 
 use std::sync::{Arc, OnceLock};
 
@@ -307,6 +306,22 @@ impl Shaper {
         if has_luts {
             return None; // CMMs prefer the LUTs; we do not evaluate those ourselves.
         }
+        // A `cicp` tag (ICC v4.4) overrides the curves for readers that
+        // understand it, and the matrix/TRC is only a fallback. Only the
+        // plain SDR sRGB-curve case (what sRGB and Display P3 profiles
+        // carry) is evaluated here; anything else (PQ, HLG, ...) is never
+        // "equivalent" to a standard profile and converts via the CMM.
+        // A non-XYZ PCS likewise.
+        let cicp_ok = p.cicp.as_ref().is_none_or(|c| {
+            c.transfer_characteristics == moxcms::TransferCharacteristics::Srgb
+                && matches!(
+                    c.color_primaries,
+                    moxcms::CicpColorPrimaries::Bt709 | moxcms::CicpColorPrimaries::Smpte432
+                )
+        });
+        if !cicp_ok || p.pcs != DataColorSpace::Xyz {
+            return None;
+        }
         match p.color_space {
             DataColorSpace::Gray => Some(Shaper {
                 curves: vec![Curve::from_trc(p.gray_trc.as_ref()?)?],
@@ -539,7 +554,7 @@ pub fn apply(
     };
     let (output, icc, embedded) = match &profile {
         SourceProfile::Untagged | SourceProfile::Unusable { .. } => {
-            ("sRGB".to_string(), None, None)
+            (srgb_like.name().to_string(), None, None)
         }
         SourceProfile::Standard(s) if *s == srgb_like => {
             if metadata.icc {
@@ -599,19 +614,50 @@ fn convert_to_srgb(image: &mut DecodedImage, icc: &[u8]) -> Result<()> {
         Error::UnsupportedColor(format!("cannot read the ICC profile for conversion ({e})"))
     })?;
     let gray = image.channels == 1;
-    let total = image.samples.len();
-    let mut out16: Vec<u16> = Vec::new();
-    out16
-        .try_reserve_exact(total)
-        .map_err(|_| Error::OutOfMemory("color conversion buffer".into()))?;
+    let shaper = Shaper::from_profile(&src);
+    let transform = match shaper {
+        Some(_) => None,
+        None => {
+            let dst = if gray {
+                Standard::GraySrgb.profile()
+            } else {
+                Standard::Srgb.profile()
+            };
+            let layout = if gray { Layout::Gray } else { Layout::Rgb };
+            let options = TransformOptions {
+                rendering_intent: RenderingIntent::Perceptual,
+                prefer_fixed_point: false,
+                ..TransformOptions::default()
+            };
+            let t: Arc<moxcms::TransformF32Executor> = src
+                .create_transform_f32(layout, dst, layout, options)
+                .map_err(|e| {
+                    Error::UnsupportedColor(format!("cannot convert this profile to sRGB ({e})"))
+                })?;
+            Some(t)
+        }
+    };
 
-    if let Some(shaper) = Shaper::from_profile(&src) {
+    // Convert in place: 16-bit samples are overwritten (no second
+    // full-size buffer); 8-bit ones are widened first, keeping their codes.
+    let levels: u32 = if image.samples.bits() == 16 {
+        65536
+    } else {
+        256
+    };
+    let mut buf = match std::mem::replace(&mut image.samples, Samples::U16(Vec::new())) {
+        Samples::U16(v) => v,
+        Samples::U8(v) => {
+            let mut w: Vec<u16> = Vec::new();
+            w.try_reserve_exact(v.len())
+                .map_err(|_| Error::OutOfMemory("color conversion buffer".into()))?;
+            w.extend(v.iter().map(|&c| u16::from(c)));
+            w
+        }
+    };
+
+    if let Some(shaper) = shaper {
         // Per-channel linearization tables for this bit depth.
-        let levels = if image.samples.bits() == 16 {
-            65536
-        } else {
-            256
-        };
         let luts: Vec<Vec<f32>> = shaper
             .curves
             .iter()
@@ -621,81 +667,120 @@ fn convert_to_srgb(image: &mut DecodedImage, icc: &[u8]) -> Result<()> {
                     .collect()
             })
             .collect();
-        let sample = |i: usize| -> usize {
-            match &image.samples {
-                Samples::U8(v) => usize::from(v[i]),
-                Samples::U16(v) => usize::from(v[i]),
-            }
-        };
-        let encode = |lin: f32| -> u16 {
-            (linear_to_srgb(f64::from(lin.clamp(0.0, 1.0))) * 65535.0).round() as u16
-        };
+        let enc = srgb_encoder();
         match &shaper.matrix {
             None => {
-                for i in 0..total {
-                    out16.push(encode(luts[0][sample(i)]));
+                for v in &mut buf {
+                    *v = enc.encode(luts[0][usize::from(*v)]);
                 }
             }
             Some(m) => {
                 let srgb = Standard::Srgb.shaper().matrix.expect("sRGB is RGB");
                 let t = mul3(&invert3(&srgb), m);
                 let t: [[f32; 3]; 3] = t.map(|row| row.map(|v| v as f32));
-                for i in (0..total).step_by(3) {
-                    let r = luts[0][sample(i)];
-                    let g = luts[1][sample(i + 1)];
-                    let b = luts[2][sample(i + 2)];
-                    for row in &t {
-                        out16.push(encode(row[0] * r + row[1] * g + row[2] * b));
+                for px in buf.as_chunks_mut::<3>().0 {
+                    let r = luts[0][usize::from(px[0])];
+                    let g = luts[1][usize::from(px[1])];
+                    let b = luts[2][usize::from(px[2])];
+                    for (out, row) in px.iter_mut().zip(&t) {
+                        *out = enc.encode(row[0] * r + row[1] * g + row[2] * b);
                     }
                 }
             }
         }
-    } else {
-        let dst = if gray {
-            Standard::GraySrgb.profile()
-        } else {
-            Standard::Srgb.profile()
-        };
-        let layout = if gray { Layout::Gray } else { Layout::Rgb };
-        let options = TransformOptions {
-            rendering_intent: RenderingIntent::Perceptual,
-            prefer_fixed_point: false,
-            ..TransformOptions::default()
-        };
-        let transform: Arc<moxcms::TransformF32Executor> = src
-            .create_transform_f32(layout, dst, layout, options)
-            .map_err(|e| {
-                Error::UnsupportedColor(format!("cannot convert this profile to sRGB ({e})"))
-            })?;
+    } else if let Some(transform) = transform {
+        let scale = (levels - 1) as f32;
         const CHUNK: usize = 3 * 65536;
+        let total = buf.len();
         let mut fin = vec![0f32; CHUNK.min(total)];
         let mut fout = vec![0f32; CHUNK.min(total)];
-        let mut start = 0;
-        while start < total {
-            let n = CHUNK.min(total - start);
-            match &image.samples {
-                Samples::U8(v) => fin[..n]
-                    .iter_mut()
-                    .zip(&v[start..start + n])
-                    .for_each(|(d, s)| *d = f32::from(*s) / 255.0),
-                Samples::U16(v) => fin[..n]
-                    .iter_mut()
-                    .zip(&v[start..start + n])
-                    .for_each(|(d, s)| *d = f32::from(*s) / 65535.0),
-            }
+        for part in buf.chunks_mut(CHUNK) {
+            let n = part.len();
+            fin[..n]
+                .iter_mut()
+                .zip(part.iter())
+                .for_each(|(d, s)| *d = f32::from(*s) / scale);
             transform
                 .transform(&fin[..n], &mut fout[..n])
                 .map_err(|e| Error::UnsupportedColor(format!("color conversion failed ({e})")))?;
-            out16.extend(
-                fout[..n]
-                    .iter()
-                    .map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16),
-            );
-            start += n;
+            part.iter_mut()
+                .zip(&fout[..n])
+                .for_each(|(d, v)| *d = (v.clamp(0.0, 1.0) * 65535.0).round() as u16);
         }
     }
-    image.samples = Samples::U16(out16);
+    image.samples = Samples::U16(buf);
     Ok(())
+}
+
+/// `(linear_to_srgb(lin.clamp(0, 1)) * 65535).round()`, the reference
+/// definition of a 16-bit sRGB code value.
+fn srgb16_reference(lin: f32) -> u16 {
+    (linear_to_srgb(f64::from(lin.clamp(0.0, 1.0))) * 65535.0).round() as u16
+}
+
+/// Bit-exact, table-driven [`srgb16_reference`] (no `powf` per sample,
+/// which dominated wide-gamut conversion, especially in WASM).
+///
+/// Below the sRGB knee the reference is linear and computed directly. Above
+/// it, `first[c]` is the smallest f32 whose code is `c`; a coarse index on
+/// the f32 bit pattern gives a lower bound, and a short scan over `first`
+/// finds the code. Exact because the reference is monotonic in its input.
+struct SrgbEncoder {
+    first: Vec<f32>,
+    start: Vec<u16>,
+}
+
+/// f32 bit pattern of 2^-9, just below the knee (0.0031308).
+const ENC_BASE: u32 = 0x3B00_0000;
+/// Coarse index: 2^16 buckets per octave (1.2 MB of u16), so the scan
+/// below rarely takes more than one step.
+const ENC_SHIFT: u32 = 7;
+const ENC_KNEE: f64 = 0.0031308;
+
+impl SrgbEncoder {
+    fn new() -> Self {
+        let mut first = vec![f32::INFINITY; 65537];
+        // Codes at or below the knee are handled without the table.
+        let knee_code = srgb16_reference(ENC_KNEE as f32);
+        for c in u32::from(knee_code)..=65535 {
+            // Analytic guess, then exact correction by single ulps.
+            let y = (f64::from(c) - 0.5) / 65535.0;
+            let mut x = (srgb_to_linear(y.max(0.0)) as f32).clamp(0.0, 1.0);
+            while x > 0.0 && u32::from(srgb16_reference(f32::from_bits(x.to_bits() - 1))) >= c {
+                x = f32::from_bits(x.to_bits() - 1);
+            }
+            while u32::from(srgb16_reference(x)) < c && x < 1.0 {
+                x = f32::from_bits(x.to_bits() + 1);
+            }
+            if u32::from(srgb16_reference(x)) >= c {
+                first[c as usize] = x;
+            }
+        }
+        let buckets = ((1.0f32.to_bits() - ENC_BASE) >> ENC_SHIFT) as usize + 1;
+        let start = (0..buckets)
+            .map(|b| srgb16_reference(f32::from_bits(ENC_BASE + ((b as u32) << ENC_SHIFT))))
+            .collect();
+        Self { first, start }
+    }
+
+    #[inline]
+    fn encode(&self, lin: f32) -> u16 {
+        let x = lin.clamp(0.0, 1.0);
+        // NaN (clamp keeps it) also goes to the reference.
+        if x.is_nan() || f64::from(x) <= ENC_KNEE {
+            return srgb16_reference(x);
+        }
+        let mut c = self.start[((x.to_bits() - ENC_BASE) >> ENC_SHIFT) as usize];
+        while x >= self.first[usize::from(c) + 1] {
+            c += 1;
+        }
+        c
+    }
+}
+
+fn srgb_encoder() -> &'static SrgbEncoder {
+    static ENC: OnceLock<SrgbEncoder> = OnceLock::new();
+    ENC.get_or_init(SrgbEncoder::new)
 }
 
 /// sRGB EOTF (code value → linear), exact IEC 61966-2-1 form in f64.
@@ -773,6 +858,75 @@ mod tests {
             identify(&adobe_style, 3),
             SourceProfile::Other { .. }
         ));
+    }
+
+    #[test]
+    fn table_srgb_encoder_matches_the_reference_exactly() {
+        let enc = srgb_encoder();
+        let check = |x: f32| assert_eq!(enc.encode(x), srgb16_reference(x), "{x:e}");
+        // Every code boundary and its neighbors.
+        for &t in enc.first.iter().filter(|t| t.is_finite()) {
+            for d in [-2i64, -1, 0, 1, 2] {
+                check(f32::from_bits((i64::from(t.to_bits()) + d).max(0) as u32));
+            }
+        }
+        // Dense sweep plus edge cases.
+        let mut state = 0x1234_5678_u32;
+        for _ in 0..2_000_000 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            check(f32::from_bits(state % 0x3F80_0001));
+        }
+        for x in [
+            -1.0,
+            0.0,
+            0.0031308,
+            0.0031309,
+            0.5,
+            1.0,
+            1.5,
+            f32::NAN,
+            f32::INFINITY,
+        ] {
+            check(x);
+        }
+    }
+
+    #[test]
+    fn cicp_tagged_profiles_are_never_replaced() {
+        // An HDR (PQ) profile whose matrix/TRC fallback is plain Display P3:
+        // readers that understand `cicp` use PQ, so it must stay as it is.
+        let mut p = ColorProfile::new_display_p3();
+        p.cicp = Some(moxcms::CicpProfile {
+            color_primaries: moxcms::CicpColorPrimaries::Smpte432,
+            transfer_characteristics: moxcms::TransferCharacteristics::Smpte2084,
+            matrix_coefficients: moxcms::MatrixCoefficients::Bt709,
+            full_range: true,
+        });
+        let bytes = p.encode().expect("encode");
+        assert!(
+            matches!(identify(&bytes, 3), SourceProfile::Other { .. }),
+            "{:?}",
+            identify(&bytes, 3)
+        );
+        let mut hlg = p.clone();
+        if let Some(c) = hlg.cicp.as_mut() {
+            c.transfer_characteristics = moxcms::TransferCharacteristics::Hlg;
+        }
+        assert!(matches!(
+            identify(&hlg.encode().unwrap(), 3),
+            SourceProfile::Other { .. }
+        ));
+        // The SDR sRGB-curve tag moxcms writes into Display P3 is fine.
+        let mut sdr = p;
+        if let Some(c) = sdr.cicp.as_mut() {
+            c.transfer_characteristics = moxcms::TransferCharacteristics::Srgb;
+        }
+        assert_eq!(
+            identify(&sdr.encode().unwrap(), 3),
+            SourceProfile::Standard(Standard::DisplayP3)
+        );
     }
 
     #[test]

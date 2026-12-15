@@ -154,6 +154,10 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
   // With subfolders, equal names from different folders get distinct download names.
   await page.getByRole('switch', { name: 'Include subfolders' }).check();
   await expect(page.locator('.fact-main .fact-n')).toHaveText('3');
+  const nested = page.locator('.rowbtn').filter({ hasText: 'nested/first.tif' });
+  await expect(nested.locator('.fout')).toHaveText('→ nested_first.jpg');
+  await nested.click();
+  await expect(page.locator('.tdetail')).toContainText('Will be downloaded as nested_first.jpg.');
   const downloads: { name: string; bytes: Buffer }[] = [];
   page.on('download', async (d) => {
     const path = await d.path();
@@ -162,6 +166,7 @@ test('fallback mode without showDirectoryPicker: folder input and downloads', as
   });
   await startAndFinish(page);
   await expect(page.locator('.sum-title')).toHaveText(/Offered 3 JPEGs for download/);
+  await expect(page.locator('.tdetail').getByText('nested_first.jpg', { exact: true })).toBeVisible();
   await expect.poll(() => downloads.length).toBe(3);
   expect(downloads.map((d) => d.name).sort()).toEqual(['first.jpg', 'nested_first.jpg', 'third.jpg']);
   for (const d of downloads) expect([...d.bytes.subarray(0, 2)]).toEqual([0xff, 0xd8]);

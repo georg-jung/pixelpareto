@@ -26,17 +26,14 @@ export interface PoolOptions<J> {
 }
 
 export const MAX_AUTO_WORKERS = 6;
-/** Largest input assumed before a folder was scanned: a 24 MP 16-bit RGB TIFF. */
-export const TYPICAL_INPUT_BYTES = 144_000_000;
+/** Assume a 24 MP photo before a folder is scanned. */
+export const TYPICAL_INPUT_PIXELS = 24_000_000;
 
 /**
- * Peak memory of one worker for an input of this size: ~100 MB of fixed
- * overhead plus ~17 bytes per pixel, with pixels estimated as bytes / 6
- * (uncompressed 16-bit RGB; compressed TIFFs underestimate, which the
- * generous budget below absorbs). Matches ~0.5 GB measured for 24 MP.
+ * Peak memory of one worker, matching ~0.5 GB measured for 24 MP.
  */
-export function estimateWorkerBytes(largestInputBytes: number): number {
-  return 100 * 1024 ** 2 + 17 * (largestInputBytes / 6);
+export function estimateWorkerBytes(pixels: number): number {
+  return 100 * 1024 ** 2 + 17 * pixels;
 }
 
 /**
@@ -48,12 +45,12 @@ export function estimateWorkerBytes(largestInputBytes: number): number {
 export function autoPoolSize(
   hardwareConcurrency: number | undefined,
   deviceMemoryGb: number | undefined,
-  largestInputBytes: number = TYPICAL_INPUT_BYTES,
+  largestInputPixels: number = TYPICAL_INPUT_PIXELS,
 ): number {
   const cpu = Math.max(1, (hardwareConcurrency ?? 4) - 1);
   const gb = deviceMemoryGb && deviceMemoryGb > 0 ? deviceMemoryGb : 8;
   const budget = Math.max(1024 ** 3, 0.5 * gb * 1024 ** 3);
-  const mem = Math.max(1, Math.floor(budget / estimateWorkerBytes(Math.max(0, largestInputBytes))));
+  const mem = Math.max(1, Math.floor(budget / estimateWorkerBytes(Math.max(0, largestInputPixels))));
   return Math.max(1, Math.min(cpu, mem, MAX_AUTO_WORKERS));
 }
 

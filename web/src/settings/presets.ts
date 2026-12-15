@@ -1,6 +1,5 @@
 /**
- * Photography-oriented encoder presets. A preset covers only the encoder
- * controls below; metadata, color and measurement are never touched.
+ * Fixed-quality encoder presets leave metadata, color and measurement alone.
  */
 
 import type { Chroma, Effort, Progressive, Settings } from './model';
@@ -75,6 +74,7 @@ export const PRESET_KEYS: readonly (keyof PresetValues)[] = ['quality', 'chroma'
 
 /** The preset the settings match exactly, or `'custom'`. */
 export function detectPreset(s: Settings): PresetId | 'custom' {
+  if (s.targetSsimulacra2 !== null) return 'custom';
   for (const p of PRESETS) {
     if (PRESET_KEYS.every((k) => s[k] === p.values[k])) return p.id;
   }
@@ -84,5 +84,5 @@ export function detectPreset(s: Settings): PresetId | 'custom' {
 export function applyPreset(s: Settings, id: PresetId): Settings {
   const p = PRESETS.find((x) => x.id === id);
   if (!p) return s;
-  return { ...s, ...p.values, metadata: { ...s.metadata } };
+  return { ...s, ...p.values, targetSsimulacra2: null, metadata: { ...s.metadata } };
 }

@@ -413,21 +413,38 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
         (i.width, i.height)
     };
     check_dimensions(width, height)?;
+    let mut warnings = Vec::new();
     if reader.info().animation_control.is_some() {
-        // Only the default image is converted; that is fine but worth saying.
+        warnings.push("animated PNG: only the first (default) image was converted".to_owned());
     }
     let (color, depth) = reader.output_color_type();
     let size = reader
         .output_buffer_size()
         .ok_or_else(|| Error::TooLarge("PNG output buffer size overflows".into()))?;
-    let mut buf = Vec::new();
-    buf.try_reserve_exact(size)
-        .map_err(|_| Error::OutOfMemory(format!("{} MB for PNG pixels", size >> 20)))?;
-    buf.resize(size, 0);
-    let frame = reader.next_frame(&mut buf).map_err(png_err)?;
-    buf.truncate(frame.buffer_size());
+    let oom = || Error::OutOfMemory(format!("{} MB for PNG pixels", size >> 20));
+    let samples = if depth == png::BitDepth::Sixteen {
+        // Decode straight into the u16 buffer (no second copy), then fix
+        // the byte order: PNG stores 16-bit samples big-endian.
+        let mut v: Vec<u16> = Vec::new();
+        v.try_reserve_exact(size.div_ceil(2)).map_err(|_| oom())?;
+        v.resize(size.div_ceil(2), 0);
+        let frame = reader
+            .next_frame(bytemuck::cast_slice_mut(&mut v))
+            .map_err(png_err)?;
+        v.truncate(frame.buffer_size() / 2);
+        for x in &mut v {
+            *x = u16::from_be(*x);
+        }
+        Samples::U16(v)
+    } else {
+        let mut buf = Vec::new();
+        buf.try_reserve_exact(size).map_err(|_| oom())?;
+        buf.resize(size, 0);
+        let frame = reader.next_frame(&mut buf).map_err(png_err)?;
+        buf.truncate(frame.buffer_size());
+        Samples::U8(buf)
+    };
     // Read trailing chunks (XMP/eXIf may follow the image data).
-    let mut warnings = Vec::new();
     if let Err(e) = reader.finish() {
         warnings.push(format!("ignored damaged data after the image: {e}"));
     }
@@ -445,18 +462,6 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
     let bits = match depth {
         png::BitDepth::Sixteen => 16,
         _ => 8,
-    };
-    let samples = if bits == 16 {
-        // PNG stores 16-bit samples big-endian.
-        Samples::U16(
-            buf.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| u16::from_be_bytes(*b))
-                .collect(),
-        )
-    } else {
-        Samples::U8(buf)
     };
 
     // Metadata: eXIf is a TIFF structure; iCCP and XMP live in their own chunks.

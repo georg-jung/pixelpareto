@@ -69,7 +69,7 @@ export interface ConversionReport {
     chosenQuality: number;
     attempts: { quality: number; bytes: number; ssimulacra2: number }[];
   } | null;
-  /** PSNR is `null` when infinite (identical pixels). Always present in target mode. */
+  /** PSNR is capped at 100 dB (identical pixels). Always present in target mode. */
   metrics: { psnr: number | null; ssimulacra2: number } | null;
   timingsMs: { decode: number; color: number; encode: number; metadata: number; measure: number };
   warnings: string[];

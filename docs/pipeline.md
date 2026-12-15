@@ -78,12 +78,16 @@ out-of-gamut colors, 16-bit result. LUT-based profiles use moxcms
 
 ## Encode (`encode.rs`)
 
-zenjpeg receives `RgbF32Linear` (or `GrayF32Linear`) rows computed as
-`srgb_eotf(code_value)` from an exact lookup table, in bands of 64 rows. Its
-internal sRGB OETF (f32) inverts that, so the DCT sees the source's code
-values at full precision. This works for every RGB color space because the
-curve is only a numerical carrier. JPEG's YCbCr transform is defined on code
-values, so this is exactly what a JPEG of that color space must contain.
+RGB: the stored code values are converted to planar f32 YCbCr (JFIF/BT.601
+full-range matrix on 0–255-scaled code values, all planes centered, i.e.
+Y − 128) and fed to zenjpeg's planar encoder in bands of rows. JPEG's YCbCr
+transform is defined on code values, so this is exactly what a JPEG of any
+RGB color space must contain, at full 16-bit precision.
+
+Gray: zenjpeg receives `GrayF32Linear` rows computed as
+`srgb_eotf(code_value)` from an exact lookup table; its internal sRGB OETF
+(f32) inverts that, so the DCT sees the code values. The curve is only a
+numerical carrier. See `docs/decisions.md` decision 2.
 
 Settings mapping and verified effects: module docs of `encode.rs` and
 `tests/pipeline.rs::every_encoder_setting_changes_the_output`.
@@ -138,6 +142,6 @@ both tested against `testdata/naming-cases.json`:
 Per file (24 MP, 16-bit RGB, uncompressed TIFF): input buffer 144 MB
 (released right after decoding), decoded samples 144 MB, zenjpeg's
 coefficient buffers and trellis state ~150–250 MB, 4.6 MB staging buffer.
-Measured peak WASM memory per worker: ~500 MB (scripts/bench-wasm.mjs). A
+Measured peak WASM memory per worker: ~470 MB (scripts/bench-wasm.mjs). A
 WASM instance never returns memory to the OS, so each worker keeps its peak;
 the web app sizes the worker pool accordingly.

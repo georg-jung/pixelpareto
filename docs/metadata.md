@@ -57,8 +57,8 @@ overrides the TIFF byte order and is omitted from the output.
 
 | Directory | Written |
 |-----------|---------|
-| IFD0 | ImageDescription, Make, Model, Software, DateTime, Artist, Copyright (copied); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs). Everything else is dropped. |
-| Exif IFD | Allowlisted photographic fields with compatible types and counts. No baseline TIFF tags, DNG tags, private extensions, MakerNote or CompressedBitsPerPixel. Every Exif block gets an Exif IFD with ExifVersion (default "0232"), FlashpixVersion (default "0100"), rebuilt ComponentsConfiguration, ColorSpace and upright PixelX/YDimension as LONG. |
+| IFD0 | ImageDescription, Make, Model, Software, DateTime, Artist, Copyright (copied); Orientation = 1; X/YResolution + ResolutionUnit (only with `dpi`); YCbCrPositioning = 1 (centered, true for our JPEGs; not written for grayscale). Everything else is dropped. |
+| Exif IFD | Allowlisted photographic fields with compatible types and counts. No baseline TIFF tags, DNG tags, private extensions, MakerNote, CompressedBitsPerPixel or Gamma (the written profile defines the transfer curve). Every Exif block gets an Exif IFD with ExifVersion (default "0232"), FlashpixVersion (default "0100"), rebuilt ComponentsConfiguration, ColorSpace and upright PixelX/YDimension as LONG. |
 | Interop IFD | Rebuilt InteroperabilityIndex (0x0001) where applicable, version (0x0002) and related image fields (0x1000–0x1002) only. |
 | GPS IFD | Only standard entries 0x0000–0x001F with compatible field types, and only with `location`. |
 | IFD1 / thumbnail | Never written. Embedded previews (EXIF IFD1, Photoshop resources, `xmp:Thumbnails`) are dropped: they would be stale or redundant, and every current viewer (browsers, Google Photos, Finder, Explorer) builds its own preview from the image. A re-encoded thumbnail would cost 5–20 KB per file for no benefit. |
@@ -107,7 +107,8 @@ of untouched properties, formatting and comments. The output has a fresh
 |-----------|--------|
 | Always | Remove TIFF dimensions, bit depth, compression, photometric interpretation, samples per pixel, sample format, planar configuration, strip and tile layout, YCbCr positioning, subsampling and coefficients, TransferFunction, WhitePoint, PrimaryChromaticities and ReferenceBlackWhite. Remove Exif PixelX/YDimension, ComponentsConfiguration and CompressedBitsPerPixel. |
 | Always | Remove `xmp:Thumbnails`, `xmpNote:HasExtendedXMP` and `xmpMM:Pantry`. Pantry can contain metadata from other documents. |
-| Always | Set existing `tiff:Orientation` to 1 and `exif:ColorSpace` to the Exif value. Remove `photoshop:ICCProfile`. |
+| Always | Set existing `tiff:Orientation` to 1, `exif:ColorSpace` to the Exif value and `dc:format` to `image/jpeg` (Lightroom writes `image/tiff`). Remove `photoshop:ICCProfile`. |
+| Always | Remove `tiff:NativeDigest`, `exif:NativeDigest` and `photoshop:LegacyIPTCDigest`: digests of the source's fields, which no longer match what is written. |
 | `location = false` (also) | `xmpDM:shotLocation`. |
 | `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode` and `Iptc4xmpExt:LocationCreated/LocationShown`. |
 | `serial_numbers = false` | Remove any property whose name contains SerialNumber, OwnerName or ImageUniqueID in any namespace (ignoring ASCII case), plus `aux:ImageNumber`. |

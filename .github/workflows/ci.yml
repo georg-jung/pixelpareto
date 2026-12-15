@@ -36,6 +36,23 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  windows:
+    name: Rust tests (Windows)
+    runs-on: windows-2025
+    env:
+      # ExifTool, libtiff and libjpeg-turbo run on Linux; here the tests
+      # that need them skip. This job covers Windows file semantics (CLI).
+      PIXELPARETO_REQUIRE_TOOLS: "0"
+      PIXELPARETO_REQUIRE_EXIFTOOL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain (pinned in rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --workspace --locked
+
   coverage:
     name: Coverage
     runs-on: ubuntu-24.04
@@ -107,6 +124,8 @@ jobs:
         run: npm test
       - working-directory: web
         run: npm run build
+      - name: Check the production bundle
+        run: scripts/check-dist.sh
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium

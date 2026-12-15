@@ -92,7 +92,7 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
   await openFolder(page, 'again');
   await expect(page.locator('.fact-main .fact-n')).toHaveText('0');
-  await expect(page.getByText('Every TIFF in this folder already has its JPEG')).toBeVisible();
+  await expect(page.getByText('Every source image in this folder already has its JPEG')).toBeVisible();
 
   await setStoredPrefs(page, { existingPolicy: 'keepBoth' });
   await openFolder(page, 'again');

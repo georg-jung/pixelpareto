@@ -49,6 +49,12 @@ pub struct TargetReport {
     pub attempts: Vec<Attempt>,
 }
 
+struct Kept {
+    jpeg: Vec<u8>,
+    metrics: Metrics,
+    quality: f32,
+}
+
 pub struct TargetResult {
     pub jpeg: Vec<u8>,
     pub metrics: Metrics,
@@ -70,11 +76,15 @@ pub fn search(
         )));
     }
     let t = f64::from(target);
-    let mut candidates: Vec<(Vec<u8>, Metrics, f32)> = Vec::new();
+    // Every attempt's numbers, but at most two JPEGs: the smallest passing
+    // one and, while none passes, the best-scoring one (peak memory).
+    let mut attempts: Vec<(f32, usize, Metrics)> = Vec::new();
+    let mut best_pass: Option<Kept> = None;
+    let mut best_score: Option<Kept> = None;
     // Returns the quality actually evaluated (rounded) and its score.
-    let try_q = |q: f32, candidates: &mut Vec<(Vec<u8>, Metrics, f32)>| -> Result<(f32, f64)> {
+    let mut try_q = |q: f32| -> Result<(f32, f64)> {
         let q = ((q * 2.0).round() / 2.0).clamp(MIN_QUALITY, MAX_QUALITY);
-        if let Some((_, m, _)) = candidates.iter().find(|(_, _, cq)| *cq == q) {
+        if let Some((_, _, m)) = attempts.iter().find(|(cq, _, _)| *cq == q) {
             return Ok((q, m.ssimulacra2));
         }
         let p = EncodeParams {
@@ -84,7 +94,29 @@ pub fn search(
         let jpeg = encode(input, &p, &mut |_| {})?;
         let m = measure(input, &jpeg)?;
         let s = m.ssimulacra2;
-        candidates.push((jpeg, m, q));
+        attempts.push((q, jpeg.len(), m));
+        let kept = Kept {
+            jpeg,
+            metrics: m,
+            quality: q,
+        };
+        if s >= t {
+            // First of equally small ones wins.
+            if best_pass
+                .as_ref()
+                .is_none_or(|b| kept.jpeg.len() < b.jpeg.len())
+            {
+                best_pass = Some(kept);
+            }
+            best_score = None;
+        } else if best_pass.is_none()
+            && best_score
+                .as_ref()
+                .is_none_or(|b| s >= b.metrics.ssimulacra2)
+        {
+            // Last of equally good ones wins.
+            best_score = Some(kept);
+        }
         Ok((q, s))
     };
 
@@ -98,7 +130,7 @@ pub fn search(
         if attempt == MAX_ATTEMPTS - 1 && hi.is_none() {
             q = MAX_QUALITY;
         }
-        let (evaluated, s) = try_q(q, &mut candidates)?;
+        let (evaluated, s) = try_q(q)?;
         if s >= t {
             if hi.is_none_or(|(hq, _)| evaluated < hq) {
                 hi = Some((evaluated, s));
@@ -141,34 +173,21 @@ pub fn search(
     }
     progress(1.0);
 
-    let attempts: Vec<Attempt> = candidates
+    let attempts: Vec<Attempt> = attempts
         .iter()
-        .map(|(j, m, q)| Attempt {
+        .map(|(q, bytes, m)| Attempt {
             quality: *q,
-            bytes: j.len(),
+            bytes: *bytes,
             ssimulacra2: m.ssimulacra2,
         })
         .collect();
-    let best = candidates
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, m, _))| m.ssimulacra2 >= t)
-        .min_by_key(|(_, (j, _, _))| j.len())
-        .map(|(i, _)| i);
-    let (index, reached) = match best {
-        Some(i) => (i, true),
-        // Unreachable target: deliver the best-scoring candidate, flagged.
-        None => (
-            candidates
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.1.ssimulacra2.total_cmp(&b.1.1.ssimulacra2))
-                .map(|(i, _)| i)
-                .expect("at least one attempt"),
-            false,
-        ),
-    };
-    let (jpeg, metrics, quality) = candidates.swap_remove(index);
+    let reached = best_pass.is_some();
+    // Unreachable target: deliver the best-scoring attempt, flagged.
+    let Kept {
+        jpeg,
+        metrics,
+        quality,
+    } = best_pass.or(best_score).expect("at least one attempt");
     Ok(TargetResult {
         jpeg,
         metrics,

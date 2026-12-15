@@ -4,7 +4,7 @@
  */
 
 import { BatchController } from '../batch/controller';
-import { autoPoolSize, TYPICAL_INPUT_BYTES } from '../batch/pool';
+import { autoPoolSize, TYPICAL_INPUT_PIXELS } from '../batch/pool';
 import type { Capabilities } from '../capabilities';
 import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
@@ -40,10 +40,9 @@ export interface App {
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
-  const autoWorkersFor = (largestInputBytes: number) =>
-    autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory, largestInputBytes || TYPICAL_INPUT_BYTES);
-  const poolSize = (largestInputBytes: number) =>
-    prefs.workers === 'auto' ? autoWorkersFor(largestInputBytes) : prefs.workers;
+  const autoWorkersFor = (pixels: number) =>
+    autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory, pixels || TYPICAL_INPUT_PIXELS);
+  const poolSize = (pixels: number) => (prefs.workers === 'auto' ? autoWorkersFor(pixels) : prefs.workers);
   let engineFailed = false;
 
   const controller = new BatchController({
@@ -237,7 +236,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         'div',
         { class: 'banner', role: 'note' },
         h('strong', null, 'Download mode. '),
-        'This browser cannot write into folders, so every JPEG is offered as a download when it is ready (your browser may ask to allow multiple downloads, and decides where they are saved). It may call choosing a folder an "upload"; nothing leaves this computer. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
+        'This browser cannot write into folders, so JPEGs are offered for download one by one. Your browser decides where to save them and may ask you to allow multiple downloads. It may call choosing a folder an "upload". Nothing leaves this computer. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
       ),
     );
   }
@@ -251,7 +250,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       { class: 'brand' },
       logoMark(30),
       h('span', { class: 'brand-name' }, 'PixelPareto'),
-      h('span', { class: 'brand-tag' }, 'TIFF → perceptually optimized JPEG'),
+      h('span', { class: 'brand-tag' }, 'TIFF & PNG → perceptually optimized JPEG'),
     ),
     h('div', { class: 'topbar-actions' }, guideBtn),
   );
@@ -284,7 +283,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
-    panel.setAutoWorkers(autoWorkersFor(controller.summary?.largestInputBytes ?? 0));
+    panel.setAutoWorkers(autoWorkersFor(controller.summary?.largestInputPixels ?? 0));
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
   }

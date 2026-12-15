@@ -915,8 +915,25 @@ fn misplaced_tags_and_oversized_copyright_do_not_displace_capture_time() {
             value: 6u16.to_le_bytes().to_vec(),
         },
     ];
-    for tag in [258, 259, 273] {
-        misplaced.push(source.ifd0.get(tag).unwrap().clone());
+    // Storage tags (BitsPerSample, Compression, StripOffsets) as a TIFF
+    // writer would store them (the parser does not keep IFD0's own).
+    let shorts = |v: &[u16]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    for (tag, field_type, count, value) in [
+        (258u16, 3u16, 3u32, shorts(&[16, 16, 16])),
+        (259, 3, 1, shorts(&[1])),
+        (
+            273,
+            4,
+            2,
+            [8u32, 4096].iter().flat_map(|x| x.to_le_bytes()).collect(),
+        ),
+    ] {
+        misplaced.push(IfdEntry {
+            tag,
+            field_type,
+            count,
+            value,
+        });
     }
     for dir in [&mut source.exif, &mut source.gps, &mut source.interop] {
         dir.as_mut().unwrap().entries.extend_from_slice(&misplaced);

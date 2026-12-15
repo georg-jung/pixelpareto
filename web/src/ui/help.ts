@@ -18,7 +18,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Presets',
     body: () => [
       p(
-        'A preset sets quality, chroma subsampling, progressive mode and effort together. Changing any of those by hand shows "Custom". Presets never change metadata, color or measurement settings.',
+        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort. It turns off target quality. Enabling a target or changing a preset control by hand shows "Custom". Presets leave metadata, color and measurement settings alone.',
       ),
       h(
         'ul',
@@ -134,7 +134,7 @@ export const HELP: Record<string, HelpTopic> = {
   metadata: {
     title: 'Metadata',
     body: () => [
-      p('Choose what is copied from each TIFF into its JPEG.'),
+      p('Choose what is copied from each source image into its JPEG.'),
       h(
         'ul',
         null,
@@ -214,7 +214,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Existing JPEGs',
     body: () => [
       p(
-        'What to do when the JPEG for a TIFF already exists (names are compared ignoring case and Unicode normalization).',
+        'What to do when the JPEG for a source image already exists (names are compared ignoring case and Unicode normalization).',
       ),
       h(
         'ul',
@@ -235,7 +235,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Subfolders',
     body: () => [
       p(
-        'When on, TIFFs in subfolders are converted too, each JPEG next to its original. Hidden folders (starting with ".") are skipped. The folder is listed once when the batch is planned; JPEGs created during the run are never picked up as inputs.',
+        'When on, images in subfolders are converted too. Hidden folders (starting with ".") are skipped. The folder is listed once when the batch is planned. JPEGs created during the run are never picked up as inputs.',
       ),
     ],
   },
@@ -243,7 +243,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Parallel workers',
     body: () => [
       p(
-        'How many photos are converted at the same time. Each worker needs about 1 GB of memory for a 24-megapixel 16-bit TIFF, more for larger files. Auto uses one fewer than the number of CPU cores, capped by the memory the browser reports and at 6.',
+        'How many photos are converted at the same time. Auto estimates about 500 MB per worker for a 24-megapixel image. It samples the dimensions of up to 16 of the largest files. Auto leaves one CPU core free when possible and limits the count to 6 or fewer based on available memory.',
       ),
       p(
         'If conversions fail with "out of memory" or the tab crashes, reduce this number. Changes apply to the running batch as workers become free.',

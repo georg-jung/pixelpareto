@@ -30,8 +30,9 @@ checked to change output; see `tests/pipeline.rs::every_encoder_setting_changes_
 - Its 16-bit input layouts are *linear light* (`Rgb16Linear`). Lightroom's
   16-bit TIFFs are gamma-encoded; feeding them there would be wrong. See
   decision 2.
-- `encode_from_ycbcr_planar` produced garbage in 0.9.0 regardless of chroma
-  offset convention (spike: PSNR 6 dB). Not used.
+- `encode_from_ycbcr_planar` documents Y as 0–255 but expects all planes
+  centered (Y − 128); with the documented convention the output is garbage
+  (PSNR 6 dB). We use it with centered planes (decision 2).
 - `sharp_yuv`/gamma-aware downsampling had no effect on f32 input in our
   tests. Not exposed.
 - Its Extended-XMP splitting cuts packets at byte boundaries, violating XMP
@@ -133,7 +134,10 @@ validated rule exists for JPEG.
 ## 5. Encoder effort and presets
 
 `Effort` maps to zenjpeg presets: fast = `ZenProgressive` (AQ, no trellis),
-balanced = `HybridProgressive` (AQ + trellis; zenjpeg's own default). On
+balanced = `HybridProgressive` (AQ + trellis; zenjpeg's own default).
+Above zenjpeg's raw-DCT cap of 128 MiB (≈22 MP at 4:4:4, ≈44 MP at 4:2:0)
+balanced falls back to zenjpeg's older trellis, which ignores the AQ
+strengths, so there AQ has no effect (see `docs/upstream.md`). On
 real 24 MP exports balanced needs ~2–3% fewer bits than fast at equal
 SSIMULACRA2, at ~3× (WASM) to ~4.6× (native) the encode time; it stays the
 default because compression efficiency outranks speed for this tool.

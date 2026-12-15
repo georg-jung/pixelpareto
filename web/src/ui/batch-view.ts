@@ -149,7 +149,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
       { class: 'dest' },
       'This browser cannot write into folders, so each JPEG is ',
       h('strong', null, 'offered as a download'),
-      ' as soon as it is ready. Your browser decides where it is saved and may ask first. Originals are never modified. Chrome and Edge write directly into the folder instead.',
+      ' in turn. Your browser decides where it is saved and may ask first. Originals are never modified. Chrome and Edge write directly into the folder instead.',
     );
   }
 
@@ -168,7 +168,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
         h('span', { class: 'fact-l' }, label),
       );
     if (s) {
-      facts.push(fact(fmt.count(s.toConvert), s.toConvert === 1 ? 'TIFF to convert' : 'TIFFs to convert', 'fact-main'));
+      facts.push(
+        fact(fmt.count(s.toConvert), s.toConvert === 1 ? 'image to convert' : 'images to convert', 'fact-main'),
+      );
       if (s.alreadyConverted) facts.push(fact(fmt.count(s.alreadyConverted), 'already converted → skipped'));
       if (s.replacing) facts.push(fact(fmt.count(s.replacing), 'existing JPEGs replaced'));
       if (s.emptyLeftovers) {
@@ -192,7 +194,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             'p',
             { class: 'plan-empty' },
             s && s.alreadyConverted > 0
-              ? 'Every TIFF in this folder already has its JPEG. Nothing to do.'
+              ? 'Every source image in this folder already has its JPEG. Nothing to do.'
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
@@ -244,7 +246,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const thr = stat('Throughput');
     const thrSub = h('span', { class: 'stat-sub mono' });
     thr.el.append(thrSub);
-    const size = stat('TIFF → JPEG');
+    const size = stat('Source → JPEG');
     const quality = stat('Avg. SSIMULACRA2');
     const elapsed = stat('Elapsed');
     const activeList = h('ul', { class: 'active-list', 'aria-label': 'Converting now' });
@@ -429,9 +431,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
           'p',
           { class: 'sum-size' },
           h('span', { class: 'mono strong' }, fmt.bytes(st.inputBytesDone)),
-          ' of TIFF became ',
+          ' of source images became ',
           h('span', { class: 'mono strong accent' }, fmt.bytes(st.outputBytesDone)),
-          ' of JPEG ',
+          ' of JPEGs ',
           h('span', { class: 'mono muted' }, `(${fmt.reduction(st.inputBytesDone, st.outputBytesDone)})`),
           '.',
         ),
@@ -491,7 +493,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
       ? h(
           'p',
           { class: 'muted small' },
-          'A reduction of around 97% compared to an uncompressed 16-bit TIFF is expected and is not a measure of JPEG efficiency. ',
+          'File size savings depend on the original format, bit depth and compression. ',
           h('button', { type: 'button', class: 'linkbtn', onclick: () => openHelp('measure') }, 'Why?'),
         )
       : null;
@@ -572,7 +574,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     }
     if (phase !== lastPhase) {
       const st = ctrl.stats();
-      if (phase === 'ready' && ctrl.summary) announce(`${fmt.plural(ctrl.summary.toConvert, 'TIFF')} to convert.`);
+      if (phase === 'ready' && ctrl.summary) announce(`${fmt.plural(ctrl.summary.toConvert, 'image')} to convert.`);
       if (phase === 'running' && lastPhase !== 'paused') announce('Conversion started.');
       if (phase === 'finished') announce(`Finished. ${st.done} converted, ${st.failed} failed, ${st.skipped} skipped.`);
       if (phase === 'cancelled') announce('Cancelled.');

@@ -19,7 +19,8 @@ pub struct Settings {
     pub chroma: Chroma,
     pub progressive: Progressive,
     pub effort: Effort,
-    /// jpegli-style adaptive quantization.
+    /// jpegli-style adaptive quantization. A research setting: at balanced
+    /// effort above zenjpeg's raw-DCT cap (≈22 MP at 4:4:4) it has no effect.
     pub adaptive_quantization: bool,
     pub color: ColorHandling,
     pub metadata: MetadataSettings,

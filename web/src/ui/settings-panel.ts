@@ -22,7 +22,7 @@ import {
   resolveChroma,
   type Settings,
 } from '../settings/model';
-import { applyPreset, detectPreset, PRESETS, type PresetId } from '../settings/presets';
+import { applyPreset, detectPreset, PRESETS } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setAttr, setText } from './dom';
 
@@ -137,7 +137,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   const presetInputs = PRESETS.map((p) => {
     const input = h('input', { type: 'radio', name: presetName, value: p.id, class: 'sr-only' });
     input.addEventListener('change', () => {
-      if (input.checked) deps.setSettings(applyPreset(st(), p.id as PresetId));
+      if (input.checked) deps.setSettings(applyPreset(st(), p.id));
     });
     return { p, input };
   });
@@ -480,6 +480,8 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     filesSection,
   );
 
+  // Disable the settings themselves so the explanation buttons remain usable.
+  const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('.lockable input, .lockable select');
   return {
     el,
     sync() {
@@ -489,8 +491,8 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       setText(autoOption, `Auto (${n})`);
     },
     setLocked(locked: boolean) {
-      encoderFieldset.disabled = locked;
-      prefsFieldset.disabled = locked;
+      if (resetBtn.disabled === locked) return;
+      for (const control of controls) control.disabled = locked;
       resetBtn.disabled = locked;
       lockNote.hidden = !locked;
     },

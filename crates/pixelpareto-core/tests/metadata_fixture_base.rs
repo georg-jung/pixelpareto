@@ -95,7 +95,10 @@ fn base_tiff(big_endian: bool) -> Vec<u8> {
 fn base_tiffs_are_readable() {
     for be in [false, true] {
         let meta = pixelpareto_core::metadata::SourceMetadata::from_tiff(&base_tiff(be)).unwrap();
-        assert_eq!(meta.ifd0.entries.len(), 13);
+        // All 13 entries but BitsPerSample, whose out-of-line value the
+        // metadata parser does not need and skips unread.
+        assert_eq!(meta.ifd0.entries.len(), 12);
+        assert!(meta.ifd0.get(258).is_none() && meta.ifd0.get(282).is_some());
         assert!(meta.warnings.is_empty());
     }
 }
