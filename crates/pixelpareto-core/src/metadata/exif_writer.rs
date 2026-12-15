@@ -326,6 +326,9 @@ pub struct ExifBuild {
     pub serials_removed: bool,
     /// Artist or Copyright was written.
     pub copyright_written: bool,
+    /// Camera, capture or other EXIF content was written (more than
+    /// Artist, Copyright, print resolution and the generated structure).
+    pub exif_written: bool,
     pub warnings: Vec<String>,
 }
 
@@ -595,6 +598,24 @@ pub fn build(
         }
     }
     out.copyright_written = ifd0.iter().any(|e| COPYRIGHT_TAGS.contains(&e.tag));
+    out.exif_written = ifd0.iter().any(|e| {
+        IFD0_ALLOWLIST.contains(&e.tag)
+            && !COPYRIGHT_TAGS.contains(&e.tag)
+            && !matches!(
+                e.tag,
+                TAG_ORIENTATION | TAG_X_RESOLUTION | TAG_Y_RESOLUTION | TAG_RESOLUTION_UNIT
+            )
+    }) || exif.iter().any(|e| {
+        !matches!(
+            e.tag,
+            TAG_EXIF_VERSION
+                | TAG_FLASHPIX_VERSION
+                | TAG_COMPONENTS_CONFIGURATION
+                | TAG_COLOR_SPACE
+                | TAG_PIXEL_X_DIMENSION
+                | TAG_PIXEL_Y_DIMENSION
+        )
+    }) || !gps.is_empty();
     out.gps_written = gps.iter().any(|e| e.tag == TAG_GPS_LATITUDE)
         && gps.iter().any(|e| e.tag == TAG_GPS_LONGITUDE);
     out.tiff = Some(tiff);
@@ -1009,6 +1030,7 @@ mod tests {
                 };
                 let out = build(&src, &settings, &FACTS);
                 assert_eq!(out.copyright_written, copyright);
+                assert_eq!(out.exif_written, exif_on);
                 if !exif_on && !copyright {
                     assert!(out.tiff.is_none() && !out.resolution_written);
                     continue;

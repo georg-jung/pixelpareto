@@ -32,6 +32,7 @@ import { footer } from './footer';
 import * as fmt from './format';
 import { lightroomNote, lightroomSteps } from './lightroom';
 import { logoMark } from './logo';
+import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
 
 export interface App {
@@ -185,7 +186,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         h(
           'p',
           null,
-          'Replace is a saved setting from an earlier visit. To keep them, cancel and choose Skip or Keep both under "Existing JPEGs".',
+          `Replace is a saved setting from an earlier visit. To keep them, cancel and choose Skip or Keep both ${existingJpegsPlace(prefs.level)}.`,
         ),
       ],
       actions: [cancel, confirm],

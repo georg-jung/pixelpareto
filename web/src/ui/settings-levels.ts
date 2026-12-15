@@ -39,6 +39,7 @@ export interface Kit {
   pf(): Prefs;
   setS(s: Settings): void;
   updS(patch: Partial<Settings>): void;
+  /** Switches the level and moves focus to its radio in the level switch. */
   setLevel(level: Prefs['level']): void;
   onSync(f: () => void): void;
   /** JPEGs are downloaded instead of written next to the originals. */
@@ -57,6 +58,11 @@ export interface Kit {
 }
 
 export const POLICY_LABEL: Record<ExistingPolicy, string> = { skip: 'Skip', keepBoth: 'Keep both', replace: 'Replace' };
+
+/** Where the existing-JPEGs choice is, for messages that point to it (Simple does not show it). */
+export function existingJpegsPlace(level: Prefs['level']): string {
+  return level === 'simple' ? 'under Photographer → "Existing JPEGs"' : 'under "Existing JPEGs"';
+}
 
 /**
  * Where a control shared by several levels (existing JPEGs and subfolders,
@@ -121,7 +127,7 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     if (custom) {
       custom.label.hidden = id !== 'custom';
       custom.input.checked = id === 'custom';
-      setText(customSum, isLegacyDefault(s) ? 'Q90 · automatic chroma (earlier default)' : describeEncoder(s));
+      setText(customSum, isLegacyDefault(s) ? 'Q90 · automatic chroma' : describeEncoder(s));
     }
   });
   return h(
@@ -148,6 +154,16 @@ export function hiddenNote(k: Kit): HTMLElement {
         ? `Target quality is on (SSIMULACRA2 ${t}): 5–10× slower.`
         : 'Quality check (SSIMULACRA2 & PSNR) is on: about 45 s per 24 MP photo.',
     );
+  });
+  return el;
+}
+
+/** Shown while GPS is on but EXIF (which carries the coordinates) is off. Changes nothing itself. */
+export function gpsNeedsExifHint(k: Kit): HTMLElement {
+  const el = h('p', { class: 'hint warn-hint' }, 'GPS coordinates need camera & capture data (EXIF), which is off.');
+  k.onSync(() => {
+    const m = k.st().metadata;
+    el.hidden = !(m.location && !m.exif);
   });
   return el;
 }
@@ -182,6 +198,7 @@ export function simpleView(k: Kit): HTMLElement {
       (v) => k.updS({ metadata: { ...k.st().metadata, location: v } }),
       'Off: coordinates and place fields are removed.',
     ),
+    gpsNeedsExifHint(k),
     metaCustom,
   );
 
@@ -238,7 +255,20 @@ function detailSection(k: Kit): HTMLElement {
     if (detectStop(k.st()) !== i) k.setS(applyStop(k.st(), i));
   };
   range.addEventListener('input', choose);
-  range.addEventListener('pointerup', choose);
+  // A primary-button press on the slider itself, released there: not a
+  // right-click, nor a drag that only ends over it.
+  let armed = false;
+  range.addEventListener('pointerdown', (e) => {
+    armed = e.button === 0 && e.isPrimary;
+    if (armed) window.addEventListener('pointerup', () => (armed = false), { once: true });
+  });
+  range.addEventListener('pointercancel', () => {
+    armed = false;
+  });
+  range.addEventListener('pointerup', () => {
+    if (armed) choose();
+    armed = false;
+  });
   range.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -256,8 +286,11 @@ function detailSection(k: Kit): HTMLElement {
     const stop = DETAIL_STOPS[at];
     if (stop) {
       const preset = PRESETS.find((p) => p.values.quality === stop.quality);
-      // Typical sizes were measured with balanced effort.
-      const size = preset && s.effort === 'balanced' ? ` · ${preset.typicalSize} per 24 MP photo` : '';
+      // Typical sizes were measured with balanced effort and standard progressive.
+      const size =
+        preset && s.effort === 'balanced' && s.progressive === 'standard'
+          ? ` · ${preset.typicalSize} per 24 MP photo`
+          : '';
       range.title = stopMeta(stop);
       range.setAttribute('aria-valuetext', `${stop.label}, ${stopMeta(stop)}`);
       setText(hint, `${stop.label} · ${stopMeta(stop)}${size}`);
@@ -291,17 +324,13 @@ function detailSection(k: Kit): HTMLElement {
   );
 }
 
-function customLine(k: Kit, describe: () => string | null): HTMLElement {
-  const el = h('p', { class: 'custom-line', 'aria-live': 'polite' });
-  k.onSync(() => {
-    const d = describe();
-    el.hidden = d === null;
-    setText(el, d ?? '');
-  });
-  return el;
-}
-
 export function photographerView(k: Kit): HTMLElement {
+  const speedCustom = h('p', { class: 'custom-line', 'aria-live': 'polite' });
+  k.onSync(() => {
+    const s = k.st();
+    speedCustom.hidden = detectSpeed(s) !== 'custom';
+    setText(speedCustom, `Custom (${s.effort} effort · ${s.progressive} progressive, set under Expert)`);
+  });
   const speed = h(
     'section',
     { class: 'sec' },
@@ -316,12 +345,7 @@ export function photographerView(k: Kit): HTMLElement {
       (v) => k.setS(applySpeed(k.st(), v)),
       { visibleLegend: false },
     ),
-    customLine(k, () => {
-      const s = k.st();
-      return detectSpeed(s) === 'custom'
-        ? `Custom (${s.effort} effort · ${s.progressive} progressive, set under Expert)`
-        : null;
-    }),
+    speedCustom,
   );
 
   const color = h(

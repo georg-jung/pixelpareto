@@ -128,7 +128,7 @@ SSIMULACRA2 slightly *favors* 4:2:0: ~2.6% fewer bits at equal score
 stronger evidence for chroma artifacts, the metric difference is small, and
 the failure mode of 4:2:0 (color bleeding on fine saturated edges) is what
 photographers notice. Users who prefer smaller files choose 4:2:0 or the
-Compact preset. Content-adaptive rules were not adopted: no published,
+Smaller files preset (Q78, where automatic chroma gives 4:2:0). Content-adaptive rules were not adopted: no published,
 validated rule exists for JPEG.
 
 ## 5. Encoder effort and presets

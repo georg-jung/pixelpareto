@@ -95,6 +95,8 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   await expect(page.locator('.fact-main .fact-n')).toHaveText('0');
   await expect(page.getByText('Every source image in this folder already has its JPEG')).toBeVisible();
   await expect(page.getByText('To convert them again, choose Replace')).toBeVisible();
+  // Simple does not show the choice: the message says where it is.
+  await expect(page.locator('.plan-empty')).toContainText('under Photographer → "Existing JPEGs"');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
 
   await setStoredPrefs(page, { existingPolicy: 'keepBoth' });
@@ -378,4 +380,34 @@ test('metadata of a Lightroom-style TIFF survives, GPS and place names do not', 
   await expect(detail).toContainText('GPS location');
   await expect(detail).toContainText(/Location\s*removed/);
   await expect(detail).toContainText('ProPhoto RGB');
+});
+
+test('Minimal photo information keeps creator and copyright but no capture data', async ({ page }) => {
+  const fixture = readFileSync(
+    fileURLToPath(new URL('../../../crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif', import.meta.url)),
+  );
+  // The fixture has capture data and camera names to lose.
+  expect(fixture.includes('2024:06:01')).toBe(true);
+  expect(fixture.includes('Fictional Optics')).toBe(true);
+
+  await gotoApp(page);
+  await setLevel(page, 'Photographer');
+  await page.getByRole('group', { name: 'Photo information' }).getByText('Minimal', { exact: true }).click();
+  await writeFolder(page, 'minimal', [{ path: 'lr.tif', base64: fixture.toString('base64') }]);
+  await openFolder(page, 'minimal');
+  await startAndFinish(page);
+
+  const jpeg = await readBytes(page, 'minimal', 'lr.jpg');
+  const exif = jpegExif(jpeg);
+  expect(exif?.ascii(TAG.Artist)).toBe('Erika Example');
+  expect(exif?.ascii(TAG.Copyright)).toBe('(c) 2024 Erika Example');
+  expect(exif?.tags.has(TAG.Make)).toBe(false);
+  expect(exif?.tags.has(TAG.GpsIfd)).toBe(false);
+  const text = Buffer.from(jpeg).toString('latin1');
+  expect(text).toContain('<dc:rights>'); // XMP with copyright only
+  expect(text).toContain('ICC_PROFILE');
+  // No capture date (Exif or XMP), camera, lens, keywords or title.
+  for (const gone of ['2024:06:01', '2024-06-01', 'Fictional', 'lighthouse', 'Lighthouse at dusk']) {
+    expect(text).not.toContain(gone);
+  }
 });

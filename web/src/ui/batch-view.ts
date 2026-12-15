@@ -13,6 +13,7 @@ import { type Child, h, replace, setAttr, setText } from './dom';
 import * as fmt from './format';
 import { lightroomNote, lightroomSteps } from './lightroom';
 import { frontierFigure } from './logo';
+import { existingJpegsPlace } from './settings-levels';
 
 export interface BatchViewDeps {
   ctrl: BatchController;
@@ -219,6 +220,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
     // Everything was skipped (only Skip skips): keep Start visible, disabled, and point to Replace.
     const allSkipped = !!s && s.toConvert === 0 && s.alreadyConverted > 0;
     const settingsLine = h('p', { class: 'settings-line mono' });
+    // Updated with the level (Simple does not show the existing-JPEGs choice).
+    const emptyText = h('span');
     const el = h(
       'section',
       { class: 'phase panel plan', 'aria-labelledby': 'plan-h' },
@@ -231,7 +234,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             'p',
             { class: 'plan-empty' },
             allSkipped
-              ? 'Every source image in this folder already has its JPEG. To convert them again, choose Replace under "Existing JPEGs" in the settings.'
+              ? emptyText
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
@@ -249,6 +252,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
       el,
       update() {
         setText(settingsLine, deps.settingsSummary());
+        setText(
+          emptyText,
+          `Every source image in this folder already has its JPEG. To convert them again, choose Replace ${existingJpegsPlace(deps.level())} in the settings.`,
+        );
         const starting = ctrl.phase === 'starting';
         startBtn.disabled = !!nothing || starting;
         changeBtn.disabled = starting;
@@ -601,13 +608,16 @@ export function batchView(deps: BatchViewDeps): BatchView {
       case 'paused':
       case 'cancelling':
         return { key: 'progress', make: progressView };
-      // The level is part of the key: switching it rebuilds the summary.
+      // How much the summary shows is part of the key: switching between
+      // brief (Simple, Photographer) and Expert rebuilds it.
       case 'finished':
-        return { key: `finished:${deps.level()}`, make: () => summaryView(false) };
+        return { key: `finished:${summaryKind()}`, make: () => summaryView(false) };
       case 'cancelled':
-        return { key: `cancelled:${deps.level()}`, make: () => summaryView(true) };
+        return { key: `cancelled:${summaryKind()}`, make: () => summaryView(true) };
     }
   }
+
+  const summaryKind = () => (deps.level() === 'expert' ? 'expert' : 'brief');
 
   let lastPhase: Phase | null = null;
   let lastSummary: unknown = null;
@@ -621,7 +631,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       const hadFocus = slot.contains(document.activeElement) || document.activeElement === document.body;
       replace(slot, view.el);
       current = { key: g.key, view };
-      if (hadFocus && g.key !== 'empty' && g.key !== 'scanning') {
+      // A summary rebuilt for a level switch keeps the focus where it is.
+      const levelOnly = phase === lastPhase && (phase === 'finished' || phase === 'cancelled');
+      if (hadFocus && !levelOnly && g.key !== 'empty' && g.key !== 'scanning') {
         // Keep keyboard users oriented: focus the main action of the new view.
         (
           (view.el.querySelector('.btn-primary:not([disabled])') ??

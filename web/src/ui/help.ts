@@ -235,7 +235,10 @@ export const HELP: Record<string, HelpTopic> = {
         'ul',
         null,
         li(b('90'), ' — very hard to tell from the original at normal viewing.'),
-        li(b('83–87'), ' is what real Lightroom exports at quality 90 typically score.'),
+        li(
+          b('≈82'),
+          ' — the median of real 24 MP Lightroom exports at the default quality 87 (Balanced); quality 95 scores ≈87.',
+        ),
       ),
       p(
         'If no attempt reaches the target, the one with the highest score is kept and the file is flagged with a warning.',

@@ -38,12 +38,13 @@ follow their container switches as before.
 | Container | Fields |
 |-----------|--------|
 | EXIF IFD0 | Artist (0x013B), Copyright (0x8298) |
-| XMP | `dc:creator`, `dc:rights`, all of `xmpRights:*` (`http://ns.adobe.com/xap/1.0/rights/`: Marked, Owner, UsageTerms, WebStatement, Certificate), all of `plus:*` (PLUS licensing, `http://ns.useplus.org/ldf/xmp/1.0/`: copyright owner, image creator, licensor, releases), `Iptc4xmpCore:CreatorContactInfo`, `photoshop:Credit`, `photoshop:Source`, `photoshop:AuthorsPosition` |
-| IPTC-IIM | 2:80 By-line, 2:85 By-line Title, 2:110 Credit, 2:115 Source, 2:116 Copyright Notice |
+| XMP | `dc:creator`, `dc:rights`, all of `xmpRights:*` (`http://ns.adobe.com/xap/1.0/rights/`: Marked, Owner, UsageTerms, WebStatement, Certificate), all of `plus:*` (PLUS licensing, `http://ns.useplus.org/ldf/xmp/1.0/`: copyright owner, image creator, licensor, releases), all of `cc:*` (Creative Commons, `http://creativecommons.org/ns#`: license, attribution name and URL, ...), `Iptc4xmpCore:CreatorContactInfo`, `photoshop:Credit`, `photoshop:Source`, `photoshop:AuthorsPosition`, `tiff:Artist`, `tiff:Copyright` (the Exif mirrors), `exifEX:Photographer`, `xmpDM:artist`, `xmpDM:copyright` |
+| IPTC-IIM | 2:80 By-line, 2:85 By-line Title, 2:110 Credit, 2:115 Source, 2:116 Copyright Notice, 2:118 Contact (like `CreatorContactInfo`) |
 
-- PLUS is added to the requested list because IPTC Extension stores the
-  copyright owner, image creator and licensor there; with the switch off a
-  creator's name must not survive in it.
+- PLUS and Creative Commons hold the copyright owner, image creator,
+  licensor and license; with the switch off a creator's name must not
+  survive in them. `exifEX:Photographer` is creator data, not camera data:
+  it stays with `exif = false` and `copyright = true`.
 - With `exif = false` and `copyright = true`, an Exif block with only
   Artist/Copyright is written, plus what every block gets (Orientation 1,
   YCbCrPositioning, Exif IFD with versions, ComponentsConfiguration,
@@ -66,9 +67,12 @@ follow their container switches as before.
   camera owner; location rules still apply everywhere.
 - Report: "Copyright" in `written` when any of these fields was written;
   in `removed` when the source had some and `copyright` is off. "EXIF",
-  "XMP" and "IPTC" refer to the rest: "EXIF" is not written for an Exif
-  block that holds only creator and copyright, and is listed as removed
-  only when the source had EXIF beyond Artist/Copyright.
+  "XMP" and "IPTC" refer to the rest: each is in `written` only when
+  something other than creator, copyright, print resolution and generated
+  structure was written to that container, and in `removed` only when its
+  switch is off and the source had such other content (unparsable XMP or
+  IPTC counts). A container holding only creator and copyright is reported
+  as "Copyright" alone. An XMP packet with no property left is not written.
 
 ## Reading (`tiff_structure.rs`)
 
@@ -163,8 +167,10 @@ of untouched properties, formatting and comments. The output has a fresh
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |
 | `copyright = false` | Remove the creator and copyright properties (see above). |
 | `xmp = false` | Remove every other property; omit the packet unless a copyright property remains. |
+| Always | Omit a packet in which no property remains. |
 
-The packet must fit in one APP1 segment (65 502 bytes). If it is larger,
+The packet must fit in one APP1 segment (65 502 bytes). If it is larger
+and edit history was kept (`xmp` and `edit_history` on, history present),
 the filter retries without edit history and warns. If it is still too
 large, XMP is omitted with a warning. The final packet must parse through
 EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
@@ -182,9 +188,9 @@ following datasets can survive, in their original order.
 |--------|----------|
 | 1 | 90 (CodedCharacterSet) |
 | 2 | 0 (record version) |
-| 2, only with `iptc` | 5, 15, 20, 25, 40, 55, 60, 62, 63, 103, 105, 118, 120, 122 |
+| 2, only with `iptc` | 5, 15, 20, 25, 40, 55, 60, 62, 63, 103, 105, 120, 122 |
 | 2, only with `iptc` and `location` | 90, 92, 95, 100, 101 |
-| 2, only with `copyright` | 80, 85, 110, 115, 116 |
+| 2, only with `copyright` | 80, 85, 110, 115, 116, 118 |
 
 Object preview format, version and data (2:200–202) are always discarded
 because the embedded image can contain its own GPS and other private data.

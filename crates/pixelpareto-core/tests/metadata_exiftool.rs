@@ -546,6 +546,13 @@ fn rights_fixture(et: &str, name: &str) -> PathBuf {
             "-IPTC:By-lineTitle=Photographer",
             "-IPTC:Credit=Example Agency",
             "-IPTC:Source=Example Archive",
+            "-IPTC:Contact=erika@example.com",
+            "-XMP-tiff:Artist=Erika Example",
+            "-XMP-tiff:Copyright=(c) 2024 Erika Example",
+            "-XMP-exifEX:Photographer=Erika Example",
+            "-XMP-xmpDM:Artist=Erika Example",
+            "-XMP-xmpDM:Copyright=(c) 2024 Erika Example",
+            "-XMP-cc:AttributionName=Erika Example",
         ])
         .arg(&path)
         .status()
@@ -555,7 +562,14 @@ fn rights_fixture(et: &str, name: &str) -> PathBuf {
 }
 
 /// Every creator and copyright field of [`rights_fixture`], as exiftool names them.
-const RIGHTS: [(&str, &str); 17] = [
+const RIGHTS: [(&str, &str); 24] = [
+    ("IPTC:Contact", "erika@example.com"),
+    ("XMP-tiff:Artist", "Erika Example"),
+    ("XMP-tiff:Copyright", "(c) 2024 Erika Example"),
+    ("XMP-exifEX:Photographer", "Erika Example"),
+    ("XMP-xmpDM:Artist", "Erika Example"),
+    ("XMP-xmpDM:Copyright", "(c) 2024 Erika Example"),
+    ("XMP-cc:AttributionName", "Erika Example"),
     ("IFD0:Artist", "Erika Example"),
     ("IFD0:Copyright", "(c) 2024 Erika Example"),
     ("XMP-dc:Creator", "Erika Example"),
@@ -663,6 +677,7 @@ fn copyright_off_removes_creator_and_rights_from_every_container() {
             |k| {
                 k.starts_with("XMP-xmpRights:")
                     || k.starts_with("XMP-plus:")
+                    || k.starts_with("XMP-cc:")
                     || k.starts_with("XMP-iptcCore:Creator")
                     || matches!(k, "IPTC:Source" | "IPTC:Credit" | "XMP-photoshop:Source")
             },

@@ -56,4 +56,11 @@ export function jpegExif(jpeg: Uint8Array): Ifd | null {
   return seg ? readIfd0(seg.data.subarray(6)) : null;
 }
 
-export const TAG = { Make: 0x010f, Model: 0x0110, ExifIfd: 0x8769, GpsIfd: 0x8825 } as const;
+export const TAG = {
+  Make: 0x010f,
+  Model: 0x0110,
+  Artist: 0x013b,
+  Copyright: 0x8298,
+  ExifIfd: 0x8769,
+  GpsIfd: 0x8825,
+} as const;

@@ -107,7 +107,7 @@ export function presetName(s: Settings): string {
 
 /** Encoder values of the preset; metadata, color and measurement stay. Target mode turns off. */
 export function applyPreset(s: Settings, id: PresetId): Settings {
-  return { ...s, ...presetById(id).values, targetSsimulacra2: null, metadata: { ...s.metadata } };
+  return { ...s, ...presetById(id).values, targetSsimulacra2: null };
 }
 
 /**

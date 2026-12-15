@@ -187,7 +187,8 @@ pub fn prepare(
         copyright_written |= built.copyright_written;
         if let Some(tiff) = built.tiff {
             p.exif = Some(tiff);
-            if settings.exif {
+            // "EXIF" means more than creator, copyright and structure.
+            if built.exif_written {
                 written.add("EXIF");
             }
             if built.resolution_written {
@@ -248,8 +249,10 @@ pub fn prepare(
             p.xmp = Some(packet);
             location_written |= r.gps_written;
             copyright_written |= r.copyright_written;
-            if settings.xmp {
+            if r.other_written {
                 written.add("XMP");
+            }
+            if settings.xmp {
                 if r.removed.location_names {
                     removed.add(LABEL_LOCATION_NAMES);
                 }
@@ -261,16 +264,14 @@ pub fn prepare(
                 }
             }
         }
-        if !settings.xmp {
+        // Unparsable XMP counts as content the switch would have dropped.
+        if !settings.xmp && (r.found.other || !r.parsed) {
             removed.add("XMP");
         }
     }
 
     // IPTC.
     if let Some(iim) = &source.iptc {
-        if !settings.iptc {
-            removed.add("IPTC");
-        }
         let policy = iptc::IptcPolicy {
             iptc: settings.iptc,
             location: settings.location,
@@ -279,6 +280,9 @@ pub fn prepare(
         match iptc::filter(iim, &policy) {
             Ok(f) => {
                 copyright_found |= f.had_copyright;
+                if !settings.iptc && f.had_other {
+                    removed.add("IPTC");
+                }
                 if settings.iptc && f.removed_preview {
                     removed.add("IPTC preview");
                 }
@@ -292,7 +296,7 @@ pub fn prepare(
                     Some(r) => {
                         p.iptc = Some(r);
                         copyright_written |= f.copyright_written;
-                        if settings.iptc {
+                        if f.other_written {
                             written.add("IPTC");
                         }
                     }
@@ -300,12 +304,16 @@ pub fn prepare(
                 }
             }
             // Damaged data only matters when something would have been kept.
-            Err(problem) if settings.iptc || settings.copyright => {
-                warnings.push(format!(
-                    "IPTC data is damaged ({problem}); IPTC not written"
-                ));
+            Err(problem) => {
+                if !settings.iptc {
+                    removed.add("IPTC");
+                }
+                if settings.iptc || settings.copyright {
+                    warnings.push(format!(
+                        "IPTC data is damaged ({problem}); IPTC not written"
+                    ));
+                }
             }
-            Err(_) => {}
         }
     }
 
@@ -598,6 +606,67 @@ mod tests {
             assert_eq!(has(&p.xmp, b"Rating"), containers);
             assert_eq!(has(&p.iptc, b"lighthouse"), containers);
             assert_eq!(r.capture_time.is_some(), containers);
+        }
+    }
+
+    /// A container that holds only creator and copyright is reported as
+    /// "Copyright", never as the container, whatever the switches say.
+    #[test]
+    fn copyright_only_containers_are_reported_as_copyright() {
+        let b = TiffBuilder::new(ByteOrder::LittleEndian);
+        let exif = SourceMetadata::from_tiff(&b.build(
+            &[b.ascii(exif_writer::TAG_ARTIST, "Erika Example")],
+            None,
+            None,
+            None,
+        ))
+        .unwrap();
+        let xmp = SourceMetadata {
+            xmp: Some(br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:rights><rdf:Alt><rdf:li xml:lang="x-default">(c) Erika Example</rdf:li></rdf:Alt></dc:rights></rdf:Description></rdf:RDF></x:xmpmeta>"#.to_vec()),
+            ..Default::default()
+        };
+        let iptc = SourceMetadata {
+            iptc: Some(
+                [
+                    iptc::dataset(1, 90, b"\x1b%G"),
+                    iptc::dataset(2, 0, &[0, 4]),
+                    iptc::dataset(2, 116, b"(c) Erika Example"),
+                ]
+                .concat(),
+            ),
+            ..Default::default()
+        };
+        for (name, src) in [("exif", &exif), ("xmp", &xmp), ("iptc", &iptc)] {
+            for container in [true, false] {
+                for copyright in [true, false] {
+                    let mut s = MetadataSettings {
+                        copyright,
+                        ..Default::default()
+                    };
+                    match name {
+                        "exif" => s.exif = container,
+                        "xmp" => s.xmp = container,
+                        _ => s.iptc = container,
+                    }
+                    let p = prepare(src, &s, &FACTS);
+                    let r = &p.report;
+                    let case = format!("{name} {container} {copyright}");
+                    if copyright {
+                        assert_eq!(r.written, ["Copyright"], "{case}");
+                        assert!(r.removed.is_empty(), "{case}: {:?}", r.removed);
+                    } else {
+                        assert!(r.written.is_empty(), "{case}: {:?}", r.written);
+                        assert_eq!(r.removed, ["Copyright"], "{case}");
+                    }
+                    let segment = match name {
+                        "exif" => &p.exif,
+                        "xmp" => &p.xmp,
+                        _ => &p.iptc,
+                    };
+                    assert_eq!(segment.is_some(), copyright, "{case}");
+                    assert!(r.warnings.is_empty(), "{case}: {:?}", r.warnings);
+                }
+            }
         }
     }
 

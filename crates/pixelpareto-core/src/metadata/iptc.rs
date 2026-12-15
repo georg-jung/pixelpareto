@@ -12,8 +12,9 @@
 pub const LOCATION_DATASETS: [u8; 7] = [26, 27, 90, 92, 95, 100, 101];
 
 /// Creator and copyright datasets (record 2), the "copyright" switch:
-/// By-line, By-line Title, Credit, Source and Copyright Notice.
-pub const COPYRIGHT_DATASETS: [u8; 5] = [80, 85, 110, 115, 116];
+/// By-line, By-line Title, Credit, Source, Copyright Notice and Contact
+/// (like `Iptc4xmpCore:CreatorContactInfo` in XMP).
+pub const COPYRIGHT_DATASETS: [u8; 6] = [80, 85, 110, 115, 116, 118];
 
 /// Photoshop image resource ID that holds IPTC-IIM.
 pub const IRB_IPTC: u16 = 0x0404;
@@ -92,6 +93,11 @@ pub struct Filtered {
     pub had_copyright: bool,
     /// Creator or copyright datasets were written.
     pub copyright_written: bool,
+    /// The source had other datasets with content (anything but markers
+    /// and creator/copyright).
+    pub had_other: bool,
+    /// Other datasets with content were written.
+    pub other_written: bool,
 }
 
 /// Keep only descriptive datasets and their encoding/version markers.
@@ -102,6 +108,10 @@ pub fn filter(iim: &[u8], policy: &IptcPolicy) -> Result<Filtered, String> {
     let is_copyright = |d: &Dataset| d.record == 2 && COPYRIGHT_DATASETS.contains(&d.dataset);
     let had_location = datasets.iter().any(is_location);
     let had_copyright = datasets.iter().any(is_copyright);
+    let is_marker = |d: &Dataset| d.record == 1 || (d.record == 2 && d.dataset == 0);
+    let is_other = |d: &Dataset| !is_marker(d) && !is_copyright(d);
+    let had_other = datasets.iter().any(is_other);
+    let mut other_written = false;
     let mut out = Vec::with_capacity(iim.len());
     let mut has_content = false;
     let mut copyright_written = false;
@@ -112,10 +122,8 @@ pub fn filter(iim: &[u8], policy: &IptcPolicy) -> Result<Filtered, String> {
             // Coded character set and record version: needed to read
             // whatever else is kept.
             (1, 90) | (2, 0) => true,
-            (2, 80 | 85 | 110 | 115 | 116) => policy.copyright,
-            (2, 5 | 15 | 20 | 25 | 40 | 55 | 60 | 62 | 63 | 103 | 105 | 118 | 120 | 122) => {
-                policy.iptc
-            }
+            (2, 80 | 85 | 110 | 115 | 116 | 118) => policy.copyright,
+            (2, 5 | 15 | 20 | 25 | 40 | 55 | 60 | 62 | 63 | 103 | 105 | 120 | 122) => policy.iptc,
             (2, 90 | 92 | 95 | 100 | 101) => policy.iptc && policy.location,
             (2, 200..=202) => {
                 removed_preview = true;
@@ -131,6 +139,7 @@ pub fn filter(iim: &[u8], policy: &IptcPolicy) -> Result<Filtered, String> {
         if d.record == 2 && d.dataset != 0 {
             has_content = true;
             copyright_written |= is_copyright(d);
+            other_written |= is_other(d);
         }
         out.extend([0x1C, d.record, d.dataset]);
         out.extend((d.data.len() as u16).to_be_bytes());
@@ -143,6 +152,8 @@ pub fn filter(iim: &[u8], policy: &IptcPolicy) -> Result<Filtered, String> {
         removed_preview,
         had_copyright,
         copyright_written,
+        had_other,
+        other_written,
     })
 }
 
@@ -309,6 +320,7 @@ mod tests {
         });
         assert_eq!(ids, [(1, 90), (2, 0), (2, 80), (2, 116)]);
         assert!(f.had_copyright && f.copyright_written);
+        assert!(f.had_other && !f.other_written);
         // IPTC on, copyright off: everything else, no By-line or notice.
         let (ids, f) = kept(IptcPolicy {
             copyright: false,
@@ -327,7 +339,7 @@ mod tests {
             copyright: false,
         });
         assert!(ids.is_empty() && f.records.is_none());
-        // All five copyright datasets.
+        // All six copyright datasets.
         let all = [
             dataset(2, 25, b"keyword"),
             dataset(2, 80, b"Erika Example"),
@@ -348,8 +360,7 @@ mod tests {
         )
         .unwrap();
         let keyword = dataset(2, 25, b"keyword").len();
-        let contact = dataset(2, 118, b"contact").len();
-        assert_eq!(f.records.unwrap(), all[keyword..all.len() - contact]);
+        assert_eq!(f.records.unwrap(), all[keyword..]);
         let f = filter(
             &all,
             &IptcPolicy {
@@ -358,10 +369,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(
-            f.records.unwrap(),
-            [dataset(2, 25, b"keyword"), dataset(2, 118, b"contact")].concat()
-        );
+        assert_eq!(f.records.unwrap(), dataset(2, 25, b"keyword"));
     }
 
     #[test]

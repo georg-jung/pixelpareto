@@ -18,6 +18,14 @@ test('settings persist across reloads, never include file names, and reset', asy
     .filter({ hasText: /^4:2:2$/ })
     .click();
   await page.getByRole('switch', { name: 'GPS location' }).check();
+  // GPS without EXIF: a hint, no automatic change.
+  const gpsHint = page.locator('.warn-hint:visible');
+  await expect(gpsHint).toHaveCount(0);
+  await page.getByRole('switch', { name: 'Camera & capture EXIF' }).uncheck();
+  await expect(gpsHint).toHaveText('GPS coordinates need camera & capture data (EXIF), which is off.');
+  await expect(page.getByRole('switch', { name: 'GPS location' })).toBeChecked();
+  await page.getByRole('switch', { name: 'Camera & capture EXIF' }).check();
+  await expect(gpsHint).toHaveCount(0);
   await page
     .locator('label')
     .filter({ hasText: /^Keep both$/ })
@@ -146,9 +154,10 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await page.locator('.choice').filter({ hasText: 'Higher quality' }).click();
   await expect(line).toContainText('Higher quality · Q95 · 4:4:4');
 
-  // Customize → Photographer, on the stop that equals the preset.
+  // Customize → Photographer (focus follows), on the stop that equals the preset.
   await page.getByRole('button', { name: 'Customize settings' }).click();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
+  await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeFocused();
   const detail = page.getByRole('slider', { name: 'How much detail?' });
   await expect(detail).toHaveAttribute('aria-valuetext', 'Very high, Quality 95 · 4:4:4');
   await detail.press('ArrowLeft');
@@ -216,6 +225,10 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   await expect(detail).toHaveValue('2'); // nearest stop: Balanced (Q87)
   await expect(detail).toHaveAttribute('aria-valuetext', 'Custom (Q88 · 4:2:2)');
   await expect(detail).toHaveAccessibleDescription('Custom (Q88 · 4:2:2). Move the slider to choose a stop.');
+  // A right-click on the resting slider chooses nothing.
+  await detail.click({ button: 'right' });
+  await page.keyboard.press('Escape');
+  expect((await storedDoc(page)).settings).toEqual(original);
   await setLevel(page, 'Expert');
   expect((await storedDoc(page)).settings).toEqual(original);
 
@@ -287,7 +300,7 @@ test('a version-1 document with the old defaults opens in Simple, shown as Custo
   await expect(page.getByRole('radio', { name: 'Simple' })).toBeChecked();
   const custom = page.getByRole('radio', { name: 'Custom', exact: true });
   await expect(custom).toBeChecked();
-  await expect(custom).toHaveAccessibleDescription('Q90 · automatic chroma (earlier default)');
+  await expect(custom).toHaveAccessibleDescription('Q90 · automatic chroma');
   // Presets stay selectable; then the Custom entry goes away.
   await page.locator('.choice').filter({ hasText: 'Balanced' }).click();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();

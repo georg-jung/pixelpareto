@@ -1560,7 +1560,8 @@ fieldset {
 }
 
 .range {
-  --fill: 90%;
+  /* Until the script sets it: the Balanced preset (Q87). */
+  --fill: 87%;
   flex: 1;
   height: 28px;
   margin: 0;
@@ -1568,6 +1569,11 @@ fieldset {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
+}
+
+/* The detail slider rests on Balanced (stop 2 of 0–5) until the script sets it. */
+.range.detail-range {
+  --fill: 40%;
 }
 
 .range::-webkit-slider-runnable-track {
@@ -1667,6 +1673,10 @@ fieldset {
   margin-top: 8px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.warn-hint {
+  color: var(--text);
 }
 
 .hint:empty {

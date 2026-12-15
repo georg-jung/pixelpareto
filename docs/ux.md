@@ -14,7 +14,8 @@ which controls and result details are shown.
 
 **Rule: switching levels never changes settings.** A simpler level that
 cannot express the current settings shows them as **Custom** with a short
-description (e.g. "Q88 · 4:4:4 · Fast · quality check on") instead of
+description (e.g. "Q88 · 4:4:4 · Fast"; active hidden settings such as the
+quality check are named in a separate line) instead of
 snapping them to a preset. Only an explicit choice (a preset, a slider
 position, Reset) changes settings.
 
@@ -31,21 +32,25 @@ Shows only:
   and a typical size per 24 MP photo (from docs/benchmarks.md, static text):
   *Smaller files*, *Balanced* (default, "Recommended"), *Higher quality*.
   Settings that match no preset add a fourth, selected entry *Custom* with
-  a short description ("Q88 · 4:4:4 · Fast", or "Q90 · automatic chroma
-  (earlier default)" for the defaults before presets); choosing a preset
+  a short description ("Q88 · 4:4:4 · Fast", or "Q90 · automatic chroma"
+  for the defaults before presets); choosing a preset
   replaces it. Each radio is named by the preset alone; size and purpose
   are its description.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings; a combination other than
   Photography (with or without GPS) or Personal library shows "Custom
-  photo information".
+  photo information". With GPS on and EXIF off (which carries the
+  coordinates), a hint says so here and in Expert; nothing changes by
+  itself.
 - **Output** line: "Full resolution · next to the originals · existing
   JPEGs: Skip" (the policy and subfolder controls live in Photographer).
 - **Compare quality on one of your photos…** (opens the existing comparison
   view; enabled once a folder with images is open). The comparison has
   three preset buttons (Smaller files / Balanced / Higher quality) to flip
   between the presets on that photo; "Apply to batch" takes the choice.
-- Customize settings → Photographer.
+- Customize settings → Photographer (focus moves to its level radio).
+- Messages that point to the existing-JPEGs choice say "under Photographer
+  → Existing JPEGs" while the level is Simple.
 
 Hidden settings that slow things down or change results (quality check,
 target mode) are mentioned in one line with a way to turn them off
@@ -152,8 +157,7 @@ Stored preferences move from version 1 to 2 (same localStorage key):
   new preset, or are exactly the old defaults (quality 90, chroma auto,
   standard progressive, balanced effort, AQ on), with color preserved,
   default metadata, measurement off and no target starts in Simple; the
-  old defaults show there as "Custom · Q90 · automatic chroma (earlier
-  default)". Fields missing from a version-1 document take those old
+  old defaults show there as "Custom · Q90 · automatic chroma". Fields missing from a version-1 document take those old
   defaults. A newer version is read field by field. Anyone else
   starts in Expert, where their choices are visible. New users start in
   Simple.

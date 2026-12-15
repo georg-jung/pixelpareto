@@ -31,6 +31,7 @@ import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setAttr, setText } from './dom';
 import {
+  gpsNeedsExifHint,
   hiddenNote,
   type Kit,
   POLICY_LABEL,
@@ -68,7 +69,7 @@ export interface SettingsPanel {
 
 export function qualityHint(q: number): string {
   if (q >= 95) return 'Very high quality, for close scrutiny and printing.';
-  if (q >= 88) return 'High quality: differences show only on close inspection.';
+  if (q >= 87) return 'High quality: differences show only on close inspection.';
   if (q >= 75) return 'Good quality; fine artifacts visible under scrutiny.';
   return 'Artifacts likely in smooth areas such as skies.';
 }
@@ -156,7 +157,10 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     pf,
     setS: (s) => deps.setSettings(s),
     updS,
-    setLevel: (level) => updP({ level }),
+    setLevel: (level) => {
+      updP({ level });
+      levelSwitch.querySelector<HTMLInputElement>(`input[value="${level}"]`)?.focus();
+    },
     onSync: (f) => syncers.push(f),
     downloads: deps.downloads,
     sectionHead,
@@ -387,6 +391,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         'GPS location',
         'Off: coordinates and place fields are removed (not places typed into captions or keywords).',
       ),
+      gpsNeedsExifHint(kit),
       md('xmp', 'XMP (title, keywords, rating)'),
       md('editHistory', 'Edit history (Lightroom develop settings)'),
       md('iptc', 'IPTC'),

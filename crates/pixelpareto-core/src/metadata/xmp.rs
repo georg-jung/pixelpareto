@@ -43,6 +43,8 @@ pub mod ns {
     pub const XMP_RIGHTS: &[u8] = b"http://ns.adobe.com/xap/1.0/rights/";
     /// PLUS licensing (IPTC Extension: copyright owner, image creator, licensor).
     pub const PLUS: &[u8] = b"http://ns.useplus.org/ldf/xmp/1.0/";
+    /// Creative Commons rights expression (`cc:license`, `cc:attributionName`, ...).
+    pub const CC: &[u8] = b"http://creativecommons.org/ns#";
     pub const XMP_META: &[u8] = b"adobe:ns:meta/";
     pub const XML: &[u8] = b"http://www.w3.org/XML/1998/namespace";
 }
@@ -55,8 +57,9 @@ pub struct XmpPolicy {
     /// `copyright`), or is not written.
     pub xmp: bool,
     /// Creator and copyright properties (`dc:creator`, `dc:rights`,
-    /// `xmpRights:*`, `plus:*`, `Iptc4xmpCore:CreatorContactInfo`,
-    /// `photoshop:Credit/Source/AuthorsPosition`), whatever `xmp` says.
+    /// `xmpRights:*`, `plus:*`, `cc:*`, `Iptc4xmpCore:CreatorContactInfo`,
+    /// `photoshop:Credit/Source/AuthorsPosition`, `tiff:Artist/Copyright`,
+    /// `exifEX:Photographer`, `xmpDM:artist/copyright`), whatever `xmp` says.
     pub copyright: bool,
     /// Camera/capture mirrors (`tiff:Make/Model`, `exif:*`, `exifEX:*`, `aux:*`).
     pub exif: bool,
@@ -84,6 +87,8 @@ pub struct Categories {
     pub camera: bool,
     /// Creator and copyright properties.
     pub copyright: bool,
+    /// Any other property (what the `xmp` switch decides).
+    pub other: bool,
 }
 
 /// Outcome of [`filter`].
@@ -99,6 +104,10 @@ pub struct XmpResult {
     pub gps_written: bool,
     /// The written packet contains a creator or copyright property.
     pub copyright_written: bool,
+    /// The written packet contains another property.
+    pub other_written: bool,
+    /// The source packet could be parsed (`found` is valid).
+    pub parsed: bool,
     pub warnings: Vec<String>,
 }
 
@@ -225,8 +234,12 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
     c.color_space = is(ns::EXIF, &[b"ColorSpace"]);
     c.format = is(ns::DC, &[b"format"]);
     c.copyright = is(ns::DC, &[b"creator", b"rights"])
+        || is(ns::TIFF, &[b"Artist", b"Copyright"])
+        || is(ns::EXIF_EX, &[b"Photographer"])
+        || is(ns::XMP_DM, &[b"artist", b"copyright"])
         || ns == ns::XMP_RIGHTS
         || ns == ns::PLUS
+        || ns == ns::CC
         || is(ns::IPTC_CORE, &[b"CreatorContactInfo"])
         || is(ns::PHOTOSHOP, &[b"Credit", b"Source", b"AuthorsPosition"]);
     c
@@ -308,6 +321,8 @@ struct Stats {
     longitude: bool,
     /// A creator or copyright property survives.
     kept_copyright: bool,
+    /// Another property survives.
+    kept_other: bool,
 }
 
 impl Stats {
@@ -321,14 +336,17 @@ impl Stats {
             None => false,
         };
         // The name rule for camera owners must not catch rights holders
-        // (`plus:CopyrightOwnerName`): creator and copyright properties
-        // follow the copyright switch alone.
+        // (`plus:CopyrightOwnerName`), and `exifEX:Photographer` is no
+        // camera data: creator and copyright properties follow the
+        // copyright switch alone.
         let c = Class {
             serial: c.serial && !copyright,
+            camera: c.camera && !copyright,
             ..c
         };
         let f = &mut self.found;
         f.copyright |= copyright;
+        f.other |= property == Some(false);
         self.latitude |= c.latitude;
         self.longitude |= c.longitude;
         f.gps = self.latitude && self.longitude;
@@ -357,6 +375,7 @@ impl Stats {
             return Action::Remove;
         }
         self.kept_copyright |= copyright;
+        self.kept_other |= property == Some(false);
         if c.orientation {
             Action::Set("1")
         } else if c.format {
@@ -692,9 +711,18 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
         }
     };
     result.found = stats.found;
+    result.parsed = true;
     let (mut body, mut stats) = (body, stats);
+    // Only creator and copyright could have survived, and there are none.
+    if !policy.xmp && !stats.kept_copyright {
+        return result;
+    }
     const OVERHEAD: usize = PACKET_HEADER.len() + PACKET_TRAILER.len();
-    if body.len() + OVERHEAD > MAX_XMP_PACKET && policy.edit_history {
+    if body.len() + OVERHEAD > MAX_XMP_PACKET
+        && policy.xmp
+        && policy.edit_history
+        && stats.found.history
+    {
         let stricter = XmpPolicy {
             edit_history: false,
             ..*policy
@@ -714,10 +742,6 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             }
         }
     }
-    if !policy.xmp && !stats.kept_copyright {
-        // Only creator and copyright could have been written: nothing to write.
-        return result;
-    }
     if body.len() + OVERHEAD > MAX_XMP_PACKET {
         result.warnings.push(format!(
             "XMP is {} KB even after filtering; a JPEG holds at most 64 KB: XMP not written",
@@ -735,9 +759,14 @@ pub fn filter(packet: &[u8], policy: &XmpPolicy) -> XmpResult {
             return result;
         }
     }
+    // No property survives: no packet, as with IPTC markers alone.
+    if !stats.kept_other && !stats.kept_copyright {
+        return result;
+    }
     result.removed = stats.removed;
     result.removed.gps = result.found.gps && !result.gps_written;
     result.copyright_written = stats.kept_copyright;
+    result.other_written = stats.kept_other;
     result.packet = Some(packet.into_bytes());
     result
 }
@@ -1027,13 +1056,16 @@ mod tests {
  xmlns:t="http://ns.adobe.com/tiff/1.0/" xmlns:e="http://ns.adobe.com/exif/1.0/">
  <rdf:Description {name}="old"><{name}>old</{name}></rdf:Description></rdf:RDF>"#
             );
+            // Nothing else is in the packet, so none is written.
             let r = filter(packet.as_bytes(), &ALL_ON);
-            assert!(
-                !String::from_utf8(r.packet.unwrap())
-                    .unwrap()
-                    .contains("old"),
-                "{name}"
+            assert!(r.packet.is_none() && r.warnings.is_empty(), "{name}");
+            let with_title = packet.replace(
+                "</rdf:Description>",
+                r#"<dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">t</dc:title></rdf:Description>"#,
             );
+            let r = filter(with_title.as_bytes(), &ALL_ON);
+            let out = String::from_utf8(r.packet.unwrap()).unwrap();
+            assert!(!out.contains("old") && out.contains("dc:title"), "{name}");
         }
     }
 
@@ -1062,9 +1094,15 @@ mod tests {
     #[test]
     fn trailing_nul_and_bom_are_tolerated() {
         let mut x = "\u{FEFF}".as_bytes().to_vec();
-        x.extend(b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>\0\0");
+        x.extend(b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"3\"/></rdf:RDF>\0\0");
         let r = filter(&x, &DEFAULTS);
         assert!(r.packet.is_some(), "{:?}", r.warnings);
+        // An empty packet is valid but not written.
+        let r = filter(
+            b"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>",
+            &DEFAULTS,
+        );
+        assert!(r.packet.is_none() && r.warnings.is_empty() && r.parsed);
     }
 
     fn big_packet(history_bytes: usize, other_bytes: usize) -> String {
@@ -1119,7 +1157,13 @@ mod tests {
    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
    xmlns:exif="http://ns.adobe.com/exif/1.0/"
    xmlns:v="urn:vendor"
-  r:Marked="True" ps:Credit="Example Agency" xmp:Rating="4" exif:ExposureTime="1/250">
+   xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+   xmlns:exifEX="http://cipa.jp/exif/1.0/"
+   xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/"
+   xmlns:cc="http://creativecommons.org/ns#"
+  r:Marked="True" ps:Credit="Example Agency" xmp:Rating="4" exif:ExposureTime="1/250"
+  tiff:Artist="Tiff Artist" tiff:Copyright="Tiff Copyright" exifEX:Photographer="Exif Photographer"
+  xmpDM:artist="DM Artist" xmpDM:copyright="DM Copyright" cc:attributionName="CC Name">
   <dc:creator><rdf:Seq><rdf:li>Erika Example</rdf:li></rdf:Seq></dc:creator>
   <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">(c) 2024 Erika Example</rdf:li></rdf:Alt></dc:rights>
   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Lighthouse</rdf:li></rdf:Alt></dc:title>
@@ -1134,7 +1178,13 @@ mod tests {
 </rdf:RDF></x:xmpmeta>"#;
 
     /// Every creator and rights value of [`RIGHTS`].
-    const RIGHTS_VALUES: [&str; 10] = [
+    const RIGHTS_VALUES: [&str; 16] = [
+        "Tiff Artist",
+        "Tiff Copyright",
+        "Exif Photographer",
+        "DM Artist",
+        "DM Copyright",
+        "CC Name",
         "r:Marked",
         "Example Agency",
         "Erika Example",
@@ -1189,6 +1239,24 @@ mod tests {
             assert!(check_well_formed(&out).is_ok());
             assert!(r.found.copyright && r.copyright_written && !r.removed.copyright);
         }
+    }
+
+    #[test]
+    fn photographer_is_copyright_not_camera_data() {
+        let r = filter(
+            RIGHTS.as_bytes(),
+            &XmpPolicy {
+                xmp: false,
+                exif: false,
+                ..ALL_ON
+            },
+        );
+        let out = String::from_utf8(r.packet.expect("packet")).unwrap();
+        assert!(
+            out.contains("Exif Photographer") && !out.contains("1/250"),
+            "{out}"
+        );
+        assert!(!r.removed.camera || !out.contains("exif:ExposureTime"));
     }
 
     #[test]
