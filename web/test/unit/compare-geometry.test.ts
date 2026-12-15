@@ -97,6 +97,10 @@ describe('comparison geometry', () => {
     const c2 = cropRect(clampView({ zoom: 1, cx: 6000, cy: 4500 }, big, huge), big, huge);
     expect(c2.w * c2.h).toBeLessThanOrEqual(MAX_RENDER_PIXELS);
     expect(c2.w).toBeGreaterThan(3000);
+    // Rounded margins must not push a crop over the limit (3600 × 2071 visible).
+    const edge = { w: 1800, h: 1035.5, dpr: 2 };
+    const c3 = cropRect(clampView({ zoom: 1, cx: 6000, cy: 4500 }, big, edge), big, edge);
+    expect(c3.w * c3.h).toBeLessThanOrEqual(MAX_RENDER_PIXELS);
   });
 
   it('bounds the overview by the screen, the image and a fixed maximum', () => {

@@ -281,6 +281,21 @@ export class CompareSession {
     return r;
   }
 
+  /** Forget the open photo (another one is about to be opened). */
+  clear(): void {
+    this.file = null;
+    this.cancelTimer();
+    this.request += 1;
+    Object.assign(this.state, {
+      phase: 'opening',
+      info: null,
+      report: null,
+      encodedSettings: null,
+      progress: 0,
+      error: null,
+    } satisfies Partial<SessionState>);
+  }
+
   /** Prepare and encode again (after the worker lost its image, e.g. a crash). */
   retry(): void {
     if (this.closed || this.file === null) return;

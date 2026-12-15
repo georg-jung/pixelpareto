@@ -116,9 +116,6 @@ export function visibleRect(v: View, img: Size, vp: Viewport): Rect {
 /** The region to render 1:1 for a zoomed view: the visible part plus a margin. */
 export function cropRect(v: View, img: Size, vp: Viewport, margin = CROP_MARGIN): Rect {
   const r = visibleRect(v, img, vp);
-  if (margin > 0 && r.w * (1 + 2 * margin) * r.h * (1 + 2 * margin) > MAX_RENDER_PIXELS) {
-    return cropRect(v, img, vp, 0);
-  }
   if (r.w * r.h > MAX_RENDER_PIXELS) {
     // Very large screens: the centre of the visible area, within the limit.
     const f = Math.sqrt(MAX_RENDER_PIXELS / (r.w * r.h));
@@ -132,7 +129,9 @@ export function cropRect(v: View, img: Size, vp: Viewport, margin = CROP_MARGIN)
   const y0 = Math.max(0, r.y - my);
   const x1 = Math.min(img.w, r.x + r.w + mx);
   const y1 = Math.min(img.h, r.y + r.h + my);
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  // Too large with the margin (checked on the final, rounded size): no margin.
+  return crop.w * crop.h > MAX_RENDER_PIXELS ? r : crop;
 }
 
 export function contains(outer: Rect, inner: Rect): boolean {

@@ -179,8 +179,8 @@ impl Preview {
     }
 
     /// Display pixels (sRGB, RGBA, 8-bit, row-major) of `rect` resampled to
-    /// `out_w` × `out_h`: area average in linear light when shrinking,
-    /// nearest neighbour when enlarging. `gain` amplifies the difference
+    /// `out_w` × `out_h`: area average in linear light (weighted by
+    /// overlap) when shrinking, nearest neighbour when enlarging. `gain` amplifies the difference
     /// layer (1 = unamplified).
     pub fn render(
         &self,
@@ -216,28 +216,21 @@ impl Preview {
         };
 
         let c = usize::from(img.channels);
-        let (w, rw, rh) = (img.width as usize, rect.w as usize, rect.h as usize);
+        let (w, rw) = (img.width as usize, rect.w as usize);
         let (ow, oh) = (out_w as usize, out_h as usize);
-        // Source span of output pixel `o`. In u64: usize is 32-bit in WASM
-        // and out × in can exceed it.
-        let span = |o: usize, n_out: usize, n_in: usize| {
-            let (o, n_out, n_in) = (o as u64, n_out as u64, n_in as u64);
-            let a = o * n_in / n_out;
-            let b = ((o + 1) * n_in / n_out).max(a + 1);
-            (a as usize, b as usize)
-        };
-        let cols: Vec<(usize, usize)> = (0..ow).map(|o| span(o, ow, rw)).collect();
+        let cols: Vec<Vec<(usize, f32)>> = (0..ow).map(|o| taps(o, ow, rw)).collect();
 
         let mut out: Vec<u8> = Vec::new();
         out.try_reserve_exact(ow * oh * 4)
             .map_err(|_| Error::OutOfMemory("comparison view".into()))?;
         out.resize(ow * oh * 4, 255);
 
-        // One band of source rows at a time, as display sRGB16 code values
-        // (or normalized differences): bounded memory for any region.
-        let mut band16: Vec<u16> = Vec::new();
-        let mut bandf: Vec<f32> = Vec::new();
-        let mut cached: Option<(usize, usize)> = None;
+        // One source row at a time (as display sRGB16 code values, or
+        // normalized differences) and one row of accumulators: scratch
+        // memory is bounded by the widths, whatever the region's height.
+        let mut row16: Vec<u16> = Vec::new();
+        let mut rowf: Vec<f32> = Vec::new();
+        let mut acc = vec![0f32; ow * 3];
         let lin = carrier_lut16();
         let enc = lin_to_srgb8();
         let src_max = if img.samples.bits() == 16 {
@@ -247,91 +240,107 @@ impl Preview {
         };
 
         for oy in 0..oh {
-            let (y0, y1) = span(oy, oh, rh);
-            if cached != Some((y0, y1)) {
-                cached = Some((y0, y1));
-                let rows = (rect.y as usize + y0)..(rect.y as usize + y1);
-                let range = |row: usize| {
-                    let start = (row * w + rect.x as usize) * c;
-                    start..start + rw * c
-                };
+            let rows = taps(oy, oh, rect.h as usize);
+            acc.iter_mut().for_each(|a| *a = 0.0);
+            for &(ry, wy) in &rows {
+                let row = rect.y as usize + ry;
+                let start = (row * w + rect.x as usize) * c;
+                let range = start..start + rw * c;
                 match layer {
                     Layer::Source => {
-                        band16.clear();
-                        for row in rows {
-                            match &img.samples {
-                                Samples::U8(v) => {
-                                    band16.extend(v[range(row)].iter().map(|&s| u16::from(s)))
-                                }
-                                Samples::U16(v) => band16.extend_from_slice(&v[range(row)]),
-                            }
+                        row16.clear();
+                        match &img.samples {
+                            Samples::U8(v) => row16.extend(v[range].iter().map(|&s| u16::from(s))),
+                            Samples::U16(v) => row16.extend_from_slice(&v[range]),
                         }
-                        to_srgb16(
-                            &mut band16,
-                            self.source_to_srgb.as_ref(),
-                            img.samples.bits(),
-                        )?;
+                        to_srgb16(&mut row16, self.source_to_srgb.as_ref(), img.samples.bits())?;
                     }
                     Layer::Jpeg => {
                         let j = jpeg.expect("checked");
-                        band16.clear();
-                        for row in rows {
-                            band16.extend(j[range(row)].iter().map(|&s| u16::from(s)));
-                        }
-                        to_srgb16(&mut band16, self.jpeg_to_srgb.as_ref(), 8)?;
+                        row16.clear();
+                        row16.extend(j[range].iter().map(|&s| u16::from(s)));
+                        to_srgb16(&mut row16, self.jpeg_to_srgb.as_ref(), 8)?;
                     }
                     Layer::Difference => {
-                        let j = jpeg.expect("checked");
-                        bandf.clear();
-                        for row in rows {
-                            let r = range(row);
-                            let jr = &j[r.clone()];
-                            match &img.samples {
-                                Samples::U8(v) => {
-                                    bandf.extend(v[r].iter().zip(jr).map(|(&a, &b)| {
-                                        (f32::from(a) - f32::from(b)).abs() / 255.0
-                                    }))
-                                }
-                                Samples::U16(v) => {
-                                    bandf.extend(v[r].iter().zip(jr).map(|(&a, &b)| {
-                                        (f32::from(a) / src_max - f32::from(b) / 255.0).abs()
-                                    }))
-                                }
+                        let jr = &jpeg.expect("checked")[range.clone()];
+                        rowf.clear();
+                        match &img.samples {
+                            Samples::U8(v) => rowf.extend(
+                                v[range]
+                                    .iter()
+                                    .zip(jr)
+                                    .map(|(&a, &b)| (f32::from(a) - f32::from(b)).abs() / 255.0),
+                            ),
+                            Samples::U16(v) => {
+                                rowf.extend(v[range].iter().zip(jr).map(|(&a, &b)| {
+                                    (f32::from(a) / src_max - f32::from(b) / 255.0).abs()
+                                }))
                             }
+                        }
+                    }
+                }
+                for (ox, taps_x) in cols.iter().enumerate() {
+                    let o = (oy * ow + ox) * 4;
+                    if rows.len() == 1 && taps_x.len() == 1 && layer != Layer::Difference {
+                        // A single source pixel: exact 16 → 8-bit rounding.
+                        let i = taps_x[0].0 * c;
+                        for k in 0..3 {
+                            let v = u32::from(row16[i + if c == 1 { 0 } else { k }]);
+                            out[o + k] = ((v * 255 + 32767) / 65535) as u8;
+                        }
+                        continue;
+                    }
+                    for &(x, wx) in taps_x {
+                        let i = x * c;
+                        let wgt = wy * wx;
+                        for k in 0..c {
+                            acc[ox * 3 + k] += wgt
+                                * match layer {
+                                    Layer::Difference => rowf[i + k],
+                                    _ => lin[usize::from(row16[i + k])],
+                                };
                         }
                     }
                 }
             }
-            let rows = y1 - y0;
-            for (ox, &(x0, x1)) in cols.iter().enumerate() {
-                let o = (oy * ow + ox) * 4;
-                let n = ((x1 - x0) * rows) as f32;
-                let mut acc = [0f32; 3];
-                for r in 0..rows {
-                    for x in x0..x1 {
-                        let i = (r * rw + x) * c;
-                        for (k, a) in acc.iter_mut().enumerate().take(c) {
-                            *a += match layer {
-                                Layer::Difference => bandf[i + k],
-                                _ if n == 1.0 => f32::from(band16[i + k]),
-                                _ => lin[usize::from(band16[i + k])],
-                            };
-                        }
-                    }
+            if rows.len() == 1 && layer != Layer::Difference && cols.iter().all(|t| t.len() == 1) {
+                continue; // every pixel took the exact path
+            }
+            for (ox, taps_x) in cols.iter().enumerate() {
+                if rows.len() == 1 && taps_x.len() == 1 && layer != Layer::Difference {
+                    continue;
                 }
+                let o = (oy * ow + ox) * 4;
                 for k in 0..3 {
-                    let v = acc[if c == 1 { 0 } else { k }];
+                    let v = acc[ox * 3 + if c == 1 { 0 } else { k }];
                     out[o + k] = match layer {
-                        Layer::Difference => ((v / n * gain).min(1.0) * 255.0).round() as u8,
-                        // A single source pixel: exact 16 → 8-bit rounding.
-                        _ if n == 1.0 => ((v as u32 * 255 + 32767) / 65535) as u8,
-                        _ => enc[((v / n).clamp(0.0, 1.0) * LIN_STEPS as f32).round() as usize],
+                        Layer::Difference => ((v * gain).min(1.0) * 255.0).round() as u8,
+                        _ => enc[(v.clamp(0.0, 1.0) * LIN_STEPS as f32).round() as usize],
                     };
                 }
             }
         }
         Ok(out)
     }
+}
+
+/// Source samples covered by output sample `o` of `n_out` (spanning `n_in`
+/// source samples), with weights summing to 1: the overlap of each source
+/// sample with the output's footprint when shrinking (area average), the
+/// nearest source sample when enlarging or at 1:1.
+fn taps(o: usize, n_out: usize, n_in: usize) -> Vec<(usize, f32)> {
+    let a = o as f64 * n_in as f64 / n_out as f64;
+    let b = (o + 1) as f64 * n_in as f64 / n_out as f64;
+    if b - a <= 1.0 + 1e-9 {
+        return vec![((((a + b) / 2.0) as usize).min(n_in - 1), 1.0)];
+    }
+    let span = b - a;
+    (a.floor() as usize..(b.ceil() as usize).min(n_in))
+        .filter_map(|i| {
+            let wgt = b.min(i as f64 + 1.0) - a.max(i as f64);
+            (wgt > 1e-9).then(|| (i, (wgt / span) as f32))
+        })
+        .collect()
 }
 
 /// Code values of `bits` → display sRGB16, converting when the space is
@@ -561,6 +570,58 @@ mod tests {
             .collect();
         let shown: Vec<u8> = a.chunks(4).flat_map(|p| p[..3].to_vec()).collect();
         assert_ne!(naive, shown);
+    }
+
+    #[test]
+    fn non_integer_downscaling_weights_by_overlap() {
+        // Black, white, black → 2 pixels: each covers 1.5 source pixels,
+        // a third of it white: linear 1/3 → sRGB 156 on both sides.
+        let img = synth::SynthImage {
+            width: 3,
+            height: 1,
+            channels: 3,
+            samples: Samples::U16(vec![0, 0, 0, 65535, 65535, 65535, 0, 0, 0]),
+        };
+        let p = open(&img, &Default::default(), ColorHandling::Preserve);
+        let out = p
+            .render(
+                Layer::Source,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 3,
+                    h: 1,
+                },
+                2,
+                1,
+                1.0,
+            )
+            .unwrap();
+        let expect = (linear_to_srgb(1.0 / 3.0) * 255.0).round() as u8;
+        assert_eq!(expect, 156);
+        assert_eq!([out[0], out[4]], [expect, expect]);
+    }
+
+    #[test]
+    fn taps_cover_the_source_exactly_once() {
+        for (n_out, n_in) in [(2, 3), (7, 100), (100, 7), (5, 5), (1, 9000), (4096, 6000)] {
+            let mut total = vec![0f64; n_in];
+            for o in 0..n_out {
+                let t = taps(o, n_out, n_in);
+                let sum: f32 = t.iter().map(|x| x.1).sum();
+                assert!((sum - 1.0).abs() < 1e-4, "{n_out}/{n_in}");
+                for (i, w) in t {
+                    total[i] += f64::from(w);
+                }
+            }
+            if n_out <= n_in {
+                let scale = n_out as f64 / n_in as f64;
+                assert!(
+                    total.iter().all(|v| (v - scale).abs() < 1e-3),
+                    "{n_out}/{n_in}"
+                );
+            }
+        }
     }
 
     #[test]

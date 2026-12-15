@@ -400,6 +400,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
   // The percentage changes every 100 ms: shown, but not announced.
   const percent = h('span', { class: 'cmp-percent mono', 'aria-hidden': 'true' });
   const errorBox = h('p', { class: 'cmp-error', role: 'alert', hidden: true });
+  const warnBox = h('ul', { class: 'cmp-warn', hidden: true });
   const out = {
     size: h('dd', { class: 'mono', dataset: { result: 'size' } }),
     change: h('dd', { class: 'mono', dataset: { result: 'change' } }),
@@ -451,6 +452,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     h('div', { class: 'cmp-status-row' }, status, percent),
     errorBox,
     results,
+    warnBox,
     h('div', { class: 'cmp-actions' }, applyBtn, resetBtn),
     h(
       'p',
@@ -531,6 +533,13 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
         : '—',
     );
     dlg.dataset.bytes = r ? String(r.output.bytes) : '';
+    const warnings = [...new Set([...(info?.warnings ?? []), ...(r?.warnings ?? [])])];
+    const warnKey = warnings.join('\n');
+    if (warnBox.dataset.key !== warnKey) {
+      warnBox.dataset.key = warnKey;
+      warnBox.replaceChildren(...warnings.map((w) => h('li', null, w)));
+      warnBox.hidden = warnings.length === 0;
+    }
 
     if (info && (img === null || img.w !== info.width || img.h !== info.height)) {
       img = { w: info.width, h: info.height };
@@ -541,13 +550,17 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     if (s.sourceGeneration !== lastSourceGen || s.jpegGeneration !== lastJpegGen) {
       lastSourceGen = s.sourceGeneration;
       lastJpegGen = s.jpegGeneration;
-      refresh();
+      refresh(true);
     }
   }
 
+  let photoToken = 0;
   async function openPhoto(): Promise<void> {
     const p = deps.photos[photo];
     if (!p) return;
+    const token = ++photoToken;
+    // Forget the previous photo first, so nothing re-encodes it under this name.
+    session.clear();
     img = null;
     for (const l of Object.values(layers)) {
       clearCanvas(l.ov);
@@ -563,6 +576,7 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     try {
       file = await p.file();
     } catch (e) {
+      if (token !== photoToken) return;
       loading = false;
       onState({
         ...session.state,
@@ -571,8 +585,8 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       });
       return;
     }
+    if (token !== photoToken || closed) return;
     loading = false;
-    if (closed) return;
     await session.open(file);
   }
 
@@ -637,10 +651,11 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     const s = cssScale(view.zoom, img, vp);
     const o = imageOrigin(view, img, vp);
     stage.classList.toggle('cmp-pannable', view.zoom !== 'fit' && (img.w * s > vp.w || img.h * s > vp.h));
-    for (const l of Object.values(layers)) {
+    for (const [name, l] of Object.entries(layers) as [RenderLayer, LayerEl][]) {
       place(l.ov, { x: 0, y: 0, w: img.w, h: img.h }, o, s);
       l.ov.hidden = l.ovKey === '';
-      const showDet = view.zoom !== 'fit' && l.detRect !== null && l.detKey !== '';
+      // A crop of an older encode is never shown over a newer overview.
+      const showDet = view.zoom !== 'fit' && l.detRect !== null && l.detKey !== '' && l.detKey === keyFor(name);
       l.det.hidden = !showDet;
       if (showDet && l.detRect) place(l.det, l.detRect, o, s);
     }
@@ -691,8 +706,12 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
     layout();
   }
 
-  /** Lay out, then request whatever the visible layers lack. */
-  function refresh(): void {
+  /**
+   * Lay out, then request whatever the visible layers lack. `now`: request
+   * crops at once (a new encode: before the worker starts measuring) instead
+   * of after the short pan delay.
+   */
+  function refresh(now = false): void {
     if (closed) return;
     layout();
     if (!img) return;
@@ -714,14 +733,20 @@ export function openCompare(deps: CompareDeps): HTMLDialogElement {
       void requestOverview(layer, key);
     }
     if (view.zoom !== 'fit') {
-      if (detailTimer !== null) clearTimeout(detailTimer);
-      detailTimer = setTimeout(() => {
-        detailTimer = null;
+      const details = () => {
         for (const layer of visibleLayers()) {
           const key = keyFor(layer);
           if (key !== null) void requestDetail(layer, key);
         }
-      }, DETAIL_DELAY_MS);
+      };
+      if (detailTimer !== null) clearTimeout(detailTimer);
+      detailTimer = null;
+      if (now) details();
+      else
+        detailTimer = setTimeout(() => {
+          detailTimer = null;
+          details();
+        }, DETAIL_DELAY_MS);
     }
   }
 

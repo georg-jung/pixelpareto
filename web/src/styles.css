@@ -2170,3 +2170,10 @@ fieldset {
   color: var(--muted);
   font-size: 13px;
 }
+
+.cmp-warn {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border: 2px solid var(--warn);
+  font-size: 13px;
+}
