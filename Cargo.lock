@@ -469,7 +469,6 @@ dependencies = [
  "pixelpareto-core",
  "serde",
  "serde_json",
- "unicode-normalization",
 ]
 
 [[package]]

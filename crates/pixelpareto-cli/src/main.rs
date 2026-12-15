@@ -1,1 +1,79 @@
-fn main() {}
+//! `pixelpareto` command-line interface.
+//!
+//! Shares the exact conversion pipeline and naming rules with the web app.
+
+mod args;
+mod bench;
+mod convert;
+mod fixture;
+
+use std::process::ExitCode;
+
+const HELP: &str = "\
+pixelpareto — perceptually optimized JPEGs from photographic TIFF/PNG files
+
+USAGE:
+    pixelpareto convert [OPTIONS] <DIR|FILE>...
+    pixelpareto gen-fixture [OPTIONS] <OUT.tif>
+    pixelpareto bench [OPTIONS]
+
+CONVERT OPTIONS:
+    -q, --quality <1-100>        Quality on zenjpeg's jpegli scale [default: 90]
+        --chroma <auto|444|422|420>              [default: auto]
+        --progressive <search|standard|sequential> [default: standard]
+        --effort <fast|balanced|max>             [default: balanced]
+        --no-aq                  Disable adaptive quantization
+        --to-srgb                Convert wide-gamut sources to sRGB
+        --settings <FILE>        Settings JSON (same format as the web app)
+        --measure                Report PSNR and SSIMULACRA2
+        --existing <skip|keep-both|replace>       [default: skip]
+    -r, --recursive              Include subdirectories
+    -j, --jobs <N>               Parallel conversions [default: CPU count, max 8]
+        --keep-location          Keep GPS/location metadata (off by default)
+        --report <FILE>          Write a JSON report of all conversions
+        --dry-run                Show the plan without converting
+
+GEN-FIXTURE OPTIONS:
+        --width <N>  --height <N>   [default: 6000 × 4000]
+        --seed <N>                  [default: 1]
+        --bits <8|16>               [default: 16]
+        --compression <none|lzw|zip|packbits> [default: zip]
+        --no-predictor
+        --gray
+        --profile <srgb|p3|adobe|prophoto|none> [default: srgb]
+        --orientation <1-8>
+
+BENCH OPTIONS:
+        --width <N> --height <N>    [default: 6000 × 4000]
+        --runs <N>                  Timing runs per configuration [default: 3]
+        --suite <speed|pareto|chroma|all> [default: all]
+        --out <DIR>                 Write CSV/JSON results [default: bench-results]
+";
+
+fn main() -> ExitCode {
+    let mut argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.is_empty() || matches!(argv[0].as_str(), "-h" | "--help" | "help") {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    if argv[0] == "--version" || argv[0] == "-V" {
+        println!("pixelpareto {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let command = argv.remove(0);
+    let result = match command.as_str() {
+        "convert" => convert::run(argv),
+        "gen-fixture" => fixture::run(argv),
+        "bench" => bench::run(argv),
+        other => Err(format!(
+            "unknown command '{other}'. See `pixelpareto --help`."
+        )),
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

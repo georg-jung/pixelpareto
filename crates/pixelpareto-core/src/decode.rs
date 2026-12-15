@@ -273,12 +273,28 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         .unwrap_or_default();
     let premultiplied = extra.first() == Some(&1);
 
-    let result = dec.read_image().map_err(tiff_err)?;
+    let planar: u16 = dec
+        .find_tag_unsigned(Tag::PlanarConfiguration)
+        .map_err(tiff_err)?
+        .unwrap_or(1);
+    let mut result = tiff::decoder::DecodingResult::U8(Vec::new());
+    let layout = dec.read_image_to_buffer(&mut result).map_err(tiff_err)?;
     let mut samples = match result {
         tiff::decoder::DecodingResult::U8(v) => Samples::U8(v),
         tiff::decoder::DecodingResult::U16(v) => Samples::U16(v),
         _ => return Err(Error::UnsupportedTiff("unsupported sample type".into())),
     };
+    let stored_channels = channels as usize + usize::from(has_alpha);
+    let expected = width as usize * height as usize * stored_channels;
+    if samples.len() * usize::from(bits / 8) < layout.complete_len || samples.len() != expected {
+        return Err(Error::Malformed(format!(
+            "decoded {} samples, expected {expected}",
+            samples.len()
+        )));
+    }
+    if planar == 2 && stored_channels > 1 {
+        samples = interleave_planes(samples, stored_channels);
+    }
 
     if photometric == Some(0) {
         // WhiteIsZero: invert to the usual BlackIsZero meaning.
@@ -286,15 +302,6 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
             Samples::U8(v) => v.iter_mut().for_each(|s| *s = u8::MAX - *s),
             Samples::U16(v) => v.iter_mut().for_each(|s| *s = u16::MAX - *s),
         }
-    }
-
-    let stored_channels = channels as usize + usize::from(has_alpha);
-    let expected = width as usize * height as usize * stored_channels;
-    if samples.len() != expected {
-        return Err(Error::Malformed(format!(
-            "decoded {} samples, expected {expected}",
-            samples.len()
-        )));
     }
 
     let mut info = SourceInfo {
@@ -463,6 +470,24 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
     }
     out.info.warnings = warnings;
     Ok(out)
+}
+
+/// Planar TIFF data comes as consecutive planes (RRR…GGG…BBB…).
+fn interleave_planes(samples: Samples, planes: usize) -> Samples {
+    fn go<T: Copy + Default>(v: &[T], planes: usize) -> Vec<T> {
+        let n = v.len() / planes;
+        let mut out = vec![T::default(); v.len()];
+        for p in 0..planes {
+            for (i, &s) in v[p * n..(p + 1) * n].iter().enumerate() {
+                out[i * planes + p] = s;
+            }
+        }
+        out
+    }
+    match samples {
+        Samples::U8(v) => Samples::U8(go(&v, planes)),
+        Samples::U16(v) => Samples::U16(go(&v, planes)),
+    }
 }
 
 // ---------------------------------------------------------------- alpha
