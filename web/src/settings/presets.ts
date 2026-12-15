@@ -135,13 +135,13 @@ export interface DetailStop {
   quality: number;
 }
 
-/** The detail slider, smallest first. Compact, Balanced and Very high are the three presets. */
+/** The detail slider, smallest first. The stops equal to the three presets carry their names. */
 export const DETAIL_STOPS: readonly DetailStop[] = [
   { label: 'Smallest', quality: 70 },
-  { label: 'Compact', quality: presetById('smaller').values.quality },
+  { label: presetById('smaller').name, quality: presetById('smaller').values.quality },
   { label: 'Balanced', quality: presetById('balanced').values.quality },
   { label: 'High', quality: 90 },
-  { label: 'Very high', quality: presetById('higher').values.quality },
+  { label: presetById('higher').name, quality: presetById('higher').values.quality },
   { label: 'Maximum', quality: 98 },
 ];
 
@@ -204,10 +204,9 @@ export const METADATA_PRESETS: readonly { id: MetadataPresetId; name: string; su
   {
     id: 'photography',
     name: 'Photography',
-    summary:
-      'Capture data, camera, lens, creator and copyright, keywords. No location, serial numbers or edit history.',
+    summary: 'Capture data, camera, lens, creator and copyright, keywords. No serial numbers or edit history.',
   },
-  { id: 'personal', name: 'Personal library', summary: 'Photography plus GPS location and serial numbers.' },
+  { id: 'personal', name: 'Personal library', summary: 'Photography plus serial numbers; turns GPS location on.' },
   { id: 'minimal', name: 'Minimal', summary: 'Color profile, creator and copyright only. No capture data.' },
 ];
 
@@ -235,10 +234,14 @@ export function metadataPreset(id: MetadataPresetId): MetadataSettings {
   return m;
 }
 
+/**
+ * The preset the switches match, or `'custom'`. GPS location is its own
+ * switch next to the presets (Simple and Photographer), so it is ignored.
+ */
 export function detectMetadataPreset(m: MetadataSettings): MetadataPresetId | 'custom' {
   for (const p of METADATA_PRESETS) {
     const v = metadataPreset(p.id);
-    if (METADATA_KEYS.every((k) => m[k] === v[k])) return p.id;
+    if (METADATA_KEYS.every((k) => k === 'location' || m[k] === v[k])) return p.id;
   }
   return 'custom';
 }
@@ -251,12 +254,23 @@ export function applyMetadataPreset(s: Settings, id: MetadataPresetId): Settings
 
 /** Short description of the encoder choices, for "Custom (…)": e.g. "Q88 · 4:4:4 · Fast". */
 export function describeEncoder(s: Settings): string {
-  const parts = [
+  return [
     s.targetSsimulacra2 === null ? `Q${s.quality}` : `target SSIMULACRA2 ${s.targetSsimulacra2}`,
     chromaLabel(effectiveChroma(s)),
-  ];
+    ...speedParts(s),
+  ].join(' · ');
+}
+
+/** The non-default speed choices in describeEncoder's words: "Fast", "scan search", "baseline". */
+function speedParts(s: Settings): string[] {
+  const parts: string[] = [];
   if (s.effort === 'fast') parts.push('Fast');
   if (s.progressive === 'search') parts.push('scan search');
   if (s.progressive === 'sequential') parts.push('baseline');
-  return parts.join(' · ');
+  return parts;
+}
+
+/** A Custom speed (Photographer): e.g. "Fast · scan search" or "Optimized · baseline". */
+export function describeSpeed(s: Settings): string {
+  return [s.effort === 'fast' ? 'Fast' : 'Optimized', ...speedParts(s).filter((p) => p !== 'Fast')].join(' · ');
 }

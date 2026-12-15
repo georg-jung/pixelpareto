@@ -30,7 +30,8 @@ Code: `crates/pixelpareto-core/src/metadata/`. Switches:
 ## Creator and copyright
 
 `copyright` is a category across containers, like `location`, but it
-works in both directions: when on, these fields are written even when
+works in both directions (settings JSON without the field, e.g. from
+before it existed, means on): when on, these fields are written even when
 their container's switch (`exif`, `xmp`, `iptc`) is off; when off, they are
 removed from every container even when its switch is on. All other fields
 follow their container switches as before.
@@ -55,7 +56,8 @@ follow their container switches as before.
   copyright properties (with their structure, `x:xmpmeta`, `rdf:RDF`,
   node elements and `rdf:about`), or is not written when the source has
   none. Elements outside `rdf:RDF` (other than the root and `x:xmpmeta`)
-  are removed.
+  are removed. XML comments of the source packet are not properties and
+  survive in such a copyright-only packet, like in every filtered packet.
 - With `iptc = false` and `copyright = true`, only 1:90 (CodedCharacterSet),
   2:00 (record version) and the copyright datasets are written, or nothing.
 - XMP: the switch acts on **top-level properties** (children and property

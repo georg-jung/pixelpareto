@@ -159,7 +159,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeFocused();
   const detail = page.getByRole('slider', { name: 'How much detail?' });
-  await expect(detail).toHaveAttribute('aria-valuetext', 'Very high, Quality 95 · 4:4:4');
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Higher quality, Quality 95 · 4:4:4');
   await detail.press('ArrowLeft');
   await expect(detail).toHaveAttribute('aria-valuetext', 'High, Quality 90 · 4:4:4');
   await expect(line).toContainText('Custom · Q90 · 4:4:4');
@@ -167,6 +167,14 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(speed.getByRole('radio')).toHaveCount(2);
   await speed.getByText('Fast', { exact: true }).click();
   await page.getByRole('group', { name: 'Photo information' }).getByText('Personal library', { exact: true }).click();
+  // Personal library turns GPS on; the switch sits under the choice and does not leave the preset.
+  const gps = page.getByRole('switch', { name: 'Include GPS location' });
+  await expect(gps).toBeChecked();
+  await gps.uncheck();
+  await expect(
+    page.getByRole('group', { name: 'Photo information' }).getByRole('radio', { name: 'Personal library' }),
+  ).toBeChecked();
+  await gps.check();
 
   // Switching levels changes nothing in the settings.
   const before = (await storedDoc(page)).settings;
@@ -300,7 +308,7 @@ test('a version-1 document with the old defaults opens in Simple, shown as Custo
   await expect(page.getByRole('radio', { name: 'Simple' })).toBeChecked();
   const custom = page.getByRole('radio', { name: 'Custom', exact: true });
   await expect(custom).toBeChecked();
-  await expect(custom).toHaveAccessibleDescription('Q90 · automatic chroma');
+  await expect(custom).toHaveAccessibleDescription('Q90 · 4:4:4');
   // Presets stay selectable; then the Custom entry goes away.
   await page.locator('.choice').filter({ hasText: 'Balanced' }).click();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
@@ -317,6 +325,9 @@ test('Simple: hidden slow settings are named and can be turned off; brief summar
   await expect(note).toContainText('Quality check');
   await note.getByRole('button', { name: 'Turn off' }).click();
   await expect(note).toBeHidden();
+  await expect(
+    page.getByRole('group', { name: 'Settings level' }).getByRole('radio', { name: 'Simple' }),
+  ).toBeFocused();
   expect((await storedDoc(page)).settings.measure).toBe('off');
 
   await writeFolder(page, 'brief', [

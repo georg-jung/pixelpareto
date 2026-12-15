@@ -32,14 +32,14 @@ Shows only:
   and a typical size per 24 MP photo (from docs/benchmarks.md, static text):
   *Smaller files*, *Balanced* (default, "Recommended"), *Higher quality*.
   Settings that match no preset add a fourth, selected entry *Custom* with
-  a short description ("Q88 · 4:4:4 · Fast", or "Q90 · automatic chroma"
-  for the defaults before presets); choosing a preset
-  replaces it. Each radio is named by the preset alone; size and purpose
+  a short description ("Q88 · 4:4:4 · Fast"; the defaults before presets
+  show as "Q90 · 4:4:4"); choosing a preset replaces it. Each radio is named by the preset alone; size and purpose
   are its description.
 - **Photo information**: "Include GPS location" (off by default). Other
-  metadata follows the current settings; a combination other than
-  Photography (with or without GPS) or Personal library shows "Custom
-  photo information". With GPS on and EXIF off (which carries the
+  metadata follows the current settings. The photo-information preset is
+  detected with GPS ignored: Photography and Personal library need no
+  note; Minimal says "Photo information: Minimal" and anything else
+  "Custom photo information" (both pointing to Photographer). With GPS on and EXIF off (which carries the
   coordinates), a hint says so here and in Expert; nothing changes by
   itself.
 - **Output** line: "Full resolution · next to the originals · existing
@@ -62,34 +62,39 @@ is on.
 
 Four questions, plus files and the Compare button:
 
-1. **How much detail?** A slider with six stops: Smallest, Compact,
-   Balanced, High, Very high, Maximum. Each stop is a quality with
+1. **How much detail?** A slider with six stops: Smallest, Smaller files,
+   Balanced, High, Higher quality, Maximum. Each stop is a quality with
    automatic chroma (tooltip shows "Quality 87 · 4:4:4");
-   stops at and above Balanced resolve to 4:4:4. Compact, Balanced and
-   Very high are the three presets (Q78, Q87, Q95); the others are
+   stops at and above Balanced resolve to 4:4:4. Smaller files, Balanced
+   and Higher quality are the three presets (Q78, Q87, Q95) and carry their
+   names; the others are
    Smallest Q70, High Q90 and Maximum Q98. Only the ends and Balanced are
    labelled; the hint names the current stop. Settings on no stop show
    "Custom (Q88 · 4:2:2)" with a hollow thumb resting on the nearest stop;
    moving the slider, or clicking it / pressing Enter or Space on the
    resting stop, chooses a stop (and turns target mode off, like a preset).
-   The typical size is shown only with Optimized speed (it was measured
-   with balanced effort).
+   The typical size is shown only with Optimized speed and standard
+   progressive (how it was measured). A right-click chooses nothing.
 2. **Speed**: *Fast* (effort fast) or *Optimized* (effort balanced, the
    default). Progressive scan search is Expert-only: it saved < 0.6 % for
    ~2.5× the encode time. Settings with scan search (or baseline) show the
-   speed as Custom and are left alone; choosing Fast or Optimized sets
+   speed as Custom ("Custom (Optimized · scan search, set under Expert)")
+   and are left alone; choosing Fast or Optimized sets
    standard progressive. Speed does not re-calibrate quality; the help text
    says that Fast gives slightly lower quality at the same stop (Fast Q87
    scores like Optimized Q85, at +2.6 % bytes, ~2.5× faster in WASM).
 3. **Color**: *Keep original colors* (preserve, embed profile) or *Convert
    to sRGB*.
 4. **Photo information**: *Photography* (the defaults: ICC, EXIF, XMP,
-   IPTC, print resolution, creator and copyright on; GPS location, serial
-   numbers and edit history off), *Personal library* (Photography + GPS
-   location + serial numbers), *Minimal* (ICC profile and creator and
+   IPTC, print resolution, creator and copyright on; serial numbers and
+   edit history off), *Personal library* (Photography + serial numbers;
+   choosing it also turns GPS on), *Minimal* (ICC profile and creator and
    copyright only: no capture data, camera or exposure; many photographers
    keep those private but want their copyright in the file), or *Custom*
-   (shown when the switches match none; edit them in Expert). Creator and
+   (shown when the switches match none; edit them in Expert). Below the
+   choice, the same "Include GPS location" switch as in Simple (with the
+   EXIF hint); the preset is detected with GPS ignored, and choosing
+   Photography or Minimal turns GPS off. Creator and
    copyright is its own switch across EXIF, XMP and IPTC
    (docs/metadata.md), so Minimal can keep it with those three off. A
    strict allowlist mode for public sharing is a later step.
@@ -152,12 +157,14 @@ Stored preferences move from version 1 to 2 (same localStorage key):
   stay wherever any container kept them. That is approximately what was
   written before: with only some containers on, creator and copyright now
   also appear in the others (e.g. EXIF on, XMP off writes an XMP packet
-  with just `dc:creator`/`dc:rights`).
+  with just `dc:creator`/`dc:rights`). Creator contact information
+  (IPTC 2:118 Contact, `Iptc4xmpCore:CreatorContactInfo`) belongs to the
+  category too, so it can likewise appear in a container that was off.
 - `level`: absent before. A user whose stored encoder settings match a
   new preset, or are exactly the old defaults (quality 90, chroma auto,
   standard progressive, balanced effort, AQ on), with color preserved,
   default metadata, measurement off and no target starts in Simple; the
-  old defaults show there as "Custom · Q90 · automatic chroma". Fields missing from a version-1 document take those old
+  old defaults show there as "Custom · Q90 · 4:4:4". Fields missing from a version-1 document take those old
   defaults. A newer version is read field by field. Anyone else
   starts in Expert, where their choices are visible. New users start in
   Simple.

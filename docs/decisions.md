@@ -481,7 +481,9 @@ switch) and a wizard (configures once, hides what is active afterwards).
   turned all three off lose nothing they had (they had none). This is the
   one settings change the migration makes; it can add creator and
   copyright to a container that was off (e.g. an XMP packet with only
-  `dc:rights` when XMP was off), which is the point of the switch.
+  `dc:rights` when XMP was off), including creator contact information
+  (IPTC 2:118 Contact, `Iptc4xmpCore:CreatorContactInfo`), which is the
+  point of the switch.
 - **Hidden but active**: Simple and Photographer do not show the quality
   check or target mode, so when either is on they say so in one line with a
   "Turn off" button. Simple does not show color either: its output line

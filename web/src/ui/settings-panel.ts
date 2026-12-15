@@ -159,8 +159,9 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     updS,
     setLevel: (level) => {
       updP({ level });
-      levelSwitch.querySelector<HTMLInputElement>(`input[value="${level}"]`)?.focus();
+      kit.focusLevel();
     },
+    focusLevel: () => levelSwitch.querySelector<HTMLInputElement>('input:checked')?.focus(),
     onSync: (f) => syncers.push(f),
     downloads: deps.downloads,
     sectionHead,

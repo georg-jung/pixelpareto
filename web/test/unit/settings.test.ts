@@ -17,6 +17,7 @@ import {
   applyStop,
   DETAIL_STOPS,
   describeEncoder,
+  describeSpeed,
   detectMetadataPreset,
   detectPreset,
   detectSpeed,
@@ -370,6 +371,8 @@ describe('presets', () => {
 
   it('describes custom encoder settings briefly', () => {
     expect(describeEncoder({ ...defaultSettings(), quality: 88, effort: 'fast' })).toBe('Q88 · 4:4:4 · Fast');
+    expect(describeSpeed({ ...defaultSettings(), progressive: 'search' })).toBe('Optimized · scan search');
+    expect(describeSpeed({ ...defaultSettings(), effort: 'fast', progressive: 'sequential' })).toBe('Fast · baseline');
     expect(describeEncoder({ ...defaultSettings(), targetSsimulacra2: 80, progressive: 'search' })).toBe(
       'target SSIMULACRA2 80 · 4:4:4 · scan search',
     );
@@ -377,13 +380,13 @@ describe('presets', () => {
 });
 
 describe('Photographer choices', () => {
-  it('detail stops: Compact, Balanced and Very high are the presets; 4:4:4 from Balanced up', () => {
+  it('detail stops: the presets carry their names; 4:4:4 from Balanced up', () => {
     expect(DETAIL_STOPS.map((d) => [d.label, stopMeta(d)])).toEqual([
       ['Smallest', 'Quality 70 · 4:2:0'],
-      ['Compact', 'Quality 78 · 4:2:0'],
+      ['Smaller files', 'Quality 78 · 4:2:0'],
       ['Balanced', 'Quality 87 · 4:4:4'],
       ['High', 'Quality 90 · 4:4:4'],
-      ['Very high', 'Quality 95 · 4:4:4'],
+      ['Higher quality', 'Quality 95 · 4:4:4'],
       ['Maximum', 'Quality 98 · 4:4:4'],
     ]);
     for (const id of ['smaller', 'balanced', 'higher'] as const) {
@@ -458,8 +461,13 @@ describe('Photographer choices', () => {
       expect(detectMetadataPreset(s.metadata)).toBe(p.id);
       expect(s.quality).toBe(70);
     }
-    expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('custom');
-    expect(detectMetadataPreset({ ...defaultSettings().metadata, location: true })).toBe('custom');
+    // Serial numbers are the difference between Photography and Personal library.
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('personal');
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, editHistory: true })).toBe('custom');
+    // GPS is a switch of its own next to the presets: ignored.
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, location: true })).toBe('photography');
+    expect(detectMetadataPreset({ ...metadataPreset('personal'), location: false })).toBe('personal');
+    expect(metadataPreset('personal').location).toBe(true);
     expect(detectMetadataPreset({ ...defaultSettings().metadata, copyright: false })).toBe('custom');
     expect(detectMetadataPreset({ ...metadataPreset('minimal'), copyright: false })).toBe('custom');
     // The earlier Minimal (ICC and capture data) is no preset any more.

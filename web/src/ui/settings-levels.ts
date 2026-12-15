@@ -15,11 +15,11 @@ import {
   applyStop,
   DETAIL_STOPS,
   describeEncoder,
+  describeSpeed,
   detectMetadataPreset,
   detectPreset,
   detectSpeed,
   detectStop,
-  isLegacyDefault,
   METADATA_PRESETS,
   type MetadataPresetId,
   nearestStop,
@@ -41,6 +41,8 @@ export interface Kit {
   updS(patch: Partial<Settings>): void;
   /** Switches the level and moves focus to its radio in the level switch. */
   setLevel(level: Prefs['level']): void;
+  /** Moves focus to the checked radio of the level switch. */
+  focusLevel(): void;
   onSync(f: () => void): void;
   /** JPEGs are downloaded instead of written next to the originals. */
   downloads: boolean;
@@ -127,7 +129,7 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     if (custom) {
       custom.label.hidden = id !== 'custom';
       custom.input.checked = id === 'custom';
-      setText(customSum, isLegacyDefault(s) ? 'Q90 · automatic chroma' : describeEncoder(s));
+      setText(customSum, describeEncoder(s));
     }
   });
   return h(
@@ -142,7 +144,11 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
 export function hiddenNote(k: Kit): HTMLElement {
   const text = h('span');
   const off = h('button', { type: 'button', class: 'linkbtn' }, 'Turn off');
-  off.addEventListener('click', () => k.updS({ measure: 'off', targetSsimulacra2: null }));
+  off.addEventListener('click', () => {
+    k.updS({ measure: 'off', targetSsimulacra2: null });
+    // The note (and this button) disappears: keep keyboard focus nearby.
+    k.focusLevel();
+  });
   const el = h('p', { class: 'hidden-note' }, text, ' ', off);
   k.onSync(() => {
     const s = k.st();
@@ -156,6 +162,16 @@ export function hiddenNote(k: Kit): HTMLElement {
     );
   });
   return el;
+}
+
+/** "Include GPS location", next to the photo-information choice (Simple, Photographer). */
+function gpsToggle(k: Kit): HTMLElement {
+  return k.toggle(
+    'Include GPS location',
+    () => k.st().metadata.location,
+    (v) => k.updS({ metadata: { ...k.st().metadata, location: v } }),
+    'Off: coordinates and place fields are removed.',
+  );
 }
 
 /** Shown while GPS is on but EXIF (which carries the coordinates) is off. Changes nothing itself. */
@@ -180,24 +196,24 @@ export function simpleView(k: Kit): HTMLElement {
     h('p', { class: 'hint' }, 'Sizes: typical JPEG of a 24-megapixel photo.'),
   );
 
-  const metaCustom = h('p', { class: 'hint' }, 'Custom photo information (see Photographer).');
+  // Photography and Personal library differ in more than GPS but need no
+  // note here; Minimal and custom combinations are named.
+  const metaCustom = h('p', { class: 'hint' });
   k.onSync(() => {
-    const m = k.st().metadata;
-    // The GPS switch moves Photography to and from "Photography + GPS";
-    // Personal library is a preset of its own.
-    metaCustom.hidden =
-      detectMetadataPreset(m) === 'personal' || detectMetadataPreset({ ...m, location: false }) === 'photography';
+    const id = detectMetadataPreset(k.st().metadata);
+    metaCustom.hidden = id === 'photography' || id === 'personal';
+    setText(
+      metaCustom,
+      id === 'minimal'
+        ? 'Photo information: Minimal (see Photographer).'
+        : 'Custom photo information (see Photographer).',
+    );
   });
   const info = h(
     'section',
     { class: 'sec' },
     k.sectionHead('Photo information', 'metadata'),
-    k.toggle(
-      'Include GPS location',
-      () => k.st().metadata.location,
-      (v) => k.updS({ metadata: { ...k.st().metadata, location: v } }),
-      'Off: coordinates and place fields are removed.',
-    ),
+    gpsToggle(k),
     gpsNeedsExifHint(k),
     metaCustom,
   );
@@ -255,20 +271,8 @@ function detailSection(k: Kit): HTMLElement {
     if (detectStop(k.st()) !== i) k.setS(applyStop(k.st(), i));
   };
   range.addEventListener('input', choose);
-  // A primary-button press on the slider itself, released there: not a
-  // right-click, nor a drag that only ends over it.
-  let armed = false;
-  range.addEventListener('pointerdown', (e) => {
-    armed = e.button === 0 && e.isPrimary;
-    if (armed) window.addEventListener('pointerup', () => (armed = false), { once: true });
-  });
-  range.addEventListener('pointercancel', () => {
-    armed = false;
-  });
-  range.addEventListener('pointerup', () => {
-    if (armed) choose();
-    armed = false;
-  });
+  // A primary click on the resting thumb chooses it (no input event then).
+  range.addEventListener('click', choose);
   range.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -329,7 +333,7 @@ export function photographerView(k: Kit): HTMLElement {
   k.onSync(() => {
     const s = k.st();
     speedCustom.hidden = detectSpeed(s) !== 'custom';
-    setText(speedCustom, `Custom (${s.effort} effort · ${s.progressive} progressive, set under Expert)`);
+    setText(speedCustom, `Custom (${describeSpeed(s)}, set under Expert)`);
   });
   const speed = h(
     'section',
@@ -389,6 +393,8 @@ export function photographerView(k: Kit): HTMLElement {
       { visibleLegend: false },
     ),
     infoHint,
+    gpsToggle(k),
+    gpsNeedsExifHint(k),
   );
 
   return h(

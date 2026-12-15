@@ -1341,7 +1341,13 @@ mod tests {
                 let text = String::from_utf8(p).unwrap();
                 prop_assert!(check_well_formed(&text).is_ok());
                 if !copyright {
-                    prop_assert!(!text.contains("Erika Example"));
+                    // No property the filter recognizes as creator or
+                    // copyright is left (a mutated namespace URI may turn
+                    // `dc:creator` into some other property, so the text
+                    // itself can remain).
+                    prop_assert!(!r.copyright_written);
+                    let again = filter(text.as_bytes(), &XmpPolicy { xmp: false, copyright: true, ..DEFAULTS });
+                    prop_assert!(!again.copyright_written);
                 }
             }
         }

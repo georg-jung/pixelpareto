@@ -161,7 +161,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Metadata',
     body: () => [
       p(
-        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus GPS location and serial numbers) and Minimal (color profile, creator and copyright only: no capture data).',
+        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus serial numbers; it also turns GPS location on) and Minimal (color profile, creator and copyright only: no capture data). GPS location has its own switch next to them.',
       ),
       h(
         'ul',
