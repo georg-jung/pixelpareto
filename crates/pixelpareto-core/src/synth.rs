@@ -204,7 +204,9 @@ impl SynthImage {
     pub fn to_gray(&self) -> SynthImage {
         let samples = match &self.samples {
             Samples::U8(v) => Samples::U8(
-                v.chunks_exact(3)
+                v.as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|p| {
                         (0.2126 * f64::from(p[0])
                             + 0.7152 * f64::from(p[1])
@@ -214,7 +216,9 @@ impl SynthImage {
                     .collect(),
             ),
             Samples::U16(v) => Samples::U16(
-                v.chunks_exact(3)
+                v.as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|p| {
                         (0.2126 * f64::from(p[0])
                             + 0.7152 * f64::from(p[1])

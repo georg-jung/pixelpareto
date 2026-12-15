@@ -502,7 +502,7 @@ pub fn apply(
                 );
             }
             (
-                format!("{description}"),
+                description.clone(),
                 source_icc.clone(),
                 Some("original profile".to_string()),
             )

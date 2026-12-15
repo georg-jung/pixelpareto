@@ -132,8 +132,10 @@ pub fn read_pnm(path: &Path) -> (u32, u32, u8, Vec<f32>) {
     );
     let px = &data[i..];
     let v = if max > 255 {
-        px.chunks_exact(2)
-            .map(|b| f32::from(u16::from_be_bytes([b[0], b[1]])) / max as f32)
+        px.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(u16::from_be_bytes(*b)) / max as f32)
             .collect()
     } else {
         px.iter().map(|&b| f32::from(b) / max as f32).collect()

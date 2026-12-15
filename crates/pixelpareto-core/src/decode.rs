@@ -406,8 +406,10 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedImage> {
     let samples = if bits == 16 {
         // PNG stores 16-bit samples big-endian.
         Samples::U16(
-            buf.chunks_exact(2)
-                .map(|b| u16::from_be_bytes([b[0], b[1]]))
+            buf.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_be_bytes(*b))
                 .collect(),
         )
     } else {
