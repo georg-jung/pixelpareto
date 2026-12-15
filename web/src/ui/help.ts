@@ -245,8 +245,9 @@ export const HELP: Record<string, HelpTopic> = {
   workers: {
     title: 'Parallel workers',
     body: () => [
+      p('The most photos converted at the same time. Auto leaves one CPU core free when possible and uses at most 6.'),
       p(
-        'How many photos are converted at the same time. Auto estimates about 500 MB per worker for a 24-megapixel image. It samples the dimensions of up to 16 of the largest files. Auto leaves one CPU core free when possible and limits the count to 6 or fewer based on available memory.',
+        'Memory decides how many of these run at once. Before each photo starts, PixelPareto reads its dimensions and estimates the memory it needs. Photos start only while the total fits in half of the memory the browser reports, at most 4 GB. Large panoramas therefore run with fewer photos alongside them, and a photo too large for that budget runs alone. A number you choose here is an upper limit, and the memory check still applies.',
       ),
       p(
         'If conversions fail with "out of memory" or the tab crashes, reduce this number. Changes apply to the running batch as workers become free.',

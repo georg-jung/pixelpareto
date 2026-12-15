@@ -25,6 +25,8 @@ export class FakeWorkerFarm {
   rejectWith: Error | null = null;
   /** Settings of every job, for assertions. */
   settingsSeen: unknown[] = [];
+  /** Names of the jobs running together, recorded whenever one starts. */
+  concurrent: string[][] = [];
 
   create = (): FakeWorker => {
     if (this.throwOnCreate) throw new Error('Worker construction failed');
@@ -104,6 +106,7 @@ export class FakeWorker implements ConvertWorker {
       const p: Pending = { job, worker: this, progress, resolve };
       this.current = p;
       this.farm.pending.push(p);
+      this.farm.concurrent.push(this.farm.pending.map((q) => q.job.name));
       this.rejectCurrent = (e) => {
         const i = this.farm.pending.indexOf(p);
         if (i >= 0) {

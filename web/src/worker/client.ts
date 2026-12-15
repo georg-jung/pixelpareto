@@ -27,8 +27,6 @@ export type ProgressFn = (stage: number, fraction: number) => void;
 /** What the pool needs from a worker (the real one, or a fake in tests). */
 export interface ConvertWorker {
   readonly ready: Promise<WasmInfo>;
-  /** The worker died or never started and must not be reused. */
-  readonly broken?: boolean;
   /**
    * Resolves with the outcome (failures included). Rejects only with
    * WorkerTerminated after terminate().

@@ -4,7 +4,7 @@
  */
 
 import { BatchController } from '../batch/controller';
-import { autoPoolSize, TYPICAL_INPUT_PIXELS } from '../batch/pool';
+import { autoWorkerCap, memoryBudget } from '../batch/memory';
 import type { Capabilities } from '../capabilities';
 import { fallbackFromDrop, readDrop } from '../fs/drop';
 import { FallbackAdapter, fromFileList } from '../fs/fallback';
@@ -44,14 +44,16 @@ export interface App {
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
   let { settings, prefs } = store.load();
-  const autoWorkersFor = (pixels: number) =>
-    autoPoolSize(caps.hardwareConcurrency, caps.deviceMemory, pixels || TYPICAL_INPUT_PIXELS);
-  const poolSize = (pixels: number) => (prefs.workers === 'auto' ? autoWorkersFor(pixels) : prefs.workers);
+  const autoWorkers = autoWorkerCap(caps.hardwareConcurrency);
+  // The worker count caps concurrency; the memory budget decides per file
+  // how many of those slots can run at once (see batch/pool.ts).
+  const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
   let engineFailed = false;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
     poolSize,
+    budgetBytes: memoryBudget(caps.deviceMemory),
   });
 
   const persist = () => store.save({ settings, prefs });
@@ -273,7 +275,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
       schedule(true);
     },
-    autoWorkers: autoWorkersFor(0),
+    autoWorkers,
   });
 
   const batch = batchView({
@@ -375,7 +377,6 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
-    panel.setAutoWorkers(autoWorkersFor(controller.summary?.largestInputPixels ?? 0));
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
   }

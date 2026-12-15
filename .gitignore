@@ -17,3 +17,4 @@ coverage/
 lcov.info
 .claude/
 /web/public/third-party-licenses.html
+/corpus/

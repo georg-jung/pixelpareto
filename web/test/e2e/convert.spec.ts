@@ -258,6 +258,32 @@ test('cancel discards unfinished work, keeps foreign files, and Continue finishe
   expect(after.filter((n) => n.endsWith('.pixelpareto-partial'))).toEqual(['.other.jpg.f00d-1.pixelpareto-partial']);
 });
 
+test('header probes work in the browser: small photos run in parallel up to the worker count', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(
+    page,
+    'roomy',
+    Array.from({ length: 4 }, (_, i) => ({ path: `r${i}.tif`, tiff: small(20 + i, { width: 640, height: 480 }) })),
+  );
+  await setStoredPrefs(page, { workers: 4 });
+  await page.evaluate(() => {
+    type Hook = { controller: { subscribe(f: () => void): () => void; stats(): { active: number } } };
+    const w = window as unknown as { __pixelparetoTest: Hook; __maxActive: number };
+    const { controller } = w.__pixelparetoTest;
+    w.__maxActive = 0;
+    controller.subscribe(() => {
+      w.__maxActive = Math.max(w.__maxActive, controller.stats().active);
+    });
+  });
+  await openFolder(page, 'roomy');
+  await startAndFinish(page);
+  await expect(page.locator('.sum-title')).toHaveText(/Converted 4 photos/);
+  // If header reads failed, every file would have unknown dimensions and run alone.
+  const maxActive = await page.evaluate(() => (window as unknown as { __maxActive: number }).__maxActive);
+  expect(maxActive).toBeGreaterThan(1);
+  expect(maxActive).toBeLessThanOrEqual(4);
+});
+
 test('writes without FileSystemHandle.move (direct atomic write path)', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'nomove', [{ path: 'a.tif', tiff: small(1) }]);

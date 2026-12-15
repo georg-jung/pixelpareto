@@ -50,8 +50,22 @@ BENCH OPTIONS:
         --width <N> --height <N>    [default: 6000 × 4000]
         --runs <N>                  Timing runs per configuration [default: 3]
         --suite <speed|decode|pareto|chroma|all> [default: all]
-        --images <DIR>              Use your own TIFF/PNG photos for pareto/chroma
-        --out <DIR>                 Write CSV/JSON results [default: bench-results]
+        --images <DIR>              TIFF/PNG photos (recursive) for pareto/chroma,
+                                    e.g. corpus/ from scripts/download-corpus.sh
+        --limit <N>                 Use only the first N images (synthetic: N seeds)
+        --qualities <Q,Q,...>       Quality sweep [default: 60,65,70,75,80,84,87,90,92,94,96,98]
+        --range <LO:HI>             Compare only this SSIMULACRA2 range
+        --decoder <zenjpeg|djpeg>   Decoder for scoring [default: zenjpeg]
+        --points <FILE>             Re-analyze a saved points.csv (no encoding)
+        --cjpegli <PATH>            jpegli encoder [default: cjpegli on PATH]
+        --mozjpeg <PATH>            MozJPEG cjpeg [default: a cjpeg on PATH that
+                                    reports mozjpeg]
+        --libjpeg-turbo <PATH>      libjpeg-turbo cjpeg [default: from PATH]
+        --zenjpeg-alt <PATH>        Another pixelpareto build to compare (e.g. with
+                                    a patched zenjpeg)
+        --zenjpeg-alt-label <TEXT>  Its name in reports [default: zenjpeg alt]
+        --no-external               zenjpeg only
+        --out <DIR>                 Write CSV/Markdown results [default: bench-results]
 ";
 
 fn main() -> ExitCode {
@@ -73,6 +87,11 @@ fn main() -> ExitCode {
         "convert" => convert::run(argv),
         "gen-fixture" => fixture::run(argv),
         "bench" => bench::run(argv),
+        // Internal: one zenjpeg encode of a PPM, used by `bench` to time and
+        // memory-measure zenjpeg like the external encoders.
+        "bench-encode" => bench::encoders::bench_encode(argv),
+        // Internal: score one JPEG against a reference, as `bench` does.
+        "bench-score" => bench::score(argv),
         other => Err(format!(
             "unknown command '{other}'. See `pixelpareto --help`."
         )),

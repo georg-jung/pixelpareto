@@ -18,10 +18,12 @@ Google Photos or any other service.
   optimization plus jpegli's perceptual adaptive quantization (at balanced
   effort, above ≈22 MP at 4:4:4 or ≈44 MP at 4:2:0 zenjpeg uses its older
   trellis, which ignores AQ; see [docs/benchmarks.md](docs/benchmarks.md)).
-  On real Lightroom
-  exports, files are 9–18 % smaller than libjpeg-turbo's at the same
-  SSIMULACRA2 score (see [docs/benchmarks.md](docs/benchmarks.md)). Output
-  is plain 8-bit JPEG that every device opens.
+  At the same SSIMULACRA2 score and chroma subsampling, on 65 public
+  photos (under 3 MP), files are a median 5–6 % smaller than Google
+  jpegli's (smaller on every photo), 10 % (4:2:0) to 20 % (4:4:4) smaller
+  than MozJPEG's (default settings) and 16–17 % smaller than
+  libjpeg-turbo's; on real Lightroom exports, 9–18 % smaller than
+  libjpeg-turbo's. Output is plain 8-bit JPEG that every device opens.
 - **Full precision.** 16-bit samples reach the encoder without an 8-bit
   intermediate; colors are carried exactly (sRGB, Display P3, Adobe RGB,
   ProPhoto RGB) with a compact embedded ICC profile.

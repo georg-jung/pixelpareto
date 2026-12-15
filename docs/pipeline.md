@@ -29,7 +29,7 @@ file bytes ─► decode ─► orientation ─► color ─► encode ─► me
   are decoded by `decode/strips.rs` straight into the sample buffer, with
   byte order and predictor fixed in one pass; other layouts, and any strip
   that does not inflate cleanly, use the `tiff` crate. The samples are the
-  same as libtiff's for every tested layout (decisions.md #13).
+  same as libtiff's for every tested layout (decisions.md #12).
 - **Limits:** 120 MP, 65 500 px per side (libjpeg's and zenjpeg's decoder
   limit, below JPEG's field maximum of 65 535), 2 GB per file. Dimensions
   are checked from the TIFF directory before the decoder allocates.
@@ -150,9 +150,9 @@ both tested against `testdata/naming-cases.json`:
 Per file (24 MP, 16-bit RGB, uncompressed TIFF): input buffer 144 MB
 (released right after decoding), decoded samples 144 MB, zenjpeg's
 coefficient buffers and trellis state ~150–250 MB, 4.6 MB staging buffer.
-Measured peak WASM memory per worker: ~470 MB (scripts/bench-wasm.mjs). A
-WASM instance never returns memory to the OS, so each worker keeps its peak;
-the web app sizes the worker pool accordingly.
+Measured peak WASM memory of one conversion: 322 MiB on a fresh instance,
+~650–700 MiB with measurement or target search. The web app runs every file
+on a fresh worker and admits it by estimated memory (decisions.md #13).
 
 The comparison view (`preview.rs`) keeps the prepared samples (144 MB at
 24 MP, 16-bit) and an 8-bit decode of the last JPEG (72 MB) between
