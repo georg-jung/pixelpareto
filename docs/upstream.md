@@ -49,6 +49,10 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    (`perf/ac-trellis-scalar-cleanup`, `perf/ac-trellis-simd`, based on
    upstream main). PixelPareto still uses the crates.io release: adopting
    them would mean depending on and maintaining a fork.
+   Against zenjpeg's newer rate-distortion trellis (cap raised), the SIMD
+   legacy trellis is 1.22–1.36× faster at 24 MP 4:4:4 for ~0.7 % more bytes
+   at equal SSIMULACRA2; see `docs/benchmarks.md` ("Trellis paths
+   compared").
 5. **No wasm32 SIMD arm in `LinearDispatch`** (`encode/linear_lut.rs`): the
    f32 linear RGB → YCbCr path is scalar on wasm32 while NEON/AVX2 are
    vectorized (PixelPareto now bypasses it via planar input).

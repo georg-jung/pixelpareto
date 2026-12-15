@@ -111,6 +111,59 @@ synthetic 3000×2000 sweeps above and 24 MP at 4:2:0, use zenjpeg's newer
 two-pass rate-distortion trellis with AQ; 24 MP 4:4:4 uses the older one.
 Compare 4:4:4 and 4:2:0 results with that in mind.
 
+### Trellis paths compared (fork SIMD vs zenjpeg's newer trellis)
+
+Measured 2026-12-15, native arm64, single thread, balanced effort, encode
+stage only; four of the twelve real 24 MP exports (mean per photo). Four
+encoder builds:
+
+- **stock**: zenjpeg 0.9.0 from crates.io (what PixelPareto ships).
+- **newer**: 0.9.0 with `MAX_RDO_RAW_DCT_BYTES` raised to 1 GiB, so the
+  newer two-pass rate-distortion trellis also runs at 24 MP 4:4:4.
+- **SIMD**: the fork branch `perf/ac-trellis-simd` (legacy trellis with
+  exact SIMD; byte-identical to stock).
+- **SIMD forced**: that branch with the cap set to 0, so the legacy SIMD
+  trellis runs at 4:2:0 too (scratch experiment, not on any branch).
+
+4:4:4 (24 MP exceeds the cap, so stock and SIMD run the legacy trellis):
+
+| quality | stock | newer | SIMD | SIMD vs newer |
+|---|---:|---:|---:|---:|
+| q85 | 862 ms · 3.805 MB · 81.82 | 804 ms · 3.794 MB · 81.90 | 592 ms | 1.36× faster |
+| q90 | 1062 ms · 4.880 MB · 84.55 | 883 ms · 4.890 MB · 84.65 | 683 ms | 1.29× faster |
+| q95 | 1489 ms · 7.338 MB · 87.58 | 1082 ms · 7.344 MB · 87.63 | 886 ms | 1.22× faster |
+
+(Cells: time · file size · SSIMULACRA2. SIMD output equals stock.)
+
+4:2:0 (24 MP is under the cap, so stock and SIMD already run the newer
+trellis):
+
+| quality | newer (stock) | SIMD forced | speed |
+|---|---:|---:|---:|
+| q85 | 529 ms · 3.212 MB · 79.71 | 432 ms · 3.192 MB · 79.50 | 1.22× faster |
+| q90 | 609 ms · 4.194 MB · 83.05 | 518 ms · 4.148 MB · 82.85 | 1.18× faster |
+| q95 | 787 ms · 6.416 MB · 86.53 | 704 ms · 6.373 MB · 86.44 | 1.12× faster |
+
+Size at equal SSIMULACRA2 (per photo, log size interpolated linearly over
+the q85–q95 curve on the shared score range, then averaged):
+
+- 4:4:4: the newer trellis needs **0.7 % fewer bytes** than the legacy one
+  (per photo −0.2 % to −1.8 %).
+- 4:2:0: the legacy SIMD trellis needs **0.8 % more bytes** than the newer
+  one (per photo +0.6 % to +1.0 %).
+
+Conclusions:
+
+- At 4:4:4 (the default) the legacy trellis with SIMD is the better trade:
+  22–36 % faster than the newer trellis, for about 0.7 % size at equal
+  quality. Raising the cap would also cost ~144 MB more memory per worker
+  at 24 MP (raw DCT at 128 bytes per block).
+- At 4:2:0, forcing the legacy SIMD trellis buys 12–22 % speed for about
+  0.8 % larger files at equal quality. Compression ranks above speed in
+  this project, so keep the newer trellis there.
+- Four photos is a small sample, and the newer trellis was not timed in
+  WASM. The SIMD gain did carry over to WASM (see above).
+
 Wide-gamut → sRGB conversion (24 MP, 16-bit ProPhoto, matrix/TRC path):
 0.17 s native, 0.42 s WASM, converted in place (no second pixel buffer).
 
