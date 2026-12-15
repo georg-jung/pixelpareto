@@ -38,12 +38,13 @@ chroma subsampling (negative = zenjpeg smaller):
 
 Default settings (quality 90, 4:4:4, balanced): SSIMULACRA2 84.9, 1.78 bpp
 (~5.3 MB per 24 MP photo on this set). Across all 12 exports the mean was
-144 MB → 4.45 MB at SSIMULACRA2 82.5–87.0.
+144 MB → 4.45 MB at SSIMULACRA2 82.5–87.0 (the Pareto table above uses
+four of these twelve).
 
 Observations:
 
 - zenjpeg's advantage over libjpeg-turbo is smaller on real photos
-  (10–18 %) than on synthetic content (20–29 %), consistent with the ~28 %
+  (9–18 %) than on synthetic content (20–29 %), consistent with the ~28 %
   jpegli reported from a human study at its high-quality setting.
 - Balanced vs fast: ~2–3 % fewer bits at equal score.
 - 4:2:0 vs 4:4:4 at equal SSIMULACRA2: 4:2:0 needs ~2.6 % fewer bits on this

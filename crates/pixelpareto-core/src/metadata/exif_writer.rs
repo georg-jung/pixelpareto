@@ -136,7 +136,15 @@ fn gps_field(e: &IfdEntry) -> bool {
     }
 }
 
-pub const SERIAL_TAGS: [u16; 3] = [TAG_BODY_SERIAL_NUMBER, TAG_LENS_SERIAL_NUMBER, 0xC62F];
+/// Tags removed by the "serial numbers" switch: device serials plus the
+/// owner's name and the per-image unique ID, which identify a person/camera.
+pub const SERIAL_TAGS: [u16; 5] = [
+    TAG_BODY_SERIAL_NUMBER,
+    TAG_LENS_SERIAL_NUMBER,
+    0xC62F, // CameraSerialNumber (DNG)
+    0xA430, // CameraOwnerName
+    0xA420, // ImageUniqueID
+];
 
 /// Protected text is bounded too, so malformed dates or camera names cannot
 /// exhaust the space reserved for the other required fields.
@@ -1154,7 +1162,11 @@ mod tests {
         );
         let out = build(
             &read_tiff_metadata(&t).unwrap(),
-            &MetadataSettings::default(),
+            // CameraOwnerName (0xA430) is an identifier: keep it for this test.
+            &MetadataSettings {
+                serial_numbers: true,
+                ..Default::default()
+            },
             &FACTS,
         );
         assert_eq!(

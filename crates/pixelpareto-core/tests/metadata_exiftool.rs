@@ -348,7 +348,9 @@ fn defaults_keep_photo_metadata_and_drop_private_parts() {
             |k| k.starts_with("XMP-xmpMM:History") || k.starts_with("XMP-xmpMM:DerivedFrom"),
             "xmpMM history",
         );
-        assert!(m.contains_key("XMP-xmpMM:DocumentID"));
+        // Document identifiers link the JPEG to the source TIFF/RAW history.
+        assert!(!m.contains_key("XMP-xmpMM:DocumentID"));
+        assert!(!m.contains_key("XMP-xmpMM:InstanceID"));
 
         assert_icc_identical(&c);
         kamadak_check(&c);

@@ -1,7 +1,7 @@
 //! JPEG encoding with zenjpeg.
 //!
 //! Settings map onto zenjpeg as follows (verified to change the output in
-//! tests/encoder_settings.rs):
+//! tests/pipeline.rs `every_encoder_setting_changes_the_output`):
 //!
 //! | PixelPareto            | zenjpeg                                              |
 //! |------------------------|------------------------------------------------------|
@@ -11,7 +11,7 @@
 //! | progressive search     | `ProgressiveScanMode::ProgressiveSearch`             |
 //! | progressive standard   | `ProgressiveScanMode::Progressive`                   |
 //! | sequential             | `ProgressiveScanMode::Baseline`                      |
-//! | adaptive quantization  | `aq_enabled`                                         |
+//! | adaptive quantization  | `aq_enabled` (CLI research flag; <0.1 % effect at balanced effort, where trellis dominates) |
 //! | chroma                 | `ChromaSubsampling::{None, HalfHorizontal, Quarter}` |
 //!
 //! Huffman tables are always optimized (zenjpeg forces this for progressive

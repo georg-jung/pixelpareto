@@ -21,8 +21,9 @@ requires the combined work to be AGPL-compatible, so the project uses
 AGPL-3.0-or-later. Google's C++ jpegli (BSD) would avoid the AGPL but would
 need an Emscripten toolchain and lacks trellis optimization.
 
-**Verified (spike, 2026-12-15).** WASM build with SIMD128: ~1.2 s for a full
-24 MP encode in V8 with default settings. Settings that look like knobs were
+**Verified (2026-12-15).** WASM build with SIMD128: a real 24 MP 16-bit
+export encodes in ~2.2 s in V8 with default settings (0.7 s with fast
+effort); see docs/benchmarks.md. Settings that look like knobs were
 checked to change output; see `tests/pipeline.rs::every_encoder_setting_changes_the_output`.
 
 **Known zenjpeg pitfalls we avoid.**

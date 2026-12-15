@@ -64,6 +64,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let command = argv.remove(0);
+    if argv.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
     let result = match command.as_str() {
         "convert" => convert::run(argv),
         "gen-fixture" => fixture::run(argv),

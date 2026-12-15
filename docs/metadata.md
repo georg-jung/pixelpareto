@@ -68,9 +68,11 @@ overrides the TIFF byte order and is omitted from the output.
   original file; moving them silently corrupts them for every reader that
   understands them. A small Exif block without them is preferable to a
   large one that lies.
-- `serial_numbers = false` removes BodySerialNumber (0xA431) and
-  LensSerialNumber (0xA435). No other directory accepts those tags. DNG
-  CameraSerialNumber (0xC62F) is excluded from all directories.
+- `serial_numbers = false` removes BodySerialNumber (0xA431),
+  LensSerialNumber (0xA435), CameraOwnerName (0xA430) and ImageUniqueID
+  (0xA420): they identify a camera, a person or a specific file. No other
+  directory accepts those tags. DNG CameraSerialNumber (0xC62F) is excluded
+  from all directories.
 - `OutputFacts.color_space` determines ColorSpace and InteroperabilityIndex.
   sRGB, including untagged output treated as sRGB and gray with the sRGB
   curve, gets 1 and "R98". Adobe RGB gets 65535 (uncalibrated) and "R03".
@@ -106,8 +108,10 @@ of untouched properties, formatting and comments. The output has a fresh
 | Always | Remove TIFF dimensions, bit depth, compression, photometric interpretation, samples per pixel, sample format, planar configuration, strip and tile layout, YCbCr positioning, subsampling and coefficients, TransferFunction, WhitePoint, PrimaryChromaticities and ReferenceBlackWhite. Remove Exif PixelX/YDimension, ComponentsConfiguration and CompressedBitsPerPixel. |
 | Always | Remove `xmp:Thumbnails`, `xmpNote:HasExtendedXMP` and `xmpMM:Pantry`. Pantry can contain metadata from other documents. |
 | Always | Set existing `tiff:Orientation` to 1 and `exif:ColorSpace` to the Exif value. Remove `photoshop:ICCProfile`. |
+| `location = false` (also) | `xmpDM:shotLocation`. |
 | `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode` and `Iptc4xmpExt:LocationCreated/LocationShown`. |
-| `serial_numbers = false` | Remove any property containing SerialNumber in any namespace, ignoring ASCII case. |
+| `serial_numbers = false` | Remove any property containing SerialNumber in any namespace, ignoring ASCII case, plus `aux:OwnerName` and `aux:ImageNumber`. |
+| `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID` (identifiers linking the JPEG to the source file's history). |
 | `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
 | `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |

@@ -34,6 +34,7 @@ pub mod ns {
     pub const CRSS: &[u8] = b"http://ns.adobe.com/camera-raw-saved-settings/1.0/";
     pub const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/";
     pub const XMP_MM: &[u8] = b"http://ns.adobe.com/xap/1.0/mm/";
+    pub const XMP_DM: &[u8] = b"http://ns.adobe.com/xmp/1.0/DynamicMedia/";
     pub const XMP_NOTE: &[u8] = b"http://ns.adobe.com/xmp/note/";
     pub const PHOTOSHOP: &[u8] = b"http://ns.adobe.com/photoshop/1.0/";
     pub const IPTC_CORE: &[u8] = b"http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/";
@@ -154,10 +155,14 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         || contains(b"Longitude")
         || contains(b"Altitude");
     c.location_name = is(ns::PHOTOSHOP, &[b"City", b"State", b"Country"])
+        || is(ns::XMP_DM, &[b"shotLocation"])
         || is(ns::IPTC_CORE, &[b"Location", b"CountryCode"])
         || is(ns::IPTC_EXT, &[b"LocationCreated", b"LocationShown"]);
-    c.serial = contains(b"SerialNumber");
-    c.history = ns == ns::CRS
+    c.serial = contains(b"SerialNumber") || is(ns::AUX, &[b"OwnerName", b"ImageNumber"]);
+    c.history = is(
+        ns::XMP_MM,
+        &[b"DocumentID", b"InstanceID", b"OriginalDocumentID"],
+    ) || ns == ns::CRS
         || ns == ns::CRSS
         || is(
             ns::XMP_MM,
@@ -997,5 +1002,26 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("Rating"), "{out}");
+    }
+
+    #[test]
+    fn identifiers_and_shot_location_follow_their_switches() {
+        let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:xmpDM="http://ns.adobe.com/xmp/1.0/DynamicMedia/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:aux="http://ns.adobe.com/exif/1.0/aux/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ xmpDM:shotLocation="Secret Beach" xmpMM:DocumentID="xmp.did:123" xmpMM:InstanceID="xmp.iid:456" aux:OwnerName="Jane Doe" dc:format="image/tiff"/>
+</rdf:RDF></x:xmpmeta>"#;
+        let out =
+            String::from_utf8(filter(packet.as_bytes(), &DEFAULTS).packet.expect("kept")).unwrap();
+        for gone in ["Secret Beach", "xmp.did:123", "xmp.iid:456", "Jane Doe"] {
+            assert!(!out.contains(gone), "{gone} survived: {out}");
+        }
+        let all =
+            String::from_utf8(filter(packet.as_bytes(), &ALL_ON).packet.expect("kept")).unwrap();
+        for kept in ["Secret Beach", "xmp.did:123", "Jane Doe"] {
+            assert!(
+                all.contains(kept),
+                "{kept} missing with everything on: {all}"
+            );
+        }
     }
 }

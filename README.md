@@ -15,7 +15,7 @@ Google Photos or any other service.
 - **Better compression at the same quality.** The encoder is
   [zenjpeg](https://github.com/imazen/zenjpeg): jpegli's perceptual adaptive
   quantization plus trellis coefficient optimization. On real Lightroom
-  exports, files are 10–18 % smaller than libjpeg-turbo's at the same
+  exports, files are 9–18 % smaller than libjpeg-turbo's at the same
   SSIMULACRA2 score (see [docs/benchmarks.md](docs/benchmarks.md)). Output
   is plain 8-bit JPEG that every device opens.
 - **Full precision.** 16-bit samples reach the encoder without an 8-bit
