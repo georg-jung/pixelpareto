@@ -381,23 +381,28 @@ Conclusions:
 ## Quality measurement in WASM
 
 Decode + PSNR + SSIMULACRA2 of one 24 MP 16-bit synthetic image
-(`gen-fixture`, q90), single thread, Node 26 (V8), runs of the two builds
-interleaved (decisions.md #16). The machine was loaded (load average 8–18):
-compare within the table.
+(`gen-fixture`, q90), single thread, Node 26 (V8) on arm64, four rounds of
+native / plain / relaxed interleaved (decisions.md #16). Measured
+2026-12-15 on a fairly quiet machine (load average 3.5–5.5; native matched
+its quiet-machine 1.7 s).
 
-| build | measurement | SSIMULACRA2 |
-|---|---:|---:|
-| native arm64 CLI (same load; 1.7 s on a quiet machine) | 5.3 s | 81.72769 |
-| WASM SIMD128 (before; the build Safari gets) | 46–54 s | 81.76242 |
-| WASM SIMD128 + relaxed SIMD (Chrome, Edge, Firefox) | 7.4–9.4 s | 81.72769 |
+| build | measurement | encode | SSIMULACRA2 |
+|---|---:|---:|---:|
+| native arm64 CLI | 1.77–1.84 s | 0.67–0.71 s | 81.72769 |
+| WASM SIMD128 (before; the build Safari gets) | 18.3–19.1 s | 1.24–1.29 s | 81.76242 |
+| WASM SIMD128 + relaxed SIMD (Chrome, Edge, Firefox) | 3.38–3.72 s | 1.17–1.27 s | 81.72769 |
 
-The SIMD128 build spends ~85 % of this in magetypes' software emulation of
-fused multiply-add inside fast-ssim2's recursive Gaussian and XYB
-conversion. The relaxed build uses the hardware instruction: 5–6× faster,
-and its scores, PSNR and JPEG bytes are identical to native (8 images;
-decisions.md #16). Encoding speed is the same in both builds (2.5–3.6 s
-here). Multiplying and adding without fusing would be as fast but lowers
-SSIMULACRA2 by 0.1–0.9 points.
+The SIMD128 build spends ~80 % of the measurement in magetypes' software
+emulation of fused multiply-add inside fast-ssim2's recursive Gaussian and
+XYB conversion. The relaxed build uses the hardware instruction: 5.3×
+faster, about 2× native, and its scores, PSNR and JPEG bytes are identical
+to native (8 images; decisions.md #16). Encoding speed is the same in both
+builds. With measurement on, a conversion takes about 3× as long with
+relaxed SIMD and about 12× without. Multiplying and adding without fusing
+would be as fast but lowers SSIMULACRA2 by 0.1–0.9 points. (Under heavy
+load, load average 8–18, the same runs took 46–54 s, 7.4–9.4 s and 5.3 s:
+the ~45 s per photo reported earlier was the plain build on a loaded
+machine.)
 
 ## TIFF decode
 
