@@ -318,6 +318,14 @@ export function fileTable(ctrl: BatchController): FileTable {
               'Encoder',
               `Q${r.output.encode.quality} · ${r.output.encode.chroma ? `${r.output.encode.chroma[0]}:${r.output.encode.chroma[1]}:${r.output.encode.chroma[2]}` : 'gray'} · ${r.output.encode.progressive} · ${r.output.encode.effort}${r.output.encode.adaptiveQuantization ? '' : ' · no AQ'}`,
             ),
+            r.output.trellis === 'none'
+              ? null
+              : kv(
+                  'Trellis',
+                  r.output.trellis === 'rdo'
+                    ? `two-pass rate-distortion${r.output.adaptiveQuantizationApplied ? ' · adaptive quantization' : ''}`
+                    : 'single-pass (image above zenjpeg’s size limit for the two-pass trellis; adaptive quantization has no effect)',
+                ),
             kv('Color', r.color.output + (r.color.convertedToSrgb ? ' (converted)' : '')),
             kv('Profile', r.color.embeddedProfile ?? 'none embedded'),
             r.metrics

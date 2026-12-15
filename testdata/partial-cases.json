@@ -1,0 +1,22 @@
+[
+  { "name": ".a.jpg.12345-0.pixelpareto-partial", "partial": true, "why": "CLI writer (process id)" },
+  { "name": ".a (2).jpg.1f2e3d4c-17.pixelpareto-partial", "partial": true, "why": "web writer (random token), numbered output" },
+  { "name": ".PHOTO.JPG.tok1-3.pixelpareto-partial", "partial": true, "why": "replacing an existing upper-case JPEG name" },
+  { "name": ".x.tif.jpg.99-1.pixelpareto-partial", "partial": true, "why": "full-name output" },
+  { "name": ".pp-0123abcd.jpg.aaaa-0.pixelpareto-partial", "partial": true, "why": "hashed long name (web)" },
+  { "name": ".pp-0123456789abcdef.jpg.4242-5.pixelpareto-partial", "partial": true, "why": "hashed long name (CLI)" },
+  { "name": ".my-trip.2024.jpg.77-2.pixelpareto-partial", "partial": true, "why": "dots and dashes in the stem" },
+  { "name": ".notes.pixelpareto-partial", "partial": false, "why": "no JPEG output or writer part" },
+  { "name": ".a.jpg.pixelpareto-partial", "partial": false, "why": "no writer part" },
+  { "name": ".a.jpg.12345.pixelpareto-partial", "partial": false, "why": "writer part without counter" },
+  { "name": ".a.jpg.-1.pixelpareto-partial", "partial": false, "why": "empty token" },
+  { "name": ".a.jpg.tok-.pixelpareto-partial", "partial": false, "why": "empty counter" },
+  { "name": ".a.jpg.tok-1x.pixelpareto-partial", "partial": false, "why": "non-digit counter" },
+  { "name": ".a.jpg.to_k-1.pixelpareto-partial", "partial": false, "why": "token with a non-alphanumeric character" },
+  { "name": ".a.png.12-1.pixelpareto-partial", "partial": false, "why": "output is not a JPEG" },
+  { "name": "..a.jpg.12-1.pixelpareto-partial", "partial": false, "why": "hidden output name" },
+  { "name": "..jpg.12-1.pixelpareto-partial", "partial": false, "why": "empty stem" },
+  { "name": "a.jpg.12-1.pixelpareto-partial", "partial": false, "why": "not hidden" },
+  { "name": ".a.jpg.12-1.pixelpareto-partial.bak", "partial": false, "why": "suffix not at the end" },
+  { "name": ".a.jpg.0123456789abcdef0123456789abcdefX-1.pixelpareto-partial", "partial": false, "why": "token longer than 32" }
+]

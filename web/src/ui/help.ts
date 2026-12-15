@@ -148,7 +148,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
         li(
           b('GPS location'),
-          ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation) from XMP and IPTC. Free text is not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
+          ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation, Dublin Core coverage, and vendor fields named "location") from XMP and IPTC. Free text and unrecognized vendor fields are not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
         ),
         li(b('XMP'), ' — title, caption, keywords, rating, creator and copyright as written by Lightroom.'),
         li(
@@ -224,7 +224,10 @@ export const HELP: Record<string, HelpTopic> = {
           ' — leave the existing JPEG alone and do not convert. Re-running a batch continues where it stopped. The default.',
         ),
         li(b('Keep both'), ' — write the new JPEG as "name (2).jpg".'),
-        li(b('Replace'), ' — overwrite the existing JPEG.'),
+        li(
+          b('Replace'),
+          ' — overwrite the existing JPEG. The app forgets this choice and returns to Skip the next time you open it.',
+        ),
       ),
       p(
         'Originals are never modified. JPEGs are first written as hidden ".name.jpg.….pixelpareto-partial" files and renamed when complete, so an interrupted batch does not leave a half-written JPEG under the final name. An empty JPEG left by an interrupted write is replaced, not skipped.',
