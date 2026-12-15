@@ -25,6 +25,16 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    and no SIMD on any platform. It is ~70 % of balanced encode time on
    24 MP. (Analysis by Gemini 4 Neon; the hot-path share matches our
    fast/balanced timings.)
+   **Measured (2026-12-15):** a conservative scalar cleanup of
+   `trellis_quantize_block_with_max_dc` (cache the `1/q²` table and `powf`
+   constants per quantization table, divide once, exit early for all-zero
+   blocks, visit only nonzero predecessors in the same order, hoist
+   loop invariants) produced **byte-identical** output on 12 real 24 MP
+   Lightroom exports × 4 settings and sped up the whole encode by 1.28×
+   natively (4:4:4) and 1.22–1.25× in WASM (2.11 s → 1.73 s per photo).
+   No effect on 4:2:0/4:2:2, which use the newer RDO trellis. SIMD or
+   algorithmic changes would be needed for more. The prototype was not
+   applied to PixelPareto (it would mean maintaining a fork).
 5. **No wasm32 SIMD arm in `LinearDispatch`** (`encode/linear_lut.rs`): the
    f32 linear RGB → YCbCr path is scalar on wasm32 while NEON/AVX2 are
    vectorized (PixelPareto now bypasses it via planar input).
