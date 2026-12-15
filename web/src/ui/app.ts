@@ -26,9 +26,10 @@ import { batchView } from './batch-view';
 import { applyCompare } from './compare-session';
 import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
-import { h } from './dom';
+import { h, nextId } from './dom';
 import { fileTable } from './file-table';
 import { footer } from './footer';
+import * as fmt from './format';
 import { lightroomNote, lightroomSteps } from './lightroom';
 import { logoMark } from './logo';
 import { settingsPanel } from './settings-panel';
@@ -135,6 +136,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       );
       return;
     }
+    if (needsReplaceConfirmation()) {
+      confirmReplace();
+      return;
+    }
     if (controller.start(settings, prefs)) return;
     if (controller.phase === 'ready' && !controller.planMatches(prefs)) {
       void controller.rescan(prefs).then(() => {
@@ -143,6 +148,61 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         );
       });
     }
+  }
+
+  /**
+   * Replace restored from storage (not chosen in the panel during this page
+   * session) is confirmed once before it overwrites JPEGs in place.
+   */
+  let replaceConfirmed = false;
+  function needsReplaceConfirmation(): boolean {
+    return (
+      !replaceConfirmed &&
+      prefs.existingPolicy === 'replace' &&
+      controller.phase === 'ready' &&
+      controller.planMatches(prefs) &&
+      !!controller.adapter?.writesInPlace &&
+      (controller.summary?.replacing ?? 0) > 0
+    );
+  }
+
+  function confirmReplace(): void {
+    const n = controller.summary?.replacing ?? 0;
+    const describedBy = nextId('replace-what');
+    // The confirmation is for this plan only: another folder or a rescan
+    // (a drop that was still loading, changed options) needs its own.
+    const planId = controller.planId;
+    const cancel = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Cancel');
+    const confirm = h(
+      'button',
+      { type: 'button', class: 'btn btn-primary btn-danger', disabled: true },
+      'Replace and start',
+    );
+    const dlg = openDialog({
+      title: 'Replace existing JPEGs?',
+      body: [
+        h('p', { id: describedBy }, `${fmt.plural(n, 'existing JPEG')} will be overwritten.`),
+        h(
+          'p',
+          null,
+          'Replace is a saved setting from an earlier visit. To keep them, cancel and choose Skip or Keep both under "Existing JPEGs".',
+        ),
+      ],
+      actions: [cancel, confirm],
+      describedBy,
+    });
+    // A short delay so a habitual double click or Enter cannot confirm.
+    const timer = setTimeout(() => {
+      confirm.disabled = false;
+    }, 1500);
+    dlg.addEventListener('close', () => clearTimeout(timer));
+    cancel.addEventListener('click', () => dlg.close());
+    confirm.addEventListener('click', () => {
+      dlg.close();
+      if (controller.planId !== planId) return;
+      replaceConfirmed = true;
+      start();
+    });
   }
 
   function checkAgain(): void {
@@ -197,6 +257,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     setPrefs(p) {
       const rescan = p.existingPolicy !== prefs.existingPolicy || p.recursive !== prefs.recursive;
       const resize = p.workers !== prefs.workers;
+      if (p.existingPolicy === 'replace' && prefs.existingPolicy !== 'replace') replaceConfirmed = true;
       prefs = p;
       persist();
       panel.sync();
@@ -337,6 +398,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
+    // Not behind an open dialog: a confirmation would act on another folder.
+    if (document.querySelector('dialog[open]')) return;
     if (
       e.dataTransfer &&
       (controller.phase === 'empty' ||

@@ -193,6 +193,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
       if (s.directories > 1) facts.push(fact(fmt.count(s.directories), 'folders'));
     }
     const nothing = s && s.toConvert === 0;
+    // Everything was skipped (only Skip skips): keep Start visible, disabled, and point to Replace.
+    const allSkipped = !!s && s.toConvert === 0 && s.alreadyConverted > 0;
     const settingsLine = h('p', { class: 'settings-line mono' });
     const el = h(
       'section',
@@ -205,19 +207,20 @@ export function batchView(deps: BatchViewDeps): BatchView {
         ? h(
             'p',
             { class: 'plan-empty' },
-            s && s.alreadyConverted > 0
-              ? 'Every source image in this folder already has its JPEG. Nothing to do.'
+            allSkipped
+              ? 'Every source image in this folder already has its JPEG. To convert them again, choose Replace under "Existing JPEGs" in the settings.'
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
       h(
         'div',
         { class: 'plan-actions' },
-        nothing ? null : startBtn,
+        nothing && !allSkipped ? null : startBtn,
         deps.compare && ctrl.items.length > 0 ? compareBtn : null,
         settingsLine,
       ),
     );
+    // Disabled before the first render moves focus to the first enabled button.
     if (nothing) startBtn.disabled = true;
     return {
       el,

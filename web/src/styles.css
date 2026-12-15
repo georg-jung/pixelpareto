@@ -1722,6 +1722,15 @@ fieldset {
   color: var(--text);
 }
 
+.dlg-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 2px solid var(--line-2);
+}
+
 .lic {
   width: 100%;
   border-collapse: collapse;

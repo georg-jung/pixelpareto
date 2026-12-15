@@ -404,7 +404,19 @@ worst case). Choices:
   8-bit rounding (they cannot take more); all are scored against the same
   16-bit reference.
 
-## 15. Things deliberately not done
+## 15. Replace is remembered, and confirmed when it comes from an earlier visit
+
+The existing-JPEG policy is saved like every other preference, Replace
+included: a photographer who re-exports regularly wants it to stick. To
+keep a forgotten setting from overwriting JPEGs in another folder, a Replace
+restored from storage is confirmed in a dialog before the first batch of the
+visit that would overwrite files in place; its confirm button unlocks after
+1.5 s so a habitual double click or Enter cannot accept it. Choosing Replace
+in the panel, or confirming once, counts for the rest of the visit (the
+start button keeps saying "Replace N JPEGs and start" on every plan).
+Download mode overwrites nothing on disk and never asks.
+
+## 16. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by
