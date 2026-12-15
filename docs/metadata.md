@@ -110,7 +110,7 @@ of untouched properties, formatting and comments. The output has a fresh
 | Always | Set existing `tiff:Orientation` to 1, `exif:ColorSpace` to the Exif value and `dc:format` to `image/jpeg` (Lightroom writes `image/tiff`). Remove `photoshop:ICCProfile`. |
 | Always | Remove `tiff:NativeDigest`, `exif:NativeDigest` and `photoshop:LegacyIPTCDigest`: digests of the source's fields, which no longer match what is written. |
 | `location = false` (also) | `xmpDM:shotLocation`. |
-| `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode` and `Iptc4xmpExt:LocationCreated/LocationShown`. |
+| `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode`, `Iptc4xmpExt:LocationCreated/LocationShown`, `dc:coverage` (a place or coordinates), and any property whose name contains "Location" in any namespace (vendor fields such as `MicrosoftPhoto:LocationName`), except Exif's `SubjectLocation` (a pixel position). |
 | `serial_numbers = false` | Remove any property whose name contains SerialNumber, OwnerName or ImageUniqueID in any namespace (ignoring ASCII case), plus `aux:ImageNumber`. |
 | `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID`, `PreservedFileName` (identifiers and the original file name linking the JPEG to the source's history). |
 | `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
@@ -193,7 +193,9 @@ direction or altitude alone does not count.
 - XMP must be UTF-8. Empty structures and unused namespace declarations
   may remain after filtering. Privacy switches act on structured field
   names. Captions, keywords, comments and other free text can still contain
-  personal information.
+  personal information, and so can vendor properties under names we do not
+  recognize: "GPS removed" in the report means the fields above, not a
+  guarantee that no place is mentioned anywhere.
 - XMP that is too large is dropped rather than shortened property by
   property (beyond edit history).
 - `exif = false` does not remove `xmp:CreateDate` or

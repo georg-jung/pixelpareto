@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cases from '../../../testdata/naming-cases.json';
+import partialCases from '../../../testdata/partial-cases.json';
 import {
   compareCodePoints,
   type ExistingPolicy,
@@ -55,7 +56,8 @@ describe('naming: properties', () => {
     expect(isInput('x.tif') && isInput('x.TIFF') && isInput('x.png')).toBe(true);
     expect(isInput('.x.tif') || isInput('x.jpg') || isInput('tif') || isInput('.tif')).toBe(false);
     expect(isInput(partialName('x.jpg'))).toBe(false);
-    expect(isPartial(partialName('x.jpg'))).toBe(true);
+    expect(isPartial(partialName('x.jpg'))).toBe(false);
+    expect(isPartial(partialName('x.jpg.tok-0'))).toBe(true);
     expect(partialName('x.jpg')).toBe('.x.jpg.pixelpareto-partial');
   });
 
@@ -85,6 +87,11 @@ describe('naming: web extensions', () => {
     expect(plan(['x.tif'], 'replace', ['x.jpg'])).toEqual([{ action: 'write', input: 'x.tif', output: 'x (2).jpg' }]);
     // Without directories the result equals naming.rs.
     expect(plan(['a.tif'], 'skip', [])).toEqual(plan(['a.tif'], 'skip'));
+  });
+
+  it('shared partial-name vectors', () => {
+    expect(partialCases.length).toBeGreaterThanOrEqual(10);
+    for (const c of partialCases) expect(isPartial(c.name), `${c.name}: ${c.why}`).toBe(c.partial);
   });
 
   it('per-writer partial names are recognized as partials and stay short', () => {

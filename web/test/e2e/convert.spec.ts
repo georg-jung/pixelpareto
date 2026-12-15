@@ -102,12 +102,38 @@ test('re-running skips finished files; keep-both and replace policies', async ({
   expect(names).toEqual(['a (2).jpg', 'a.jpg', 'a.tif', 'b (2).jpg', 'b.jpg', 'b.tif']);
 
   const oldHash = await hashFile(page, 'again', 'a.jpg');
-  await setStoredPrefs(page, { existingPolicy: 'replace' }, { quality: 70 });
+  await setStoredPrefs(page, {}, { quality: 70 });
+  const policy = page.getByRole('group', { name: 'Existing JPEGs' });
+  await policy.getByText('Replace', { exact: true }).click();
   await openFolder(page, 'again');
-  await expect(page.getByText('existing JPEGs replaced')).toBeVisible();
-  await startAndFinish(page);
+  await expect(page.locator('.fact-warn').getByText('existing JPEGs replaced')).toBeVisible();
+  const start = page.locator('#start');
+  await expect(start).toHaveText('Replace 2 JPEGs and start');
+  await expect(start).toHaveClass(/btn-danger/);
+  await start.click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
   expect(await hashFile(page, 'again', 'a.jpg')).not.toEqual(oldHash);
   expect((await listFolder(page, 'again')).length).toBe(6);
+
+  await page.reload();
+  await expect(policy.getByRole('radio', { name: 'Skip' })).toBeChecked();
+});
+
+test('Start distinguishes an empty leftover from one existing JPEG', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(page, 'leftover', [
+    { path: 'a.tif', tiff: small(1) },
+    { path: 'a.jpg', text: '' },
+  ]);
+  await openFolder(page, 'leftover');
+  await expect(page.getByText('empty leftover JPEGs → will be replaced')).toBeVisible();
+  await expect(page.locator('#start')).not.toHaveClass(/btn-danger/);
+  await startAndFinish(page);
+
+  await writeFolder(page, 'leftover', [{ path: 'b.tif', tiff: small(2) }]);
+  await page.getByRole('group', { name: 'Existing JPEGs' }).getByText('Replace', { exact: true }).click();
+  await openFolder(page, 'leftover');
+  await expect(page.locator('#start')).toHaveText('Replace 1 JPEG and start');
 });
 
 test('invalid files fail with a reason, valid ones succeed, retry works', async ({ page }) => {
