@@ -44,11 +44,30 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    implementation. Whole encode vs stock 0.9.0, balanced 4:4:4: native
    (Apple Silicon) 1.55× at q90 and 1.69× at q95; WASM 1.57× on a detailed
    photo (2.09 s → 1.33 s), 1.25× on a low-detail one (short DP chains).
-   Both prototypes live on branches of the fork
+   **Reworked for upstream (2026-12-15):** branch
+   `perf/ac-trellis-simd-v2` (one commit on zenjpeg v0.9.1) replaces both
+   prototypes after a review by Gemini 4 Neon. It uses zenjpeg's own SIMD
+   stack (archmage `incant!` + `#[magetypes]` generic `f32x4`; no `wide`
+   dependency), builds the rate lookup and `powf` constants once per
+   encode in `TrellisContext` and the `1/q²` table once per strip
+   (no thread-local caches), and computes quotients unsigned, so
+   saturated input (`±inf` float pixels) no longer overflows. Still
+   **byte-identical** to stock v0.9.1: 42 native and 36 wasm32+simd128
+   encodes of 24 MP 4:4:4 images (12 real exports, 2 synthetic, q85–q95),
+   plus unit tests against the v0.9.1 code on random blocks, exact ties
+   and every SIMD tier. Whole encode, balanced 4:4:4, three 24 MP images,
+   cycle counters (the machine was loaded, so wall times were unusable):
+   native arm64 **1.39–2.19× vs stock** (1.77× overall; ~1.5× at q85,
+   ~1.7× at q90, ~2.0× at q95) and **1.13–1.29× vs `perf/ac-trellis-simd`**;
+   WASM (V8, encode stage) 1.42–1.98× vs stock (1.63×) and 1.14–1.23× vs
+   `perf/ac-trellis-simd`. Its scalar tier alone is ~4× faster than the
+   v0.9.1 code per block.
+   The branches live on the fork
    [georg-jung/zenjpeg](https://github.com/georg-jung/zenjpeg)
-   (`perf/ac-trellis-scalar-cleanup`, `perf/ac-trellis-simd`, based on
-   upstream main). PixelPareto still uses the crates.io release: adopting
-   them would mean depending on and maintaining a fork.
+   (`perf/ac-trellis-simd-v2`; the older prototypes
+   `perf/ac-trellis-scalar-cleanup` and `perf/ac-trellis-simd` stay for
+   reference). PixelPareto still uses the crates.io release: adopting them
+   would mean depending on and maintaining a fork.
    Against zenjpeg's newer rate-distortion trellis (cap raised), the SIMD
    legacy trellis is 1.22–1.36× faster at 24 MP 4:4:4 for ~0.7 % more bytes
    at equal SSIMULACRA2; see `docs/benchmarks.md` ("Trellis paths
