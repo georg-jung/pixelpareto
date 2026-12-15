@@ -405,17 +405,20 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   );
 
   // ---------------------------------------------------------- measurement
-  const measureSection = h(
-    'section',
-    { class: 'sec' },
-    sectionHead('Quality check', 'measure'),
-    toggle(
-      'Measure SSIMULACRA2 & PSNR',
-      () => st().measure === 'full',
-      (v) => updS({ measure: v ? 'full' : 'off' }),
-      'Roughly triples conversion time (much more in Safari). Always on in target mode.',
-    ),
+  // Target mode always measures: show the switch on and disabled there,
+  // without changing the stored `measure` setting.
+  const measureToggle = toggle(
+    'Measure SSIMULACRA2 & PSNR',
+    () => st().measure === 'full' || st().targetSsimulacra2 !== null,
+    (v) => updS({ measure: v ? 'full' : 'off' }),
+    'Roughly triples conversion time (much more in Safari). Always on in target mode.',
   );
+  const measureInput = measureToggle.querySelector('input') as HTMLInputElement;
+  syncers.push(() => {
+    measureInput.disabled = locked || st().targetSsimulacra2 !== null;
+  });
+
+  const measureSection = h('section', { class: 'sec' }, sectionHead('Quality check', 'measure'), measureToggle);
 
   const encoderFieldset = h(
     'fieldset',
@@ -552,6 +555,8 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       for (const control of controls) control.disabled = on;
       resetBtn.disabled = on;
       lockNote.hidden = !on;
+      // Controls disabled for their own reasons (target mode) re-apply them.
+      for (const f of syncers) f();
     },
     setCompareEnabled(enabled: boolean) {
       if (compareEnabled === enabled) return;

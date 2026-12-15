@@ -259,7 +259,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         const starting = ctrl.phase === 'starting';
         // A rescan for changed options is replacing this plan.
         const replanning = ctrl.phase === 'scanning';
-        el.setAttribute('aria-busy', String(replanning));
+        setAttr(el, 'aria-busy', replanning ? 'true' : null);
         startBtn.disabled = !!nothing || starting || replanning;
         changeBtn.disabled = starting;
         compareBtn.disabled = starting || replanning;
@@ -600,8 +600,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
         return { key: 'empty', make: () => dropView(false) };
       case 'scanning':
         // Re-planning an open folder (changed options) keeps the plan on screen.
-        return current?.key === 'ready'
-          ? { key: 'ready', make: () => (current as { view: PhaseView }).view }
+        return current?.key === 'ready' && ctrl.summary
+          ? { key: 'ready', make: planView }
           : { key: 'scanning', make: () => dropView(true) };
       case 'ready':
         return { key: 'ready', make: planView };

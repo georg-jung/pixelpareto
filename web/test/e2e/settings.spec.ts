@@ -128,11 +128,18 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
   await expect(custom).toBeHidden();
   const target = page.getByRole('switch', { name: /Target quality/ });
+  const measure = page.getByRole('switch', { name: /Measure SSIMULACRA2/ });
+  await measure.uncheck();
   await target.check();
   await expect(custom).toHaveText('Custom');
+  // Target mode always measures: shown on and disabled, stored setting untouched.
+  await expect(measure).toBeChecked();
+  await expect(measure).toBeDisabled();
   await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
   await expect(target).not.toBeChecked();
   await expect(custom).toBeHidden();
+  await expect(measure).not.toBeChecked();
+  await expect(measure).toBeEnabled();
 });
 
 test('levels: Simple by default, presets, Customize, Expert, persistence; switching never changes settings', async ({

@@ -1689,6 +1689,11 @@ fieldset {
   min-height: 2lh;
 }
 
+/* A plan being replaced after changed options. */
+.plan[aria-busy="true"] .facts {
+  opacity: 0.55;
+}
+
 .sec-details > summary {
   list-style: none;
   display: flex;
