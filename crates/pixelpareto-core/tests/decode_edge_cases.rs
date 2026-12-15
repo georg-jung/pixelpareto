@@ -441,3 +441,61 @@ fn compressed_xmp_bomb_is_bounded() {
         d.info.warnings
     );
 }
+
+fn zip_tiff(img: &SynthImage, predictor: bool) -> Vec<u8> {
+    encode_tiff(
+        img,
+        &TiffOptions {
+            compression: pixelpareto_core::synth::TiffCompression::Deflate,
+            predictor,
+            ..TiffOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The ZIP fast path must agree with the tiff crate's own decoder.
+#[test]
+fn zip_fast_path_matches_the_tiff_crate() {
+    let rgb = photo_like(97, 61, 5);
+    for img in [
+        rgb.clone(),
+        rgb.to_8bit(),
+        rgb.to_gray(),
+        rgb.to_gray().to_8bit(),
+    ] {
+        for predictor in [false, true] {
+            let bytes = zip_tiff(&img, predictor);
+            let ours = decode(&bytes).unwrap().samples;
+            let theirs = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes))
+                .unwrap()
+                .read_image()
+                .unwrap();
+            let theirs = match theirs {
+                tiff::decoder::DecodingResult::U8(v) => Samples::U8(v),
+                tiff::decoder::DecodingResult::U16(v) => Samples::U16(v),
+                _ => unreachable!(),
+            };
+            assert!(ours == theirs, "predictor {predictor}, {:?}", img.channels);
+            assert!(ours == img.samples);
+        }
+    }
+}
+
+/// Damaged ZIP strips (anywhere in the file, not just the header) and
+/// truncations must fail cleanly or decode, never panic.
+#[test]
+fn damaged_zip_tiffs_never_panic() {
+    let good = zip_tiff(&photo_like(64, 48, 3), true);
+    for cut in (0..good.len()).step_by(97) {
+        assert!(decode(&good[..cut]).is_err(), "truncated at {cut}");
+    }
+    let mut failures = 0;
+    for i in (0..good.len()).step_by(3) {
+        let mut bad = good.clone();
+        bad[i] ^= 0x5A;
+        failures += usize::from(decode(&bad).is_err());
+    }
+    // Flipped bits in compressed data are caught by inflate or Adler-32.
+    assert!(failures > good.len() / 3 / 2, "{failures} failures");
+}

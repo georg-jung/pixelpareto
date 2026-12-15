@@ -224,3 +224,32 @@ per-image table search (slow, metric-optimized), decoder-side deblocking (we
 don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
 low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
 benchmark.
+
+## 12. ZIP TIFFs: own strip decoder in front of the `tiff` crate
+
+**Decision.** Striped Deflate ("ZIP") TIFFs with 8/16-bit unsigned samples,
+predictor none or horizontal, BlackIsZero or RGB and consistent strip
+tables, which is what Lightroom and Photoshop write, are decoded by
+`decode/strips.rs`. It inflates each strip with fdeflate in one call
+straight into its place in the final sample buffer, then fixes byte order
+and undoes the predictor in one pass while the strip is in cache.
+Everything else (tiles, LZW, PackBits, WhiteIsZero, odd tables) still goes
+through the `tiff` crate.
+
+**Why.** The `tiff` crate inflates through flate2's streaming reader
+(miniz_oxide with a 32 KB ring window, copied out) and undoes the
+predictor byte-wise in a second pass (~150 ms per 24 MP 16-bit image,
+against ~35 ms for a plain `u16` loop). Inflate itself is the floor: on
+literal-heavy 16-bit photo data, fdeflate, zlib-rs and miniz_oxide all
+need 0.7–0.95 s per 24 MP natively, ~1 s in WASM (benchmarks.md, "TIFF
+decode"). fdeflate was among the fastest in both and is already in the
+build (via `png`), so the change adds no crate. Output is bit-identical,
+checked sample by sample against libtiff-written files and against the
+`tiff` crate.
+
+**Not done.** Decoding strips on several threads: the CLI (`--jobs`) and
+the web app (one worker per photo) already use every core across photos,
+so it would not raise batch throughput, and WASM has no threads
+(decision 8). LZW is not on the fast path: expanding the codes dominates
+there and the path measured no gain in WASM; Lightroom does not offer LZW
+at 16 bit.

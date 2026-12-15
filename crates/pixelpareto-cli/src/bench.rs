@@ -3,6 +3,8 @@
 //!
 //! Suites:
 //! - `speed`: full 24 MP encode time per configuration (decode excluded).
+//! - `decode`: 24 MP 16-bit TIFF decode time, uncompressed vs ZIP with the
+//!   horizontal predictor (as Lightroom writes it).
 //! - `pareto`: bits per pixel vs SSIMULACRA2 across qualities for each
 //!   effort and chroma mode, plus libjpeg-turbo (`cjpeg`, if installed) as a
 //!   conventional baseline, compared at *equal SSIMULACRA2*, not at equal
@@ -19,7 +21,7 @@ use pixelpareto_core::decode::Samples;
 use pixelpareto_core::encode::{EncodeInput, EncodeParams, encode};
 use pixelpareto_core::metrics::measure;
 use pixelpareto_core::settings::{Chroma, Effort, Progressive};
-use pixelpareto_core::synth::{SynthImage, photo_like};
+use pixelpareto_core::synth::{SynthImage, TiffCompression, TiffOptions, encode_tiff, photo_like};
 
 use crate::args::Args;
 
@@ -74,6 +76,9 @@ pub fn run(argv: Vec<String>) -> Result<ExitCode, String> {
     let mut report = String::new();
     if all || suite == "speed" {
         report.push_str(&speed(width, height, runs)?);
+    }
+    if all || suite == "decode" {
+        report.push_str(&decode_speed(width, height, runs)?);
     }
     if all || suite == "pareto" || suite == "chroma" {
         // Quality sweeps are many encodes; use ~4–6 MP images.
@@ -175,6 +180,43 @@ fn speed(width: u32, height: u32, runs: usize) -> Result<String, String> {
         "\nQuality measurement (decode + PSNR + SSIMULACRA2): {:.2} s\n",
         t.elapsed().as_secs_f64()
     );
+    Ok(out)
+}
+
+fn decode_speed(width: u32, height: u32, runs: usize) -> Result<String, String> {
+    let img = photo_like(width, height, 1);
+    let mut out = format!(
+        "## Decode speed ({width}×{height}, 16-bit RGB TIFF, single thread, median of {runs})\n\n\
+         | compression | file size | time |\n|---|---:|---:|\n"
+    );
+    for (name, compression, predictor) in [
+        ("none", TiffCompression::None, false),
+        ("ZIP + predictor", TiffCompression::Deflate, true),
+        ("LZW + predictor", TiffCompression::Lzw, true),
+    ] {
+        let opts = TiffOptions {
+            compression,
+            predictor,
+            ..TiffOptions::default()
+        };
+        let bytes = encode_tiff(&img, &opts).map_err(|e| e.to_string())?;
+        let mut times = Vec::new();
+        for _ in 0..runs {
+            let t = Instant::now();
+            let d = pixelpareto_core::decode::decode(&bytes).map_err(|e| e.to_string())?;
+            times.push(t.elapsed().as_secs_f64());
+            drop(d);
+        }
+        let t = median(times);
+        let _ = writeln!(
+            out,
+            "| {name} | {:.1} MB | {:.0} ms |",
+            bytes.len() as f64 / 1e6,
+            t * 1e3
+        );
+        eprintln!("decode: {name}: {:.0} ms", t * 1e3);
+    }
+    out.push('\n');
     Ok(out)
 }
 
