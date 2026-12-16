@@ -39,8 +39,9 @@ Shows only:
   a short description ("Q88 · 4:4:4 · Fast"; the defaults before presets
   show as "Q90 · 4:4:4"); choosing a preset replaces it. Each radio is named
   by the preset alone; "Recommended" (Balanced), size, comparison and
-  purpose are its description. Size and comparison share a line separated
-  by "·"; if the comparison wraps, it starts the next line without the dot.
+  purpose are its description. Size and comparison share a line, the
+  comparison in parentheses ("≈2.4 MB (38 % smaller than Balanced)"); it
+  wraps only as a whole.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no

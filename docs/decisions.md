@@ -487,7 +487,8 @@ switch) and a wizard (configures once, hides what is active afterwards).
   stores chroma `auto`, whose rule (4:4:4 from Q85) gives exactly these
   subsamplings, so a user who lowers the quality later still gets the
   automatic choice. They live in one table (`presets.ts`) with a one-line
-  purpose; Balanced's values are the defaults in model.ts. Balanced is the default everywhere: `Settings::default()` in
+  purpose; Balanced's values are the defaults in model.ts. Balanced is the
+  default everywhere: `Settings::default()` in
   the core (and so the CLI) is Q87 with `auto` too, the old default changes
   only in quality (90 → 87). testdata/default-settings.json is the shared
   vector that both the Rust and the web tests compare against.
@@ -541,7 +542,8 @@ switch) and a wizard (configures once, hides what is active afterwards).
   point of the switch.
 - **Hidden but active**: Simple and Photographer do not show fidelity
   measurement ("Measure fidelity", the UI's name for the SSIMULACRA2 and
-  PSNR measurement; the fields keep their names) or target mode, so when either is on they say so in one line with a
+  PSNR measurement; the fields keep their names) or target mode, so when
+  either is on they say so in one line with a
   "Turn off" button. Simple does not show color either: its output line
   says "converted to sRGB" when that is on, and such users migrate to
   Expert. Results are shown by level too: Simple and

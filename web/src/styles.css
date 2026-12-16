@@ -1448,24 +1448,11 @@ fieldset {
   color: var(--accent);
 }
 
-/* Size and comparison with Balanced, separated by a dot. Each item has the
-   dot in front, in a 1em strip that is clipped at the start of a line, so a
-   wrapped comparison starts a line without one. */
+/* Size, then the comparison with Balanced in parentheses. */
 .choice-size {
-  display: flex;
-  flex-wrap: wrap;
-  margin-left: -1em;
-  clip-path: inset(0 0 0 1em);
   font-size: 12.5px;
   font-weight: 650;
   color: var(--muted);
-}
-
-.choice-size > span::before {
-  content: "·" / "";
-  display: inline-block;
-  width: 1em;
-  text-align: center;
 }
 
 .choice-sum {

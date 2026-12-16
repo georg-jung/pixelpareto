@@ -119,8 +119,8 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     const details =
       variant === 'list'
         ? [
-            // Size and comparison as two items: a wrapped comparison drops its dot (styles.css).
-            h('span', { class: 'choice-size' }, h('span', null, sizeText(mb)), ' ', vs ? h('span', null, vs) : null),
+            // The comparison is joined with no-break spaces: it wraps only as a whole.
+            h('span', { class: 'choice-size' }, vs ? `${sizeText(mb)} (${vs})` : sizeText(mb)),
             h('span', { class: 'choice-sum' }, p.summary),
           ]
         : [
@@ -274,8 +274,12 @@ function detailSection(k: Kit): HTMLElement {
     max: last,
     step: 1,
     class: 'range detail-range',
-    'aria-labelledby': `${dId}-head`,
+    // Not labelled by the heading: its text-transform would make it read in capitals.
+    'aria-label': 'File size & detail',
   });
+  // The tooltip sits on a wrapper: on the input it would become the slider's
+  // description wherever aria-describedby is absent.
+  const rangeWrap = h('div', null, range);
   // Moving the slider chooses a stop. While the settings are Custom it rests
   // on the nearest stop; clicking it or pressing Enter/Space takes that one.
   const choose = () => {
@@ -315,7 +319,7 @@ function detailSection(k: Kit): HTMLElement {
       const mb = typicalMb(s);
       const vs = mb === null ? '' : vsBalanced(mb);
       const name = stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name;
-      range.title = stopMeta(stop);
+      rangeWrap.title = stopMeta(stop);
       range.setAttribute(
         'aria-valuetext',
         [
@@ -338,7 +342,7 @@ function detailSection(k: Kit): HTMLElement {
       );
     } else {
       const custom = `Custom (${describeEncoder({ ...s, effort: 'balanced', progressive: 'standard' })})`;
-      range.title = custom;
+      rangeWrap.title = custom;
       range.setAttribute('aria-valuetext', custom);
       show(hint.id, 'Custom (see Expert)', 'Move the slider to choose a stop.');
     }
@@ -347,7 +351,7 @@ function detailSection(k: Kit): HTMLElement {
     'section',
     { class: 'sec' },
     k.sectionHead('File size & detail', 'detail', null, `${dId}-head`),
-    range,
+    rangeWrap,
     // Seven ticks under the stops; only the three presets are labelled.
     h(
       'div',

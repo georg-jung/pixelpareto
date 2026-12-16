@@ -151,7 +151,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(levels.getByRole('radio', { name: 'Simple' })).toBeChecked();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Smaller files' })).toHaveAccessibleDescription(
-    '≈2.4 MB 38 % smaller than Balanced For sharing and the web.',
+    '≈2.4 MB (38 % smaller than Balanced) For sharing and the web.',
   );
   await expect(page.getByRole('radio', { name: 'Balanced' })).toHaveAccessibleDescription(
     'Recommended ≈3.8 MB Hard to tell from the original. For everyday use.',
@@ -205,6 +205,8 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
     'Between Balanced and Extra detail, quality 90, 4:4:4, about 4.5 MB per 24 MP photo, 18\u00a0%\u00a0larger\u00a0than\u00a0Balanced',
   );
   await expect(detail).not.toHaveAttribute('aria-describedby');
+  // Nothing else becomes its description either (e.g. a tooltip).
+  await expect(detail).toHaveAccessibleDescription('');
   await expect(line).toContainText('Custom · Q90 · 4:4:4');
   const speed = page.getByRole('group', { name: 'Speed' });
   await expect(speed.getByRole('radio')).toHaveCount(2);
