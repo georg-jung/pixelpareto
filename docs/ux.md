@@ -256,9 +256,9 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   a new comparison overwrites it, "Reset to defaults" forgets it. Simple
   offers it as described above (where Simple selects it, the plan's
   settings line names it too; that line names a preset or Custom by
-Simple's rule at every level, so a stop at another speed, e.g. Balanced
-at Fast, reads "Custom · Q87 · …" there although Photographer and Expert
-check the stop); in Photographer the hint's name line and
+  Simple's rule at every level, so a stop at another speed, e.g. Balanced
+  at Fast, reads "Custom · Q87 · …" there although Photographer and Expert
+  check the stop); in Photographer the hint's name line and
   the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
   on that stop. Photographer and Expert mark its stop with a small accent
   square (the tick under the slider, the shortcut) explained by one line,
@@ -278,15 +278,17 @@ Quality is one section: above the continuous slider and number, compact
 shortcuts to all seven detail stops in one segmented row (radios named
 like Photographer's scale: "Q70", "Smaller files", "Q82", "Balanced",
 "Q90", "Extra detail", "Q98"; in the 348 px sidebar the named ones wrap
-to two lines, and below 420 px viewport width the row uses a smaller type
-and a word still too wide (Balanced at 320 px) is hyphenated or broken,
-so no label is clipped (an e2e check at 360 and 320 px); quality
-and chroma in the tooltip). Choosing one is Photographer's `applyStop`:
+to two lines; below 420 px viewport width the row wraps into two rows
+of four and three in the same order, at the same type size, so no label
+is clipped or broken (an e2e check at 360 and 320 px); quality and
+chroma in the tooltip). Choosing one is Photographer's `applyStop`:
 quality and automatic chroma, target mode off; effort, progressive mode
 and everything else stay. One is checked only while the settings are on
 that stop (quality and effective chroma, target off), whatever the speed;
 otherwise none is (no separate "Custom" tag: the number says what is
-set). The remembered sweet spot is marked. They replace the three preset
+set). The remembered sweet spot is marked (the accent square, with a
+thin ring in the background color so it shows on the checked face too
+and stays apart from the focus ring). They replace the three preset
 tiles, which set effort and progressive mode too and so disagreed with
 the slider about what "Balanced" means; Simple's presets still choose
 Optimized speed, because Simple has no speed control.

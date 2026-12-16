@@ -51,7 +51,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   // The worker count caps concurrency; the memory budget decides per file
   // how many of those slots can run at once (see batch/pool.ts).
   const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
-  let engineFailed = false;
+  // No engine without these (banner below); the probe at the end can fail too.
+  let engineFailed = !caps.wasm || !caps.simd || !caps.workers;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
@@ -488,6 +489,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       },
       (e: unknown) => {
         engineFailed = true;
+        // The comparison entries' reason and the invitation follow.
+        schedule(true);
         engine.textContent = 'engine failed';
         engine.dataset.state = 'failed';
         document.body.dataset.engine = 'failed';
@@ -526,14 +529,15 @@ function stickWhenFits(el: HTMLElement, margin: number): void {
     const fits = height <= window.innerHeight - 2 * margin;
     if (fits === el.classList.contains('is-sticky')) return;
     const stuck = getComputedStyle(el).position === 'sticky';
-    const bottom = el.getBoundingClientRect().bottom;
     el.classList.toggle('is-sticky', fits);
     if (fits || !stuck) return;
     // Coming loose puts the sidebar back in the page flow: keep it where it was on
     // screen before it grew, so the control just used stays put (focused or not:
-    // Safari, Firefox). Stuck at the end of its column, growing pushed it up.
+    // Safari, Firefox). Stuck, it was at most `margin` from the top and could move
+    // down only as far as the main column (its grid row) reached below it.
     const flowTop = el.getBoundingClientRect().top;
-    window.scrollBy(0, flowTop - Math.min(Math.max(flowTop, margin), bottom - before));
+    const col = (el.previousElementSibling as HTMLElement | null)?.offsetHeight ?? 0;
+    window.scrollBy(0, flowTop - Math.min(Math.max(flowTop, margin), flowTop + Math.max(0, col - before)));
   };
   if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(el);
   window.addEventListener('resize', update);

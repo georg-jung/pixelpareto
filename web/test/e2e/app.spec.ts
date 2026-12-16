@@ -30,8 +30,8 @@ async function noHorizontalOverflow(page: Page) {
  * What breaks "one page scroll": an element outside dialogs that scrolls on
  * its own (only the virtualized file list may), and a sidebar that is sticky
  * although it does not fit the viewport (16 px above and below), or not
- * sticky although it does (two columns only); and a segmented label that
- * does not fit its segment (reflow).
+ * sticky although it does (two columns only); and a page or a segmented
+ * label that is wider than its box (reflow).
  */
 function layoutProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -42,6 +42,9 @@ function layoutProblems(page: Page): Promise<string[]> {
       const y = /auto|scroll/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
       const x = /auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 1;
       if (x || y) problems.push(`scrolls on its own: ${el.tagName}.${el.className}`);
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth) {
+      problems.push(`page overflows: ${document.documentElement.scrollWidth} in ${window.innerWidth}`);
     }
     for (const f of document.querySelectorAll<HTMLElement>('.seg-face')) {
       if (f.scrollWidth > f.clientWidth) problems.push(`clipped: ${f.textContent} ${f.scrollWidth}/${f.clientWidth}`);
@@ -164,23 +167,29 @@ test('a sidebar coming loose stays in place: the clicked level switch is not mov
   await openFolder(page, 'thirty');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   const sidebar = page.getByRole('complementary', { name: 'Settings' });
-  await expect(sidebar).toHaveClass(/is-sticky/);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
-  // As Safari and Firefox on macOS click: no focus on the radio.
   const levels = page.getByRole('group', { name: 'Settings level' });
-  const y = (await levels.boundingBox())?.y as number;
-  expect(y).toBeLessThan(900);
-  await page.evaluate(() => {
-    (document.activeElement as HTMLElement | null)?.blur();
-    const radios = document.querySelectorAll<HTMLInputElement>('.level-switch input[type="radio"]');
-    (radios[1] as HTMLInputElement).click();
-  });
-  await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
-  await expect(sidebar).not.toHaveClass(/is-sticky/);
-  await expect(levels.getByRole('radio', { name: 'Photographer' })).not.toBeFocused();
-  await expect(levels).toBeInViewport({ ratio: 1 });
-  expect(Math.abs(((await levels.boundingBox())?.y as number) - y)).toBeLessThanOrEqual(1);
+  // Photographer is taller than the viewport; Expert also taller than the main column.
+  for (const [index, level] of [
+    [1, 'Photographer'],
+    [2, 'Expert'],
+  ] as const) {
+    await setLevel(page, 'Simple');
+    await expect(sidebar).toHaveClass(/is-sticky/);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    const y = (await levels.boundingBox())?.y as number;
+    expect(y).toBeLessThan(900);
+    // As Safari and Firefox on macOS click: no focus on the radio.
+    await page.evaluate((i) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      (document.querySelectorAll<HTMLInputElement>('.level-switch input[type="radio"]')[i] as HTMLInputElement).click();
+    }, index);
+    await expect(levels.getByRole('radio', { name: level })).toBeChecked();
+    await expect(sidebar).not.toHaveClass(/is-sticky/);
+    await expect(levels.getByRole('radio', { name: level })).not.toBeFocused();
+    await expect(levels).toBeInViewport({ ratio: 1 });
+    expect(Math.abs(((await levels.boundingBox())?.y as number) - y), level).toBeLessThanOrEqual(1);
+  }
 });
 
 test('@layout starts, initializes the WASM engine and stays on its own origin', async ({ page, baseURL }) => {

@@ -461,8 +461,12 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'paused');
   await expect(stops(page).getByRole('radio', { name: 'Q90' })).toBeDisabled();
-  // The comparisons wait for the batch, and say so.
+  // The comparisons wait for the batch, and say so; they stay focusable to be heard.
   await expect(sidebarButton(page, 'Find your sweet spot…')).toBeDisabled();
+  for (const name of ['Find your sweet spot…', 'Compare side by side…']) {
+    await sidebarButton(page, name).focus();
+    await expect(sidebarButton(page, name)).toBeFocused();
+  }
   await expect(sidebarButton(page, 'Compare side by side…')).toHaveAccessibleDescription(
     'Not available while a batch runs.',
   );

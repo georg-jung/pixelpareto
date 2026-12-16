@@ -184,14 +184,14 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     toggle,
     compareEntry(manual) {
       const hint = h('p', { class: 'entry-hint', id: nextId('entry') }, compareBlocked ?? ENTRY_HINT);
-      const button = (cls: string, label: string, open: () => void) => {
+      const button = (cls: string, label: string, open: () => void, describedBy: string | null) => {
         const b = h(
           'button',
           {
             type: 'button',
             class: cls,
             'aria-haspopup': 'dialog',
-            'aria-describedby': hint.id,
+            'aria-describedby': describedBy,
             'aria-disabled': compareBlocked ? 'true' : null,
             // Not a setting: available or not by its own rule (setCompareBlocked), not locked.
             dataset: { unlocked: '' },
@@ -205,12 +205,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         return b;
       };
       // One entry for finding the quality, so a later multi-photo calibration can live behind it too.
-      const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot());
-      const side = manual ? button('linkbtn', 'Compare side by side…', () => deps.compare()) : null;
-      if (side) {
-        sideEntries.push({ b: side, hintId: hint.id });
-        setAttr(side, 'aria-describedby', compareBlocked ? hint.id : null);
-      }
+      const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot(), hint.id);
+      const side = manual
+        ? button('linkbtn', 'Compare side by side…', () => deps.compare(), compareBlocked ? hint.id : null)
+        : null;
+      if (side) sideEntries.push({ b: side, hintId: hint.id });
       entryHints.push(hint);
       return h('div', { class: 'entry' }, sweet, hint, side);
     },

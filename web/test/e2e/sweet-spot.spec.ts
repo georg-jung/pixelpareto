@@ -253,7 +253,7 @@ test('switching photos while a round is prepared restarts it; Start over after t
   expect(await shownLayer(page)).toEqual(['kept']);
 });
 
-test('Simple: the sweet spot tags its preset; its own choice is picked like a preset; Reset forgets it', async ({
+test('Simple: the sweet spot tags its preset; its own choice is picked like a preset; Reset forgets it, not No thanks', async ({
   page,
 }) => {
   await gotoApp(page);
@@ -264,7 +264,11 @@ test('Simple: the sweet spot tags its preset; its own choice is picked like a pr
   await expect(radio('Your sweet spot')).toHaveCount(0);
 
   // At Fast speed Q82 is Custom; choosing the sweet spot sets Optimized, like a preset.
-  await setStoredPrefs(page, { level: 'simple', sweetSpot: 82 }, { quality: 82, effort: 'fast' });
+  await setStoredPrefs(
+    page,
+    { level: 'simple', sweetSpot: 82, inviteDismissed: true },
+    { quality: 82, effort: 'fast' },
+  );
   await expect(radio('Custom')).toBeChecked();
   await page.locator('.choice').filter({ hasText: 'Your sweet spot' }).click();
   await expect(radio('Your sweet spot')).toBeChecked();
@@ -275,4 +279,5 @@ test('Simple: the sweet spot tags its preset; its own choice is picked like a pr
   await expect(radio('Balanced')).toBeChecked();
   await expect(page.locator('.choice').filter({ hasText: 'Your sweet spot' })).toBeHidden();
   expect((await stored()).prefs.sweetSpot).toBeNull();
+  expect((await stored()).prefs.inviteDismissed).toBe(true);
 });

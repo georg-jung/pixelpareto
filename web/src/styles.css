@@ -1304,6 +1304,13 @@ code {
   top: 16px;
 }
 
+/* Printed pages: in the flow, not repeated or cut off. */
+@media print {
+  .sidebar.is-sticky {
+    position: static;
+  }
+}
+
 .sidebar-head {
   display: flex;
   align-items: center;
@@ -1516,14 +1523,21 @@ fieldset {
   white-space: normal;
 }
 
-/* Phones: smaller type, and every label fits whatever the font (WCAG reflow):
-   a word that is still too wide is hyphenated or broken rather than overflow. */
+/* Phones (WCAG reflow): two rows of 4 and 3 in the same order, so every
+   label fits whole at the same size. The second row gets a top divider
+   instead of a left one at its start; the last stop closes off the empty cell. */
 @media (max-width: 420px) {
-  .stop-seg .seg-face {
-    padding-inline: 1px;
-    font-size: 10px;
-    overflow-wrap: anywhere;
-    hyphens: auto;
+  .seg.stop-seg {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .stop-seg .stop-opt:nth-child(n + 5) .seg-face {
+    border-top: 2px solid var(--line-2);
+  }
+  .stop-seg .stop-opt:nth-child(5) .seg-face {
+    border-left: 0;
+  }
+  .stop-seg .stop-opt:last-child .seg-face {
+    border-right: 2px solid var(--line-2);
   }
 }
 
@@ -1542,8 +1556,10 @@ fieldset {
 
 .stop-opt.is-sweet::after {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: 5px;
+  right: 5px;
+  /* Visible on the checked (light) face too, and inside the focus ring. */
+  box-shadow: 0 0 0 1px var(--bg);
 }
 
 .sweet-legend {
