@@ -188,7 +188,7 @@ export const HELP: Record<string, HelpTopic> = {
         li(b('XMP'), ' — title, caption, keywords and rating as written by Lightroom.'),
         li(
           b('Edit history'),
-          ' — Lightroom/Camera Raw develop settings and history inside XMP. Large and rarely useful in a delivered JPEG; off by default.',
+          ' — develop settings and history that editors such as Lightroom, Camera Raw and darktable store in XMP. Large and rarely useful in a delivered JPEG; off by default.',
         ),
         li(b('IPTC'), ' — the legacy IPTC-IIM block (captions, keywords) for older software.'),
         li(b('Print resolution'), ' — the DPI value. Does not change pixels.'),

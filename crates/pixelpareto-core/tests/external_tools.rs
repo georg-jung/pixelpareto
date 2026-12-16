@@ -241,3 +241,78 @@ fn planar_tiles_with_partial_edges_fail_cleanly_and_full_tiles_decode_exactly() 
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// JPEG-compressed TIFF (libtiff `-c jpeg`, as Photoshop can write) is
+/// rejected with its own explanation.
+#[test]
+fn jpeg_compressed_tiff_is_rejected_with_guidance() {
+    let Some(tiffcp) = require_tool("tiffcp") else {
+        return;
+    };
+    let dir = temp_dir("tiff-jpeg");
+    let src = dir.join("src.tif");
+    std::fs::write(
+        &src,
+        encode_tiff_raw(&photo_like(64, 48, 5).to_8bit(), false, None),
+    )
+    .unwrap();
+    let out = dir.join("jpeg.tif");
+    let st = Command::new(&tiffcp)
+        .args(["-c", "jpeg", "-r", "16"])
+        .arg(&src)
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(st.success(), "tiffcp -c jpeg");
+    let e = decode(&std::fs::read(&out).unwrap()).unwrap_err();
+    assert_eq!(e.code(), "unsupported-tiff");
+    assert!(e.to_string().contains("JPEG-compressed"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Multi-page TIFFs (darktable's "export masks" adds float mask pages;
+/// pyramids add reduced-resolution pages): only the first page is
+/// converted, and the other pages never cause an error.
+#[test]
+fn multi_page_tiff_converts_the_first_page() {
+    let Some(tiffcp) = require_tool("tiffcp") else {
+        return;
+    };
+    let dir = temp_dir("tiff-pages");
+    let img = photo_like(64, 48, 6);
+    let first = dir.join("first.tif");
+    std::fs::write(&first, encode_tiff_raw(&img, false, None)).unwrap();
+    let mask = dir.join("mask.tif");
+    let mut buf = std::io::Cursor::new(Vec::new());
+    tiff::encoder::TiffEncoder::new(&mut buf)
+        .unwrap()
+        .write_image::<tiff::encoder::colortype::Gray32Float>(32, 24, &[0.5f32; 32 * 24])
+        .unwrap();
+    std::fs::write(&mask, buf.into_inner()).unwrap();
+    let small = dir.join("small.tif");
+    std::fs::write(
+        &small,
+        encode_tiff_raw(&photo_like(32, 24, 7).to_8bit(), false, None),
+    )
+    .unwrap();
+    let reference = convert(&std::fs::read(&first).unwrap(), &Settings::default())
+        .unwrap()
+        .jpeg;
+    for (name, args) in [("masks", ["-c", "zip:2"]), ("pyramid", ["-c", "lzw:2"])] {
+        let second = if name == "masks" { &mask } else { &small };
+        let out = dir.join(format!("{name}.tif"));
+        let st = Command::new(&tiffcp)
+            .args(args)
+            .arg(&first)
+            .arg(second)
+            .arg(&out)
+            .status()
+            .unwrap();
+        assert!(st.success(), "tiffcp {name}");
+        let jpeg = convert(&std::fs::read(&out).unwrap(), &Settings::default())
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .jpeg;
+        assert_eq!(jpeg, reference, "{name}: not the first page");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

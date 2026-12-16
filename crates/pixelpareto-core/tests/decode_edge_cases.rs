@@ -185,13 +185,46 @@ fn tiff_with_alpha_and_profile_converts() {
 }
 
 #[test]
-fn eight_bit_tiff_gray_profile_mismatch_is_reported() {
-    // A gray image carrying an RGB profile: profile ignored with a warning.
-    let img: SynthImage = photo_like(8, 8, 1).to_8bit().to_gray();
+fn gray_tiff_with_rgb_profile_is_reported() {
+    // A gray image carrying an RGB profile (darktable's "B&W as grayscale"
+    // keeps the RGB output profile): profile ignored with a warning.
+    let gray = photo_like(8, 8, 1).to_gray();
+    for img in [gray.to_8bit(), gray] {
+        let tiff = encode_tiff(
+            &img,
+            &TiffOptions {
+                icc: Some(pixelpareto_core::color::compact::ADOBE_RGB.to_vec()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let out = pixelpareto_core::convert(&tiff, &Settings::default()).unwrap();
+        assert_eq!(
+            out.report.warnings,
+            [
+                "the embedded ICC profile is for RGB data but the image is grayscale, so the profile was ignored; the image is treated as sRGB"
+            ],
+            "{}-bit",
+            img.samples.bits()
+        );
+        assert_eq!(out.report.color.output, "Gray (sRGB curve)");
+    }
+}
+
+#[test]
+fn linear_profile_is_kept_with_a_warning_unless_converted() {
+    // darktable can export with "linear Rec2020 RGB": the profile is valid
+    // and embedded as is, but 8-bit linear code values band in the shadows.
+    let mut p = moxcms::ColorProfile::new_bt2020();
+    let linear = moxcms::ToneReprCurve::Lut(vec![256]); // gamma 1.0
+    p.red_trc = Some(linear.clone());
+    p.green_trc = Some(linear.clone());
+    p.blue_trc = Some(linear);
+    let icc = p.encode().unwrap();
     let tiff = encode_tiff(
-        &img,
+        &photo_like(16, 8, 2),
         &TiffOptions {
-            icc: Some(pixelpareto_core::color::compact::SRGB.to_vec()),
+            icc: Some(icc.clone()),
             ..Default::default()
         },
     )
@@ -201,10 +234,24 @@ fn eight_bit_tiff_gray_profile_mismatch_is_reported() {
         out.report
             .warnings
             .iter()
-            .any(|w| w.contains("ICC profile")),
+            .any(|w| w.contains("linear tone curve") && w.contains("Convert to sRGB")),
         "{:?}",
         out.report.warnings
     );
+    assert_eq!(
+        out.report.color.embedded_profile.as_deref(),
+        Some("original profile")
+    );
+    let embedded = pixelpareto_core::metadata::jpeg_segments::extract_icc(&out.jpeg).unwrap();
+    assert_eq!(embedded.as_deref(), Some(&icc[..]));
+
+    let convert = Settings {
+        color: pixelpareto_core::settings::ColorHandling::ConvertToSrgb,
+        ..Default::default()
+    };
+    let out = pixelpareto_core::convert(&tiff, &convert).unwrap();
+    assert!(out.report.color.converted_to_srgb);
+    assert!(out.report.warnings.is_empty(), "{:?}", out.report.warnings);
 }
 
 #[test]

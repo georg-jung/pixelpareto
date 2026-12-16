@@ -29,8 +29,9 @@ Google Photos or any other service.
   ProPhoto RGB) with a compact embedded ICC profile.
 - **Metadata done carefully.** Photographic EXIF/XMP/IPTC is carried over;
   TIFF storage details are rebuilt; GPS, structured location fields, serial
-  numbers and Lightroom edit history are removed from *every* container
-  unless you keep them (free text such as captions is not rewritten).
+  numbers and edit history (Lightroom, darktable) are removed from *every*
+  container unless you keep them (free text such as captions is not
+  rewritten).
   Creator and copyright are a switch of their own, so you can keep your
   copyright and leave out the capture data. Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written
@@ -135,8 +136,9 @@ and the reasoning behind each choice in [docs/decisions.md](docs/decisions.md).
 
 ## Limitations
 
-- Inputs: TIFF and PNG with 8/16-bit RGB or gray. No CMYK, Lab, 32-bit float,
-  JPEG-in-TIFF, layered files or RAW.
+- Inputs: TIFF and PNG with 8/16-bit RGB or gray. No CMYK, Lab,
+  floating-point (16- or 32-bit float), JPEG-in-TIFF, layered files or RAW.
+  Multi-page TIFFs: the first page is converted.
 - Up to 120 megapixels per image; roughly 0.5–1 GB of memory per parallel
   worker for 24 MP 16-bit images.
 - Writing into folders requires the File System Access API (Chrome, Edge).
