@@ -431,6 +431,17 @@ fn unsupported_variants_explain_themselves() {
             "{name}: {msg}"
         );
     }
+    // Signed integer samples.
+    let mut buf = std::io::Cursor::new(Vec::new());
+    tiff::encoder::TiffEncoder::new(&mut buf)
+        .unwrap()
+        .write_image::<tiff::encoder::colortype::GrayI8>(2, 2, &[0i8; 4])
+        .unwrap();
+    let e = convert(&buf.into_inner(), &Settings::default())
+        .err()
+        .unwrap();
+    assert_eq!(e.code(), "unsupported-tiff");
+    assert!(e.to_string().contains("signed integer"), "{e}");
     // CMYK TIFF.
     let mut buf = std::io::Cursor::new(Vec::new());
     tiff::encoder::TiffEncoder::new(&mut buf)

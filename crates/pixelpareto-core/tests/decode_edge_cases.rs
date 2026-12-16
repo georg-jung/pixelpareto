@@ -208,6 +208,10 @@ fn gray_tiff_with_rgb_profile_is_reported() {
             img.samples.bits()
         );
         assert_eq!(out.report.color.output, "Gray (sRGB curve)");
+        assert_eq!(
+            out.report.color.source,
+            "unusable profile (treated as gray with the sRGB curve)"
+        );
     }
 }
 
@@ -216,6 +220,7 @@ fn linear_profile_is_kept_with_a_warning_unless_converted() {
     // darktable can export with "linear Rec2020 RGB": the profile is valid
     // and embedded as is, but 8-bit linear code values band in the shadows.
     let mut p = moxcms::ColorProfile::new_bt2020();
+    p.cicp = None; // moxcms adds an SDR cicp tag, which would decide over the curves.
     let linear = moxcms::ToneReprCurve::Lut(vec![256]); // gamma 1.0
     p.red_trc = Some(linear.clone());
     p.green_trc = Some(linear.clone());
@@ -252,6 +257,24 @@ fn linear_profile_is_kept_with_a_warning_unless_converted() {
     let out = pixelpareto_core::convert(&tiff, &convert).unwrap();
     assert!(out.report.color.converted_to_srgb);
     assert!(out.report.warnings.is_empty(), "{:?}", out.report.warnings);
+
+    // darktable's default TIFF is 8-bit: banded already, so warned either
+    // way; a 16-bit export is suggested only where it would help.
+    let tiff8 = encode_tiff(
+        &photo_like(16, 8, 2).to_8bit(),
+        &TiffOptions {
+            icc: Some(icc),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for (settings, export_16) in [(Settings::default(), false), (convert, true)] {
+        let out = pixelpareto_core::convert(&tiff8, &settings).unwrap();
+        let w = out.report.warnings.join("\n");
+        assert!(w.contains("8-bit linear data"), "{w}");
+        assert!(!w.contains("Convert to sRGB"), "{w}");
+        assert_eq!(w.contains("export 16-bit"), export_16, "{w}");
+    }
 }
 
 #[test]

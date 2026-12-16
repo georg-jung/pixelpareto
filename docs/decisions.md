@@ -620,8 +620,10 @@ code values and the profile. That is wrong in practice: 8-bit linear code
 values leave a handful of levels for the shadows (banding), and an SDR
 viewer shows PQ/HLG with wrong brightness and contrast.
 
-**Decision.** Detect these curves (`color::unsuited_curve`): by the
-profile's `cicp` tag (transfer 8 linear, 16 PQ, 18 HLG), else by the
+**Decision.** Detect these curves (`color::unsuited_curve`): for RGB
+profiles by the `cicp` tag when it states a transfer (8 linear, 16 PQ,
+18 HLG; any other stated transfer is SDR, whatever the fallback curves
+say), else by the
 effective gamma of each tone curve at mid code,
 `ln(Y(0.5)) / ln(0.5)`: below 1.3 linear, above 3.0 HDR. SDR curves lie
 between (ProPhoto 1.8, Rec.709 1.9, sRGB 2.2, L* 2.4, DCI 2.6); HLG gives
@@ -638,7 +640,9 @@ gamma-encoded/SDR output profile in the editor).
   keep meaning what it says.
 - **Linear, 8-bit source** (darktable's TIFF default is 8 bit): the
   source is banded already, so the warning is given with either setting
-  and suggests a 16-bit or gamma-encoded export, not the conversion.
+  and never suggests the conversion. It suggests a gamma-encoded output
+  profile, and under Convert to sRGB also a 16-bit export (a 16-bit linear
+  export only helps when converted).
 - **PQ/HLG:** always a warning. Conversion maps the curve colorimetrically
   without tone mapping (a too dark result; the warning says so), and
   choosing a tone mapping is the editor's job, not ours.

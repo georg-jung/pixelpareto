@@ -243,11 +243,16 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
                 .into(),
         ));
     }
-    if sample_format.iter().any(|&f| f != 1) {
+    if sample_format.contains(&2) {
         return Err(Error::UnsupportedTiff(
             "signed integer samples are not supported. Export 16-bit unsigned integer instead (8-bit works too)."
                 .into(),
         ));
+    }
+    if let Some(f) = sample_format.iter().find(|&&f| f != 1) {
+        return Err(Error::UnsupportedTiff(format!(
+            "unsupported sample format {f}. Export 16-bit unsigned integer instead (8-bit works too)."
+        )));
     }
 
     if matches!(compression, 6 | 7) {

@@ -128,22 +128,31 @@ const HDR_MIN_GAMMA: f64 = 3.0;
 /// Classify a profile's transfer by its `cicp` tag, else by its tone curves.
 fn unsuited_curve(p: &ColorProfile) -> Option<UnsuitedCurve> {
     use moxcms::TransferCharacteristics as T;
-    match p.cicp.as_ref().map(|c| c.transfer_characteristics) {
-        Some(T::Linear) => return Some(UnsuitedCurve::Linear),
-        Some(T::Smpte2084 | T::Hlg) => return Some(UnsuitedCurve::Hdr),
-        _ => {}
+    // `cicp` describes RGB data only (ICC v4.4); readers that understand it
+    // ignore the curves, so a stated transfer decides.
+    if p.color_space == DataColorSpace::Rgb {
+        match p.cicp.as_ref().map(|c| c.transfer_characteristics) {
+            Some(T::Linear) => return Some(UnsuitedCurve::Linear),
+            Some(T::Smpte2084 | T::Hlg) => return Some(UnsuitedCurve::Hdr),
+            None | Some(T::Unspecified | T::Reserved) => {}
+            Some(_) => return None,
+        }
     }
     // LUT-based profiles are converted through their LUTs; any curves
     // next to them say little about the data.
     if p.lut_a_to_b_perceptual.is_some() || p.lut_a_to_b_colorimetric.is_some() {
         return None;
     }
-    let trcs = match p.color_space {
-        DataColorSpace::Gray => vec![&p.gray_trc],
-        DataColorSpace::Rgb => vec![&p.red_trc, &p.green_trc, &p.blue_trc],
+    let trcs: &[&Option<ToneReprCurve>] = match p.color_space {
+        DataColorSpace::Gray => &[&p.gray_trc],
+        DataColorSpace::Rgb => &[&p.red_trc, &p.green_trc, &p.blue_trc],
         _ => return None,
     };
-    for curve in trcs.into_iter().flatten().filter_map(Curve::from_trc) {
+    for curve in trcs
+        .iter()
+        .filter_map(|t| t.as_ref())
+        .filter_map(Curve::from_trc)
+    {
         let mid = curve.eval(0.5);
         if !(mid > 0.0 && mid < 1.0) {
             continue;
@@ -623,7 +632,12 @@ pub fn decide(
                     "sRGB"
                 }
             ));
-            ("unusable profile (treated as sRGB)".to_string(), true)
+            let label = if channels == 1 {
+                "unusable profile (treated as gray with the sRGB curve)"
+            } else {
+                "unusable profile (treated as sRGB)"
+            };
+            (label.to_string(), true)
         }
     };
 
@@ -633,9 +647,13 @@ pub fn decide(
     } = &profile
     {
         let warning = match curve {
-            // 8-bit linear data is banded already; converting cannot help.
-            UnsuitedCurve::Linear if source_bits < 16 => Some(
+            // 8-bit linear data is banded already; converting cannot help,
+            // and a 16-bit linear export helps only when converted.
+            UnsuitedCurve::Linear if source_bits < 16 && convert => Some(
                 "the color profile has a linear tone curve, and 8-bit linear data shows banding in the shadows; export 16-bit, or with sRGB or another gamma-encoded output profile",
+            ),
+            UnsuitedCurve::Linear if source_bits < 16 => Some(
+                "the color profile has a linear tone curve, and 8-bit linear data shows banding in the shadows; export with sRGB or another gamma-encoded output profile",
             ),
             UnsuitedCurve::Linear if !convert => Some(
                 "the color profile has a linear tone curve, which shows as banding in the shadows of an 8-bit JPEG; export with sRGB or another gamma-encoded output profile, or choose Convert to sRGB",
@@ -1109,8 +1127,11 @@ mod tests {
         );
     }
 
-    /// A profile with the given curve on all channels (gray or RGB).
+    /// A profile with the given curve on all channels (gray or RGB) and no
+    /// `cicp` tag (moxcms' built-in profiles carry an SDR one, which would
+    /// decide over the curves).
     fn with_curve(mut p: ColorProfile, trc: ToneReprCurve) -> ColorProfile {
+        p.cicp = None;
         if p.color_space == DataColorSpace::Gray {
             p.gray_trc = Some(trc);
         } else {
@@ -1204,6 +1225,20 @@ mod tests {
             });
             assert_eq!(curve_of(&p, 3), Some(want), "{t:?}");
         }
+        // An SDR `cicp` transfer decides even over linear fallback curves.
+        for t in [
+            moxcms::TransferCharacteristics::Bt709,
+            moxcms::TransferCharacteristics::Srgb,
+        ] {
+            let mut p = linear(ColorProfile::new_srgb());
+            p.cicp = Some(moxcms::CicpProfile {
+                color_primaries: moxcms::CicpColorPrimaries::Bt709,
+                transfer_characteristics: t,
+                matrix_coefficients: moxcms::MatrixCoefficients::Bt709,
+                full_range: true,
+            });
+            assert_eq!(curve_of(&p, 3), None, "{t:?}");
+        }
         // Gamma-encoded SDR curves are fine, recognized or not.
         for g in [1.8, 2.2, 2.6] {
             assert_eq!(
@@ -1259,10 +1294,15 @@ mod tests {
             full_range: true,
         });
         let pq = pq.encode().unwrap();
-        for handling in [ColorHandling::Preserve, ColorHandling::ConvertToSrgb] {
+        for (handling, text) in [
+            (ColorHandling::Preserve, "wrong brightness and contrast"),
+            (ColorHandling::ConvertToSrgb, "without tone mapping"),
+        ] {
             let out = decide(Some(&pq), 3, 16, handling, &settings);
             assert!(
-                out.warnings.iter().any(|w| w.contains("HDR tone curve")),
+                out.warnings
+                    .iter()
+                    .any(|w| w.contains("HDR tone curve") && w.contains(text)),
                 "{out:?}"
             );
         }
