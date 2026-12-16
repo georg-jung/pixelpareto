@@ -263,6 +263,7 @@ code {
   text-decoration-thickness: 1px;
   cursor: pointer;
   font: inherit;
+  text-align: left;
 }
 
 .linkbtn:hover {
@@ -591,7 +592,7 @@ code {
 .lr-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 10px 20px;
   margin-top: 6px;
 }
 

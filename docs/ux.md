@@ -201,7 +201,7 @@ Before a folder is open (the same at every level):
   opens the same dialog as the header's "Lightroom export guide" button
   (eight steps; the preset link is repeated in step 3).
 
-Both stay while the folder is read, so nothing below the drop zone jumps.
+Both stay while the folder is read, so they don't disappear and reappear.
 
 ## Results by level
 

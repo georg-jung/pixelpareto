@@ -653,7 +653,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       lastSummary = ctrl.summary;
       lastAdapter = ctrl.adapter;
       const view = g.make();
-      const hadFocus = slot.contains(document.activeElement) || (!inPlace && document.activeElement === document.body);
+      const hadFocus =
+        slot.contains(document.activeElement) ||
+        (!inPlace && (document.activeElement === document.body || document.activeElement?.id === 'main'));
       replace(slot, view.el);
       current = { key: g.key, view };
       // A summary rebuilt for a level switch keeps the focus where it is.
