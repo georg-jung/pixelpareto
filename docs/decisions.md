@@ -687,17 +687,7 @@ Tests: `color::tests::linear_and_hdr_tone_curves_are_recognized` (sampled
 PQ/HLG curves, `cicp` tags, gray, every standard profile stays clean),
 `decode_edge_cases.rs::linear_profile_is_kept_with_a_warning_unless_converted`.
 
-## 21. Things deliberately not done
-
-From a literature review (2026-12): learned pre-filters and denoising
-(change the photograph), arithmetic coding and 12-bit JPEG (not decodable by
-browsers/common viewers), XYB JPEG (needs ICC-aware decoders), Guetzli-style
-per-image table search (slow, metric-optimized), decoder-side deblocking (we
-don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
-low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
-benchmark.
-
-## 22. Editor-neutral export guidance, one preset
+## 21. Editor-neutral export guidance, one preset
 
 PixelPareto is the final JPEG stage for any editor that exports 16-bit
 integer TIFF; the landing page names no single editor. The guides cover
@@ -712,3 +702,13 @@ its source and date in docs/editors.md; claims we could only find in
 forums are worded generically or left out. The chosen editor is a stored
 UI preference (`prefs.editor`), defaulting to Lightroom Classic so the
 landing page always shows a concrete choice.
+
+## 22. Things deliberately not done
+
+From a literature review (2026-12): learned pre-filters and denoising
+(change the photograph), arithmetic coding and 12-bit JPEG (not decodable by
+browsers/common viewers), XYB JPEG (needs ICC-aware decoders), Guetzli-style
+per-image table search (slow, metric-optimized), decoder-side deblocking (we
+don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
+low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
+benchmark.
