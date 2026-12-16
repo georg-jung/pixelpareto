@@ -143,9 +143,12 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   keep?") and the three answers, disabled until both encodes are ready. A
   and B keep the same zoom and position.
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
-  anywhere in the dialog (not in the photo list), Space switches (not on
-  buttons). The tag on the stage says A or B. Documented in the hint under
-  the stage and in the side panel.
+  anywhere in the dialog (not in the photo list), Space switches on the
+  stage and the dialog's background (form controls keep their own Space).
+  The tag on the stage says A or B. Documented in the hint under the stage
+  and in the side panel. When the answer (or Start over, Try again) that
+  had focus is disabled or hidden, focus moves to the stage, so the keys
+  keep working.
 - **Reveal.** "Your sweet spot", the stop ("Extra detail · Quality 95";
   unnamed stops "Q82 · Between Smaller files and Balanced"), its typical
   size per 24 MP photo and "N % smaller/larger than Balanced", and per

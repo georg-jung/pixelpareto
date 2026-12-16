@@ -72,6 +72,14 @@ export function radioGroup<T extends string | number>(
   };
 }
 
+/** A photo of the open folder, for the comparison dialogs. */
+export interface ComparePhoto {
+  /** Shown in the photo list (path relative to the folder). */
+  label: string;
+  /** Reads the source file (never writes). */
+  file(): Promise<File>;
+}
+
 export interface StageDeps<L extends RenderLayer> {
   /** The layers, bottom to top. */
   layers: readonly L[];
@@ -94,7 +102,7 @@ export interface StageDeps<L extends RenderLayer> {
   /** A render failed for a reason other than being replaced. */
   onRenderFailed(r: { code: string; message: string }): void;
   /** A render was drawn. */
-  onDrew(): void;
+  onDrew?(): void;
   /** A split handle that clips `layer` to the right of it. */
   split?: { layer: L; active(): boolean; label: string; valueText(percent: number): string };
 }
@@ -279,7 +287,7 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
       return;
     }
     draw(l.ov, r.value.pixels, r.value.width, r.value.height);
-    deps.onDrew();
+    deps.onDrew?.();
     l.ovKey = want;
     layout();
   }
@@ -307,7 +315,7 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
     }
     draw(l.det, r.value.pixels, r.value.width, r.value.height);
     l.det.dataset.rect = `${rect.x},${rect.y},${rect.w},${rect.h}`; // read by the e2e tests
-    deps.onDrew();
+    deps.onDrew?.();
     l.detKey = key;
     l.detRect = rect;
     layout();

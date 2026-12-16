@@ -164,7 +164,7 @@ somewhat above a batch worker's. While a measurement runs, a second worker
 holds another prepared copy and the measurement's working memory (about a
 measuring batch worker), and the page briefly holds the JPEG on its way
 there; the worker is terminated afterwards. "Find your sweet spot" keeps a
-second 8-bit decode (the earlier encode of a pair, 72 MB) instead and
-measures nothing (decisions.md #19). The view hands the
-page only display pixels: an overview of at most
-2560 px and crops of the visible area.
+second 8-bit decode (the earlier encode of a pair, 72 MB; the measured
+peak rises by 36 MiB, decisions.md #19) instead and measures nothing. The
+view hands the page only display pixels: an overview of at most 2560 px
+and crops of the visible area.

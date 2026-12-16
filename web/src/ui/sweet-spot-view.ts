@@ -11,14 +11,12 @@
 
 import type { Settings } from '../settings/model';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
-import { createStage, radioGroup } from './compare-stage';
-import type { ComparePhoto } from './compare-view';
+import { type ComparePhoto, createStage, radioGroup } from './compare-stage';
 import { helpButton, openDialog } from './dialog';
 import { h, nextId, setAttr, setText } from './dom';
 import {
   type Answer,
   answer,
-  type Random,
   resultText,
   roundText,
   type SweetSpot,
@@ -36,10 +34,6 @@ export interface SweetSpotDeps {
   settings: Settings;
   /** "Use …": choose this detail stop in the settings panel. */
   use(stop: number): void;
-  /** Which side shows which stop (tests inject it). */
-  random?: Random;
-  /** Tests inject a fake. */
-  backend?: () => CompareBackend;
 }
 
 type Side = 'a' | 'b';
@@ -48,8 +42,9 @@ const LAYER = { a: 'kept', b: 'jpeg' } as const;
 type Layer = (typeof LAYER)[Side];
 
 export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
-  const random = deps.random ?? Math.random;
-  const spawn = deps.backend ?? (() => CompareClient.spawn());
+  // Which side shows which stop (the e2e test stubs Math.random).
+  const random = () => Math.random();
+  const spawn = () => CompareClient.spawn();
   let photo = Math.max(0, Math.min(deps.photos.length - 1, deps.start));
   let spot: SweetSpot = start(random);
   /** JPEG sizes of this photo per round, smaller stop first. */
@@ -79,15 +74,18 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     onLayout() {
       setText(stage.tagLeft, show.toUpperCase());
       stage.tagLeft.hidden = !ready;
-      stage.tagRight.hidden = true;
       stage.el.dataset.show = show;
     },
     onRenderFailed(r) {
       // Renders of a pair that is being replaced may fail; only the current pair counts.
-      if (ready && !closed) fail(`The view could not be drawn: ${r.message}`);
+      if (!ready || closed) return;
+      const message = `The view could not be drawn: ${r.message}`;
+      // At the reveal the answers are given: say so, but don't encode round 2 again behind it.
+      if (spot.result !== null) showError(message);
+      else fail(message);
     },
-    onDrew: () => undefined,
   });
+  stage.tagRight.hidden = true;
 
   // ------------------------------------------------------------ toolbar
   const photoId = nextId('ss-photo');
@@ -100,6 +98,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   photoSelect.addEventListener('change', () => {
     photo = Number(photoSelect.value);
     opened = false;
+    stage.setImage(null); // a new photo starts centred at Fit, like Compare
     restart();
   });
   const showGroup = radioGroup<Side>(
@@ -124,10 +123,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   const status = h('p', { class: 'cmp-status', role: 'status', 'aria-live': 'polite' });
   const errorBox = h('p', { class: 'cmp-error', role: 'alert', hidden: true });
   const retryBtn = h('button', { type: 'button', class: 'btn btn-small', hidden: true }, 'Try again');
-  retryBtn.addEventListener('click', () => {
-    opened = false;
-    void prepare();
-  });
+  retryBtn.addEventListener('click', () => void prepare());
   const answers: { value: Answer; label: string }[] = [
     { value: 'a', label: 'Prefer A' },
     { value: 'same', label: 'No visible difference' },
@@ -218,10 +214,14 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.refresh();
   }
 
-  function fail(message: string): void {
-    ready = false;
+  function showError(message: string): void {
     errorBox.hidden = false;
     setText(errorBox, message);
+  }
+
+  function fail(message: string): void {
+    ready = false;
+    showError(message);
     retryBtn.hidden = false;
     setText(status, '');
     stage.setBusy(null);
@@ -245,6 +245,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     setText(status, `Preparing A and B for round ${spot.rounds.length}…`);
     stage.setBusy(0);
     sync();
+    keepFocus();
     const p = deps.photos[photo];
     if (!p) return;
     if (!opened) {
@@ -285,6 +286,22 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.setBusy(null);
     setText(status, `Round ${spot.rounds.length}: A and B are ready. Showing A.`);
     sync();
+    keepFocus();
+  }
+
+  /**
+   * The answer, Start over or Try again button that had focus is now
+   * disabled or hidden: move focus to the stage, so the A and B keys keep
+   * working and Tab continues from there.
+   */
+  function keepFocus(): void {
+    const a = document.activeElement;
+    const lost =
+      !(a instanceof HTMLElement) ||
+      !dlg.contains(a) ||
+      (a instanceof HTMLButtonElement && a.disabled) ||
+      a.offsetParent === null;
+    if (lost && !closed) stage.el.focus();
   }
 
   function setShow(side: Side): void {
@@ -323,14 +340,15 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     void prepare();
   }
 
-  // A and B anywhere in the dialog; Space switches except on buttons and lists.
+  // A and B anywhere in the dialog but the photo list; Space only on the
+  // stage and the dialog's background (form controls keep their own Space).
   dlg.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !ready) return;
-    const t = e.target as HTMLElement;
-    if (t.tagName === 'SELECT') return;
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'SELECT') return;
     const k = e.key.toLowerCase();
     if (k === 'a' || k === 'b') setShow(k);
-    else if (e.key === ' ' && t.tagName !== 'BUTTON') setShow(show === 'a' ? 'b' : 'a');
+    else if (e.key === ' ' && !['INPUT', 'BUTTON', 'TEXTAREA'].includes(tag)) setShow(show === 'a' ? 'b' : 'a');
     else return;
     e.preventDefault();
   });

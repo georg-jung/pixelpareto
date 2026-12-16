@@ -27,17 +27,10 @@ import {
 import { detectPreset, PRESETS } from '../settings/presets';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
 import { applyCompare, CompareSession, type CompareSettings, pickCompare, type SessionState } from './compare-session';
-import { createStage, radioGroup } from './compare-stage';
+import { type ComparePhoto, createStage, radioGroup } from './compare-stage';
 import { helpButton, openDialog } from './dialog';
 import { h, nextId, setAttr, setText } from './dom';
 import * as fmt from './format';
-
-export interface ComparePhoto {
-  /** Shown in the photo list (path relative to the folder). */
-  label: string;
-  /** Reads the source file (never writes). */
-  file(): Promise<File>;
-}
 
 export interface CompareDeps {
   photos: ComparePhoto[];

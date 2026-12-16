@@ -157,9 +157,8 @@ comparison button) runs two blind A/B rounds over the detail stops on one
 photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
 Per round the worker encodes A, sets its decode aside (`keep`, render layer
 `kept`) and encodes B (layer `jpeg`), so flipping only draws. Nothing is
-measured. Tests choose the sides with
-`window.__pixelparetoTest.setSweetSpotRandom(() => 0)` (the smaller stop
-is A).
+measured. The browser test chooses the sides by stubbing `Math.random`
+(0: the smaller stop is A).
 
 ## File safety
 
@@ -219,8 +218,7 @@ Browser tests cannot drive the native folder picker, so a hook lets them hand
 an OPFS directory (`navigator.storage.getDirectory()`, a real
 `FileSystemDirectoryHandle`) to the app:
 `window.__pixelparetoTest.openDirectory(handle, { useMove? })`. It also
-exposes the controller, the current settings and preferences, and
-`setSweetSpotRandom` (which side of the sweet-spot rounds shows which stop).
+exposes the controller and the current settings and preferences.
 
 It is guarded by the build-time constant `__TEST_HOOKS__`, which is true only
 for `vite --mode test` and the dev server. In production builds the guarded

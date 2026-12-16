@@ -6,10 +6,10 @@
 //! aside in a second slot, so two encodes can be shown in turn (the blind
 //! A/B comparison) at the cost of a second 8-bit decode of the photo. [`Preview::encode`] runs the real
 //! pipeline and [`Preview::measure`] the batch's measurement, so the size and
-//! metrics are those of the file a batch would write with the same settings. [`Preview::render`] returns display
-//! pixels (8-bit sRGB RGBA) of any region at any output size, so the caller
-//! never needs the full-resolution image: a downscaled overview plus 1:1
-//! crops of what is visible.
+//! metrics are those of the file a batch would write with the same settings.
+//! [`Preview::render`] returns display pixels (8-bit sRGB RGBA) of any region
+//! at any output size, so the caller never needs the full-resolution image: a
+//! downscaled overview plus 1:1 crops of what is visible.
 //!
 //! Display color: when the encoder input is not sRGB (a wide-gamut source
 //! kept in its own space), both the source and the decoded JPEG are

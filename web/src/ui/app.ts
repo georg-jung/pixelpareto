@@ -24,7 +24,8 @@ import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
 import { applyCompare } from './compare-session';
-import { type ComparePhoto, openCompare } from './compare-view';
+import type { ComparePhoto } from './compare-stage';
+import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h, nextId } from './dom';
 import { fileTable } from './file-table';
@@ -34,7 +35,6 @@ import { lightroomNote, lightroomSteps } from './lightroom';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
-import type { Random } from './sweet-spot';
 import { openSweetSpot } from './sweet-spot-view';
 
 export interface App {
@@ -43,8 +43,6 @@ export interface App {
   openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void>;
   getSettings(): Settings;
   getPrefs(): Prefs;
-  /** Tests: which side the sweet-spot rounds show each stop on. */
-  setSweetSpotRandom(random: Random): void;
 }
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
@@ -266,7 +264,6 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     });
   }
 
-  let sweetSpotRandom: Random = Math.random;
   /** "Find your sweet spot" on the planned photos. */
   function sweetSpot(): void {
     const p = comparePhotos();
@@ -274,7 +271,6 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openSweetSpot({
       ...p,
       settings,
-      random: sweetSpotRandom,
       use(stop) {
         settings = applyStop(settings, stop);
         persist();
@@ -494,8 +490,5 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openDirectoryHandle,
     getSettings: () => settings,
     getPrefs: () => prefs,
-    setSweetSpotRandom: (r) => {
-      sweetSpotRandom = r;
-    },
   };
 }

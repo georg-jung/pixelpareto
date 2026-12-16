@@ -32,7 +32,7 @@ export interface SweetSpot {
   result: number | null;
 }
 
-/** 0 ≤ random() < 1, like Math.random (injected by tests). */
+/** 0 ≤ random() < 1, like Math.random (injected by the unit tests). */
 export type Random = () => number;
 
 function stopAt(quality: number): number {
@@ -118,7 +118,7 @@ export function roundText(n: number, r: Round, bytes: readonly [number, number])
 export interface ResultText {
   /** "Balanced" or "Q82". */
   name: string;
-  /** "Quality 87 · 4:4:4"; for unnamed stops also where they lie. */
+  /** "Quality 87" for the named stops; where the others lie ("Between Smaller files and Balanced"). */
   detail: string;
   /** "≈3.8 MB per 24 MP photo". */
   size: string;

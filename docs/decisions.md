@@ -600,9 +600,13 @@ photos instead of explaining quality numbers (docs/ux.md).
   one. A move, so there is never a third copy; the smallest ABI change
   that does it (an encode into a chosen slot would need a slot argument on
   every encode and render). The cost is one more 8-bit decode of the photo
-  while the dialog is open: 3 B/px (72 MB at 24 MP RGB). Measured peak of
-  the worker on a 24 MP 16-bit TIFF: 468 MiB with a kept decode against
-  432 MiB without. Like the comparison it runs only while no batch runs,
+  while the dialog is open: 3 B/px, 69 MiB at 24 MP RGB. Measured on a
+  24 MP 16-bit TIFF (Node/V8, peak WASM memory over open and three
+  encodes): 432 MiB without a kept decode, 468 MiB with one. The peak
+  rises by 36 MiB, not 69, because repeated encodes fragment the heap:
+  without keep it already grows by about one decode between the first and
+  second encode (363 → 432 MiB) and holds that space free during the
+  next encode; the kept decode fills part of it. Like the comparison it runs only while no batch runs,
   and it starts no measuring worker, so its peak stays below the
   comparison's while that measures (a second prepared copy).
 
