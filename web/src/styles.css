@@ -516,25 +516,12 @@ code {
   opacity: 0.4;
 }
 
-.narrow-only {
-  display: none;
-}
-
 @media (max-width: 1180px) {
   .frontier-fig {
     display: none;
   }
   .drop:has(.frontier-fig) {
     padding-right: 48px;
-  }
-}
-
-@media (max-width: 620px) {
-  .wide-only {
-    display: none;
-  }
-  .narrow-only {
-    display: inline;
   }
 }
 
@@ -577,23 +564,54 @@ code {
   font-weight: 650;
 }
 
-.lr {
+.editors {
   display: grid;
   gap: 4px;
   padding: 18px 22px;
   font-size: 14.5px;
 }
 
-.lr-title {
+.editors-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 4px;
+}
+
+.editors-title {
   font-size: 16px;
   font-weight: 750;
 }
 
-.lr-actions {
+.editor-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.editor-field .select {
+  min-width: 180px;
+}
+
+/* Kept in place when not offered, so switching editors never moves the page. */
+.editors-actions .is-off {
+  visibility: hidden;
+}
+
+.editors-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 20px;
   margin-top: 6px;
+}
+
+.guide {
+  display: grid;
+  gap: 12px;
 }
 
 .steps {
