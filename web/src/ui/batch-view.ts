@@ -9,7 +9,7 @@ import type { Capabilities } from '../capabilities';
 import type { Level } from '../settings/model';
 import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
-import { type Child, h, replace, setAttr, setText } from './dom';
+import { type Child, h, nextId, replace, setAttr, setText } from './dom';
 import * as fmt from './format';
 import { openLightroomGuide, presetLink } from './lightroom';
 import { frontierFigure } from './logo';
@@ -31,8 +31,14 @@ export interface BatchViewDeps {
   level(): Level;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
-  /** Open the comparison view on the first planned photo. */
-  compare?(): void;
+  /** The invitation to find the sweet spot, under the plan while it is ready. */
+  invite?: {
+    /** Not dismissed, no sweet spot remembered yet. */
+    show(): boolean;
+    open(): void;
+    /** "Not now": never shown again. */
+    dismiss(): void;
+  };
 }
 
 export interface BatchView {
@@ -201,12 +207,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const startBtn = h('button', { type: 'button', class: 'btn btn-primary btn-large', id: 'start' }, startLabel);
     if (replacing > 0) startBtn.classList.add('btn-danger');
     startBtn.addEventListener('click', () => deps.start());
-    const compareBtn = h(
-      'button',
-      { type: 'button', class: 'btn', id: 'compare', 'aria-haspopup': 'dialog' },
-      'Compare a photo…',
-    );
-    compareBtn.addEventListener('click', () => deps.compare?.());
+    const invite = inviteCard(startBtn);
     const facts: HTMLElement[] = [];
     const fact = (n: number | string, label: string, cls = '') =>
       h(
@@ -250,13 +251,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
               : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
           )
         : null,
-      h(
-        'div',
-        { class: 'plan-actions' },
-        nothing && !allSkipped ? null : startBtn,
-        deps.compare && ctrl.items.length > 0 ? compareBtn : null,
-        settingsLine,
-      ),
+      h('div', { class: 'plan-actions' }, nothing && !allSkipped ? null : startBtn, settingsLine),
+      invite?.el ?? null,
     );
     // Disabled before the first render moves focus to the first enabled button.
     if (nothing) startBtn.disabled = true;
@@ -274,8 +270,52 @@ export function batchView(deps: BatchViewDeps): BatchView {
         setAttr(el, 'aria-busy', replanning ? 'true' : null);
         startBtn.disabled = !!nothing || starting || replanning;
         changeBtn.disabled = starting;
-        compareBtn.disabled = starting || replanning;
+        invite?.update(ctrl.phase === 'ready' || replanning, replanning);
         setText(startBtn, starting ? 'Starting…' : startLabel);
+      },
+    };
+  }
+
+  /**
+   * "Not sure which quality?": an inline, dismissible invitation under the
+   * plan's actions. Never in the way of Start, which keeps the focus.
+   */
+  function inviteCard(
+    startBtn: HTMLButtonElement,
+  ): { el: HTMLElement; update(ready: boolean, busy: boolean): void } | null {
+    const inv = deps.invite;
+    if (!inv || ctrl.items.length === 0) return null;
+    const textId = nextId('invite');
+    const open = h(
+      'button',
+      { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog' },
+      'Find your sweet spot…',
+    );
+    open.addEventListener('click', () => inv.open());
+    const notNow = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'Not now');
+    const el = h(
+      'section',
+      { class: 'invite', 'aria-labelledby': textId },
+      h(
+        'p',
+        null,
+        h('strong', { id: textId }, 'Not sure which quality?'),
+        ' Find your sweet spot on one of these photos. It takes about two minutes.',
+      ),
+      h('div', { class: 'btn-row' }, open, notNow),
+    );
+    notNow.addEventListener('click', () => {
+      inv.dismiss();
+      el.hidden = true;
+      // The card is gone: keep keyboard users at the plan's main action.
+      if (!startBtn.disabled && startBtn.isConnected) startBtn.focus();
+      else document.getElementById('main')?.focus();
+    });
+    return {
+      el,
+      update(ready, busy) {
+        el.hidden = !ready || !inv.show();
+        open.disabled = busy;
       },
     };
   }

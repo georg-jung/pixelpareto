@@ -32,7 +32,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
       ),
       p(
-        'Sizes are typical values for 24-megapixel photos; the real size depends on the photo (fine texture and noise need more bytes). "Compare quality on one of your photos…" shows the presets on your own picture. After "Find your sweet spot…", Simple also offers "Your sweet spot", or marks the preset it equals.',
+        'Sizes are typical values for 24-megapixel photos; the real size depends on the photo (fine texture and noise need more bytes). "Find your sweet spot…", under the presets, compares quality levels blind on one of your own photos; afterwards Simple also offers "Your sweet spot", or marks the preset it equals.',
       ),
     ],
   },
@@ -91,6 +91,9 @@ export const HELP: Record<string, HelpTopic> = {
         ),
         li(b('95 and above'), ' — for very close inspection and fine textures.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
+      ),
+      p(
+        'The buttons above the slider are the seven stops of Photographer’s File size & detail, named the same way (the three presets by name, the others by quality). Choosing one sets its quality with automatic chroma and turns target quality off; effort and progressive mode stay as they are. A small square marks your sweet spot.',
       ),
     ],
   },
@@ -366,7 +369,7 @@ export const HELP: Record<string, HelpTopic> = {
       p(
         'The result is saved as ',
         b('Your sweet spot'),
-        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. "Use my sweet spot" chooses it now (in Photographer, a stop of File size & detail). Only the quality level is stored, nothing about the photo.',
+        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. Photographer and Expert mark it on their scale of quality levels. "Use my sweet spot" chooses it now (in Photographer and Expert, a stop of that scale). Only the quality level is stored, nothing about the photo.',
       ),
       p(
         'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',

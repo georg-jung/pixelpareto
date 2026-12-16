@@ -573,8 +573,9 @@ work) is available, which narrows the gap. The smaller stops stay 4:2:0
 
 ## 19. Find your sweet spot: blind A/B over the size & detail stops
 
-"The smallest JPEG you'd be happy to keep." A dialog next to the comparison
-(Simple and Photographer) asks two blind questions on one of the user's own
+"The smallest JPEG you'd be happy to keep." A dialog opened under the
+quality choice at every level (and from an invitation when a folder is
+opened) asks two blind questions on one of the user's own
 photos instead of explaining quality numbers (docs/ux.md).
 
 - **A staircase, not a full ranking.** Round 1: Q82 against Balanced
@@ -618,8 +619,9 @@ photos instead of explaining quality numbers (docs/ux.md).
   quality (`prefs.sweetSpot` in the same storage document, version 2:
   absent in older documents means none, values that are not a stop are
   ignored). Simple offers it as a fourth choice, or tags the preset it
-  equals; Photographer names it on the slider. In Simple it behaves like
-  a preset: choosing it applies the stop at Optimized speed (balanced
+  equals; Photographer and Expert mark it on their scale of stops. In
+  Simple it behaves like a preset: choosing it applies the stop at
+  Optimized speed (balanced
   effort, standard progressive), and only settings on that stop at that
   speed show as it rather than Custom, since the presets match only at
   their speed too. "Use my sweet spot" in the dialog applies just the
@@ -645,7 +647,30 @@ photos instead of explaining quality numbers (docs/ux.md).
   peak stays below the comparison's while that measures (a second
   prepared copy).
 
-## 20. Things deliberately not done
+## 20. Web first, native later
+
+A paid native macOS app around the same engine is possible later: a Tauri 2
+shell that reuses this TypeScript/HTML/CSS frontend and links
+`pixelpareto-core` natively (docs/architecture.md, "Future desktop app").
+It would earn its place by what a browser cannot do well (native speed and
+threads, file access without permission prompts, watching folders), not by
+taking anything away from the web app.
+
+- **Now:** no monetization, ads, accounts, native code or restrictions in
+  the web app, and no feature held back for a native version. The web app
+  stays complete and free (AGPL).
+- **Keep the way open:** the core stays platform-independent (no I/O but
+  byte slices, no threads, no browser or OS APIs); settings stay a
+  portable JSON document (the settings contract, `prefs` only for UI);
+  interfaces between the UI and the engine pass settings, file references,
+  slots and bounded data, never full-resolution pixels or whole files where
+  a reference would do.
+- **No premature abstractions:** no "backend" interface, plugin layer or
+  second build target until the native app exists. The seams named in
+  docs/architecture.md are where it would plug in; they change then, with
+  a real second implementation to shape them.
+
+## 21. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

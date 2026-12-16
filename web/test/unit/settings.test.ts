@@ -144,8 +144,11 @@ describe('settings model', () => {
       recursive: true,
       level: 'photographer',
       sweetSpot: null,
+      inviteDismissed: false,
     });
     expect(sanitizePrefs({ level: 'guru' }).level).toBe('simple');
+    expect(sanitizePrefs({ inviteDismissed: true }).inviteDismissed).toBe(true);
+    expect(sanitizePrefs({ inviteDismissed: 'yes' }).inviteDismissed).toBe(false);
     expect(sanitizePrefs({ workers: 0 }).workers).toBe('auto');
     expect(sanitizePrefs({ workers: 17 }).workers).toBe('auto');
     expect(sanitizePrefs({ workers: 2.5 }).workers).toBe('auto');
@@ -168,7 +171,14 @@ describe('settings model', () => {
 
 describe('settings store', () => {
   it.each(['replace', 'keepBoth', 'skip'] as const)('stores and restores %s', (existingPolicy) => {
-    const prefs = { workers: 3, existingPolicy, recursive: true, level: 'expert' as const, sweetSpot: null };
+    const prefs = {
+      workers: 3,
+      existingPolicy,
+      recursive: true,
+      level: 'expert' as const,
+      sweetSpot: null,
+      inviteDismissed: true,
+    };
     const text = serialize({ settings: defaultSettings(), prefs });
     expect(JSON.parse(text).prefs).toEqual(prefs);
     expect(parseStored(text).prefs).toEqual(prefs);
@@ -183,6 +193,7 @@ describe('settings store', () => {
       recursive: true,
       level: 'photographer' as const,
       sweetSpot: 82,
+      inviteDismissed: false,
     };
     save({ settings, prefs }, st);
     expect(JSON.parse(st.getItem(STORAGE_KEY) ?? '')).toMatchObject({ version: 2, prefs: { level: 'photographer' } });
@@ -324,6 +335,7 @@ describe('migration from version 1', () => {
         recursive: true,
         level: 'expert',
         sweetSpot: null,
+        inviteDismissed: false,
       });
       expect(m.settings).toEqual(migrated(doc));
     }
@@ -453,6 +465,27 @@ describe('Your sweet spot', () => {
     expect(sweetSpotStop(null)).toBe(-1);
     expect(stopLabel(at(82))).toBe('Q82');
     expect(stopLabel(at(87))).toBe('Balanced');
+  });
+
+  it('every level names the stops alike: presets by name, the others by quality', () => {
+    // Photographer's labelled ticks, Expert's shortcuts and the sweet spot all use stopLabel.
+    expect(DETAIL_STOPS.map((_, i) => stopLabel(i))).toEqual([
+      'Q70',
+      'Smaller files',
+      'Q82',
+      'Balanced',
+      'Q90',
+      'Extra detail',
+      'Q98',
+    ]);
+    // A shortcut gives what the slider and Simple's preset give, at the same speed.
+    const d = defaultSettings();
+    for (const p of PRESETS) {
+      const i = DETAIL_STOPS.findIndex((x) => x.preset === p.id);
+      expect(stopLabel(i)).toBe(p.name);
+      expect(applyStop(d, i)).toEqual(applyPreset(d, p.id));
+      expect(detectStop(applyPreset(d, p.id))).toBe(i);
+    }
   });
 
   it('Simple: a choice of its own unless it equals a preset, which it marks', () => {

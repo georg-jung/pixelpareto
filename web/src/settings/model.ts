@@ -57,6 +57,11 @@ export interface Prefs {
    * "Your sweet spot" in Simple), or null. Only this number is stored.
    */
   sweetSpot: number | null;
+  /**
+   * "Not now" on the invitation to find the sweet spot (shown when a folder
+   * is opened): it is not shown again. Only this boolean is stored.
+   */
+  inviteDismissed: boolean;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -129,7 +134,14 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultPrefs(): Prefs {
-  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple', sweetSpot: null };
+  return {
+    workers: 'auto',
+    existingPolicy: 'skip',
+    recursive: false,
+    level: 'simple',
+    sweetSpot: null,
+    inviteDismissed: false,
+  };
 }
 
 /** The chroma subsampling `auto` resolves to (mirrors `Chroma::resolve`). */
@@ -224,6 +236,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
       raw.sweetSpot <= MAX_QUALITY
         ? raw.sweetSpot
         : d.sweetSpot,
+    inviteDismissed: bool(raw.inviteDismissed, d.inviteDismissed),
   };
 }
 

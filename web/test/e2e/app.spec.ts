@@ -3,7 +3,16 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { makeTiff } from '../support/tiff';
-import { gotoApp, guardNetwork, openFolder, setLevel, startAndFinish, writeFolder } from './helpers';
+import {
+  gotoApp,
+  guardNetwork,
+  openFolder,
+  setLevel,
+  setStoredPrefs,
+  sidebarButton,
+  startAndFinish,
+  writeFolder,
+} from './helpers';
 
 async function seriousViolations(page: Page) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -16,6 +25,119 @@ async function noHorizontalOverflow(page: Page) {
   const { sw, w } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }));
   expect(sw).toBeLessThanOrEqual(w);
 }
+
+/**
+ * What breaks "one page scroll": an element outside dialogs that scrolls on
+ * its own (only the virtualized file list may), and a sidebar that is sticky
+ * although it does not fit the viewport (16 px above and below), or not
+ * sticky although it does (two columns only).
+ */
+function layoutProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('body *')) {
+      if (el.closest('dialog') || el.classList.contains('tviewport')) continue;
+      const s = getComputedStyle(el);
+      const y = /auto|scroll/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
+      const x = /auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 1;
+      if (x || y) problems.push(`scrolls on its own: ${el.tagName}.${el.className}`);
+    }
+    const side = document.querySelector('.sidebar') as HTMLElement;
+    const sticky = getComputedStyle(side).position === 'sticky';
+    const fits = side.offsetHeight <= window.innerHeight - 32;
+    const columns = window.innerWidth > 900;
+    if (sticky !== (fits && columns)) {
+      problems.push(`sidebar sticky: ${sticky}, height ${side.offsetHeight} in ${window.innerHeight}`);
+    }
+    return problems;
+  });
+}
+
+test('@layout one page scroll: only the file list scrolls on its own; the sidebar sticks only when it fits', async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  // Desktop also covers 1280×800 and 4K at 200 % (1920×1080) and 150 % (2560×1440) scaling.
+  const sizes =
+    info.project.name === 'desktop'
+      ? [
+          { width: 1280, height: 800 },
+          { width: 1440, height: 900 },
+          { width: 1920, height: 1080 },
+          { width: 2560, height: 1440 },
+        ]
+      : [page.viewportSize() as { width: number; height: number }];
+  const levels = ['Simple', 'Photographer', 'Expert'] as const;
+  const check = async (state: string) => {
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await expect
+        .poll(() => layoutProblems(page), { message: `${state} at ${size.width}×${size.height}` })
+        .toEqual([]);
+    }
+  };
+  await gotoApp(page);
+  // One worker and measurement, so the batch is still running when paused.
+  await setStoredPrefs(page, { workers: 1, level: 'simple' }, { measure: 'full' });
+  for (const level of levels) {
+    await setLevel(page, level);
+    await check(`empty, ${level}`);
+  }
+
+  await writeFolder(
+    page,
+    'thirty',
+    Array.from({ length: 30 }, (_, i) => ({ path: `p${i}.tif`, tiff: { width: 600, height: 400, seed: i } })),
+  );
+  await openFolder(page, 'thirty');
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  for (const level of levels) {
+    await setLevel(page, level);
+    await check(`ready, ${level}`);
+    // The comparison entry sits with the quality choice: visible without scrolling from 1280×800.
+    for (const size of sizes.filter((s) => s.width >= 1280 && s.height >= 800)) {
+      await page.setViewportSize(size);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const box = await sidebarButton(page, 'Find your sweet spot…').boundingBox();
+      expect((box?.y ?? Infinity) + (box?.height ?? 0), `${level} at ${size.width}×${size.height}`).toBeLessThanOrEqual(
+        size.height,
+      );
+    }
+  }
+
+  // Expert is taller than the viewport: it scrolls with the page, by wheel over it too,
+  // and keyboard focus is never out of view.
+  const first = sizes[0] as { width: number; height: number };
+  await page.setViewportSize(first);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const sidebar = page.getByRole('complementary', { name: 'Settings' });
+  await expect(sidebar).not.toHaveClass(/is-sticky/);
+  if (first.width > 900) {
+    const box = (await sidebar.boundingBox()) as { x: number; y: number; width: number };
+    await page.mouse.move(box.x + box.width / 2, box.y + 200);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  }
+  await page.getByRole('group', { name: 'Settings level' }).getByRole('radio', { name: 'Expert' }).focus();
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab');
+    const r = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const b = el.getBoundingClientRect();
+      return { el: `${el.tagName} ${el.textContent?.slice(0, 30)}`, top: b.top, bottom: b.bottom, h: innerHeight };
+    });
+    if (!r.el.startsWith('BODY')) expect(r.top >= -1 && r.bottom <= r.h + 1, JSON.stringify(r)).toBe(true);
+  }
+
+  await setLevel(page, 'Simple');
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'paused');
+  await check('paused');
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 90_000 });
+  await check('finished');
+});
 
 test('@layout starts, initializes the WASM engine and stays on its own origin', async ({ page, baseURL }) => {
   const foreign = guardNetwork(page, baseURL as string);

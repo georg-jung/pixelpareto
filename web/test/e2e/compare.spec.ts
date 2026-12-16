@@ -15,6 +15,7 @@ import {
   listFolder,
   openFolder,
   setLevel,
+  sidebarButton,
   startAndFinish,
   withoutRelaxedSimd,
   writeFolder,
@@ -97,7 +98,7 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   const before = await listFolder(page, 'cmp');
   const hash = await hashFile(page, 'cmp', 'a.tif');
 
-  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  await sidebarButton(page, 'Compare side by side…').click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await expect(dlg).toBeVisible();
   await ready(dlg, /^Q87 /);
@@ -167,16 +168,17 @@ test('compares original and JPEG, re-encodes live, applies to the batch and neve
   expect(foreign).toEqual([]);
 });
 
-test('Simple: the sidebar button opens the comparison; preset buttons flip between presets', async ({ page }) => {
+test('Photographer: Compare side by side opens the comparison; preset buttons flip between presets', async ({
+  page,
+}) => {
   await gotoApp(page);
+  await setLevel(page, 'Photographer');
   await writeFolder(page, 'presets', [{ path: 'p.tif', tiff: { width: 160, height: 120, seed: 3 } }]);
   await openFolder(page, 'presets');
-  await expect(page.getByRole('button', { name: 'Compare quality on one of your photos…' })).toBeEnabled();
+  await expect(sidebarButton(page, 'Compare side by side…')).toBeEnabled();
   // The split starts in the middle at the dialog's first layout, before any resize.
   const [half, split] = await page.evaluate(() => {
-    const open = [...document.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Compare quality on one of your photos…',
-    );
+    const open = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Compare side by side…');
     open?.click();
     const stage = document.querySelector('dialog .cmp-stage') as HTMLElement;
     return [
@@ -197,7 +199,10 @@ test('Simple: the sidebar button opens the comparison; preset buttons flip betwe
   await ready(dlg, /^Q95 · 4:4:4/);
   await dlg.getByRole('button', { name: 'Apply to batch' }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole('radio', { name: /^Extra detail/ })).toBeChecked();
+  await expect(page.getByRole('slider', { name: 'File size & detail' })).toHaveAttribute(
+    'aria-valuetext',
+    /^Extra detail, quality 95/,
+  );
 });
 
 test('opens the photo of a file row, switches photos, and closes without writing', async ({ page }) => {
@@ -235,7 +240,8 @@ test('a wide-gamut source is shown color-managed, the same as its sRGB conversio
   await gotoApp(page);
   await writeFolder(page, 'wide', [{ path: 'lr.tif', base64: fixture.toString('base64') }]);
   await openFolder(page, 'wide');
-  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  await setLevel(page, 'Photographer');
+  await sidebarButton(page, 'Compare side by side…').click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await ready(dlg);
   await expect(dlg.locator('[data-result="source"]')).toContainText('ProPhoto RGB');
@@ -261,7 +267,8 @@ test('views switch and draw while the slow measurement runs', async ({ page }) =
   await gotoApp(page);
   await writeFolder(page, 'slow', [{ path: 's.tif', tiff: { width: 2400, height: 1800, seed: 6 } }]);
   await openFolder(page, 'slow');
-  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  await setLevel(page, 'Photographer');
+  await sidebarButton(page, 'Compare side by side…').click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await expect(dlg).toHaveAttribute('data-state', 'measuring', { timeout: 30_000 });
   const stage = dlg.getByRole('group', { name: /Original and JPEG/ });
@@ -308,7 +315,8 @@ test('flipping between original and JPEG shows the other image at once, also at 
   await gotoApp(page);
   await writeFolder(page, 'flip', [{ path: 'f.tif', tiff: { width: 1400, height: 1000, seed: 7 } }]);
   await openFolder(page, 'flip');
-  await page.getByRole('button', { name: 'Compare a photo…' }).click();
+  await setLevel(page, 'Photographer');
+  await sidebarButton(page, 'Compare side by side…').click();
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await ready(dlg);
   await rendered(page, 'source', 'ov');
@@ -328,7 +336,8 @@ test('@layout comparison: keyboard control and no serious axe violations', async
   await gotoApp(page);
   await writeFolder(page, 'kbc', [{ path: 'k.tif', tiff: { width: 1400, height: 1000, seed: 4 } }]);
   await openFolder(page, 'kbc');
-  const open = page.getByRole('button', { name: 'Compare a photo…' });
+  await setLevel(page, 'Expert');
+  const open = sidebarButton(page, 'Compare side by side…');
   await open.focus();
   await page.keyboard.press('Enter');
   const dlg = page.getByRole('dialog', { name: 'Compare' });

@@ -8,7 +8,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { gotoApp, openFolder, setLevel, setStoredPrefs, writeFolder } from './helpers';
+import { gotoApp, openFolder, setLevel, setStoredPrefs, sidebarButton, writeFolder } from './helpers';
 
 /** RGBA of a layer's overview canvas (null while not drawn). */
 function overview(page: Page, layer: 'kept' | 'jpeg'): Promise<number[] | null> {
@@ -38,8 +38,10 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await writeFolder(page, 'ss', [{ path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } }]);
   await openFolder(page, 'ss');
   await fixRandom(page, 0);
+  const invite = page.getByRole('region', { name: 'Not sure which quality?' });
+  await expect(invite).toBeVisible();
 
-  await page.getByRole('button', { name: 'Find your sweet spot…' }).click();
+  await sidebarButton(page, 'Find your sweet spot…').click();
   const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   await expect(dlg).toHaveAttribute('data-round', '1');
@@ -109,9 +111,10 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await expect(dlg.locator('.cmp-status')).toHaveText(/^Your sweet spot: Q82, ≈2\.6 MB per 24 MP photo\.$/);
   await expect(dlg.locator('.ss-saved')).toContainText('Your sweet spot');
 
-  // Remembered as soon as the result is shown; "Use my sweet spot" applies it.
+  // Remembered as soon as the result is shown (which ends the invitation); "Use my sweet spot" applies it.
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
   expect((await stored()).prefs.sweetSpot).toBe(82);
+  await expect(invite).toBeHidden();
   await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
   await expect(dlg).toBeHidden();
   expect((await stored()).settings).toMatchObject({ quality: 82, chroma: 'auto', targetSsimulacra2: null });
@@ -145,6 +148,60 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
     /^Your sweet spot · Q82, quality 82, 4:2:0, about 2\.6 MB per 24 MP photo/,
   );
   await expect(page.locator('.detail-hint .hint-line').first()).toHaveText('Your sweet spot · Q82');
+  // Photographer and Expert mark it on their scale, named in one line.
+  await expect(page.locator('.sweet-legend:visible')).toHaveText('Your sweet spot: Q82');
+  await expect(page.locator('.stop.is-sweet')).toHaveCount(1);
+  await setLevel(page, 'Expert');
+  await expect(
+    page.getByRole('radiogroup', { name: 'File size & detail' }).getByRole('radio', { name: 'Q82' }),
+  ).toHaveAccessibleDescription('Your sweet spot: Q82');
+});
+
+test('the invitation: under Start, which keeps the focus; Not now and a remembered sweet spot end it', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  await writeFolder(page, 'inv', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
+  await openFolder(page, 'inv');
+  const start = page.getByRole('button', { name: 'Start', exact: true });
+  const invite = page.getByRole('region', { name: 'Not sure which quality?' });
+  await expect(invite).toContainText('Find your sweet spot on one of these photos. It takes about two minutes.');
+  await expect(start).toBeFocused();
+  const [s, i] = [await start.boundingBox(), await invite.boundingBox()];
+  expect((i?.y ?? 0) > (s?.y ?? 0)).toBe(true);
+
+  // It opens the same dialog as the sidebar; closing returns to it.
+  const open = invite.getByRole('button', { name: 'Find your sweet spot…' });
+  await open.click();
+  const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
+  await expect(dlg).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await expect(open).toBeFocused();
+
+  // Not now: gone, for good; focus moves to Start.
+  await invite.getByRole('button', { name: 'Not now' }).click();
+  await expect(invite).toBeHidden();
+  await expect(start).toBeFocused();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
+  expect((await stored()).prefs.inviteDismissed).toBe(true);
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
+  await openFolder(page, 'inv');
+  await expect(start).toBeVisible();
+  await expect(invite).toHaveCount(0);
+
+  // Not after a sweet spot was found either, nor while running or afterwards.
+  await setStoredPrefs(page, { level: 'simple', sweetSpot: 82 });
+  await openFolder(page, 'inv');
+  await expect(start).toBeVisible();
+  await expect(invite).toHaveCount(0);
+  await setStoredPrefs(page, { level: 'simple' });
+  await openFolder(page, 'inv');
+  await expect(invite).toBeVisible();
+  await start.click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished');
+  await expect(invite).toHaveCount(0);
 });
 
 test('switching photos while a round is prepared restarts it; Start over after the reveal', async ({ page }) => {
@@ -156,7 +213,7 @@ test('switching photos while a round is prepared restarts it; Start over after t
   await openFolder(page, 'ss2');
   // This time the larger stop is A.
   await fixRandom(page, 0.99);
-  await page.getByRole('button', { name: 'Find your sweet spot…' }).click();
+  await sidebarButton(page, 'Find your sweet spot…').click();
   const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
   // The 2 MP photo is still being encoded when the other one is chosen.
   await expect(dlg).toHaveAttribute('data-state', 'preparing');

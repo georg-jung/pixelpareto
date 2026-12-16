@@ -57,7 +57,7 @@ src/
     protocol.ts        messages and the ConversionReport type
   ui/                  views (h() builder + explicit update functions), styles.css
     settings-panel.ts  sidebar: level switch, Expert controls, locking
-    settings-levels.ts Simple and Photographer views over the same settings
+    settings-levels.ts Simple and Photographer views over the same settings; Expert's stop shortcuts
     compare-view.ts    the comparison dialog (controls, results)
     compare-stage.ts   the viewer both comparison dialogs share: layers, pan, zoom, renders
     compare-session.ts what is open, debounce, outdated results, worker restarts
@@ -115,10 +115,10 @@ state, not app storage, and Reset does not clear it.)
 
 ### Comparison view
 
-"Compare a photo…" (plan), "Compare quality on one of your photos…"
-(sidebar, Simple and Photographer) or "Compare original and JPEG…" (a
-file's details) opens one photo of the plan in a dialog. Not available while a
-batch runs.
+"Compare side by side…" (sidebar, under the quality choice in Photographer
+and Expert) or "Compare original and JPEG…" (a file's details) opens one
+photo of the plan in a dialog. Not available while a batch runs (the sidebar
+entry then says why).
 
 - A separate worker (`compare.worker.ts`) reads the photo (`getFile` only,
   nothing is ever written) and keeps it decoded and color-processed in
@@ -153,8 +153,8 @@ batch runs.
   color into the settings panel and closes. Closing terminates the worker,
   which frees its memory.
 
-"Find your sweet spot…" (sidebar, Simple and Photographer, next to the
-comparison button) runs two blind A/B rounds over the detail stops on one
+"Find your sweet spot…" (sidebar, under the quality choice at every level;
+also the invitation under a new plan) runs two blind A/B rounds over the detail stops on one
 photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
 Per round the worker encodes the smaller stop, sets its decode aside
 (`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
@@ -313,7 +313,7 @@ Run `npm run dev` (or serve `dist/`) and use Chrome or Edge on a desktop.
 9. **Memory.** With 100 MP files and many workers, a worker may run out of
    memory: the file fails with an explanation and the batch continues; fewer
    workers fix it.
-10. **Comparison on real exports.** Open "Compare a photo…" on a folder of
+10. **Comparison on real exports.** Open "Compare side by side…" on a folder of
    24 MP 16-bit TIFFs. Expect the JPEG and its size within a few seconds of
    a change and the metrics later; pan at 100% and 200% stays smooth; the
    tab's memory (Chrome Task Manager) drops after closing the dialog. For an

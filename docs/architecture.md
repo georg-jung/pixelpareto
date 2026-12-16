@@ -99,6 +99,34 @@ Change both sides together and extend the shared tests.
    statement is true of the written file.
 7. No network access at runtime; no image data or file names are persisted.
 
+## Future desktop app (Tauri 2)
+
+The frontend in `web/` (TypeScript, HTML, CSS, no framework) is meant to be
+reused in a Tauri 2 desktop app that links `pixelpareto-core` natively
+(decisions.md #20). The native side does file access, processing,
+scheduling and output (atomic publishing, cleanup); the frontend deals with
+settings, file references, progress, reports and bounded preview data.
+Full-resolution inputs and encoded outputs never pass through JavaScript or
+IPC.
+
+Today's boundaries, and what changes at each:
+
+| Boundary today | Today | Native |
+|---|---|---|
+| `DirectoryAdapter` (`web/src/fs/types.ts`) | `enumerate` lists names; `getFile` returns a `File` that the worker streams into WASM; `writeOutput` takes the JPEG bytes | A native batch backend: takes settings and file references (from the listing), emits progress events and the report JSON per file; reading and writing stay native |
+| Worker pool and batch orchestration (`batch/pool.ts`, `memory.ts`, `controller.ts`) | Memory-budgeted admission, a fresh worker per file, retries, cancel | Scheduling moves native (threads, the same admission idea); the controller keeps phases, plan and stats, fed by events |
+| `CompareBackend` (`worker/compare-client.ts`) | `open(Blob)`; `encode` returns the report and the JPEG bytes; `measure(jpeg bytes)` | `open(file reference)`; `encode` returns the report only; `measure` by slot (the JPEG stays native). `render` is already bounded (overview ≤ 2560 px, crops of the visible area) and `keep()` already slot-based: unchanged |
+
+Shared contracts that stay as they are: settings JSON, report JSON, error
+codes, naming rules (with their shared test vectors). The WASM ABI is the
+web build's own.
+
+Rule for new interfaces between the UI and the engine, starting now: pass
+references, slots or bounded data (sizes, screen-sized previews), never
+whole files or full-resolution pixels across a boundary that would become
+IPC. No abstraction layer for the native app before it exists (decisions.md
+#20).
+
 ## Further reading
 
 - [pipeline.md](pipeline.md) — stage details, color, naming, memory

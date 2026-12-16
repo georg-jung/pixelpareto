@@ -223,13 +223,17 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     return `${name} · ${q} · ${chroma} · ${settings.effort} effort${measuring}`;
   }
 
-  // Not while re-planning: the items may belong to the previous plan.
-  const canCompare = () =>
-    !controller.isBusy &&
-    controller.phase !== 'scanning' &&
-    !!controller.adapter &&
-    controller.items.length > 0 &&
-    !engineFailed;
+  /** Why the comparisons cannot start now (shown under their entry), or null. */
+  function compareBlocked(): string | null {
+    if (engineFailed) return 'The encoder could not be started.';
+    if (controller.isBusy) return 'Not available while a batch runs.';
+    // Not while re-planning: the items may belong to the previous plan.
+    if (controller.phase === 'scanning') return 'Reading the folder…';
+    if (!controller.adapter) return 'Open a folder to compare on your own photos.';
+    if (controller.items.length === 0) return 'No photos to compare in this folder.';
+    return null;
+  }
+  const canCompare = () => compareBlocked() === null;
 
   /** The planned photos for the comparison views, starting at item `id`; null when unavailable. */
   function comparePhotos(id?: number): { photos: ComparePhoto[]; start: number } | null {
@@ -314,9 +318,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       }
     },
     reset() {
-      // The level is a view choice, not a setting: it stays. The sweet spot is forgotten.
+      // The level is a view choice, not a setting: it stays, and so does a
+      // dismissed invitation. The sweet spot is forgotten.
       settings = defaultSettings();
-      prefs = { ...defaultPrefs(), level: prefs.level };
+      prefs = { ...defaultPrefs(), level: prefs.level, inviteDismissed: prefs.inviteDismissed };
       persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
@@ -339,7 +344,15 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     settingsSummary,
     level: () => prefs.level,
     fallbackInput,
-    compare: () => compare(),
+    invite: {
+      // Until "Not now" or a remembered sweet spot; the plan view shows it only while ready.
+      show: () => !prefs.inviteDismissed && prefs.sweetSpot === null && !engineFailed,
+      open: () => sweetSpot(),
+      dismiss() {
+        prefs = { ...prefs, inviteDismissed: true };
+        persist();
+      },
+    },
   });
   const table = fileTable(controller, { compare });
 
@@ -406,6 +419,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   );
   void registerPwa(controller, banners, foot);
   panel.sync();
+  stickWhenFits(panel.el, 16);
 
   // ------------------------------------------------------------ render loop
   let scheduled = false;
@@ -426,7 +440,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     table.render();
     const busy = controller.isBusy;
     panel.setLocked(busy);
-    panel.setCompareEnabled(canCompare());
+    panel.setCompareBlocked(compareBlocked());
     table.el.dataset.level = prefs.level;
     table.el.hidden = controller.items.length === 0;
     document.body.dataset.phase = controller.phase;
@@ -497,4 +511,23 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     getSettings: () => settings,
     getPrefs: () => prefs,
   };
+}
+
+/**
+ * One page scroll: the sidebar is sticky (top `margin`, styles.css) only
+ * while it fits the viewport with that margin above and below; a taller one
+ * scrolls with the page instead of scrolling on its own (docs/ux.md).
+ */
+function stickWhenFits(el: HTMLElement, margin: number): void {
+  const update = () => {
+    const fits = el.offsetHeight <= window.innerHeight - 2 * margin;
+    if (fits === el.classList.contains('is-sticky')) return;
+    el.classList.toggle('is-sticky', fits);
+    // Coming loose puts the sidebar back in the page flow: keep the focused control in view.
+    const focused = document.activeElement;
+    if (!fits && focused instanceof HTMLElement && el.contains(focused)) focused.scrollIntoView({ block: 'nearest' });
+  };
+  if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(el);
+  window.addEventListener('resize', update);
+  update();
 }
