@@ -480,9 +480,10 @@ switch) and a wizard (configures once, hides what is active afterwards).
 - **Presets come from the benchmark** (12 real 24 MP exports; median
   SSIMULACRA2 / typical size): Smaller files Q78 4:2:0 76.6 / 2.4 MB,
   Balanced Q87 4:4:4 82.3 / 3.8 MB, Extra detail Q95 4:4:4 87.4 / 6.8 MB,
-  all balanced effort and standard progressive. 4:2:0 is more efficient
-  below SSIMULACRA2 ≈ 81.5 (Q84 4:2:0 → Q85 4:4:4: +2.7 for +24 % bytes),
-  so only the small preset uses it. Every preset (and every detail stop)
+  all balanced effort and standard progressive. At equal score 4:2:0 is
+  4–5 % smaller below SSIMULACRA2 ≈ 79 and within noise from 79 to 82
+  (Q84 4:2:0 → Q85 4:4:4: +2.7 for +24 % bytes), so only the small preset
+  uses it. Every preset (and every detail stop)
   stores chroma `auto`, whose rule (4:4:4 from Q85) gives exactly these
   subsamplings, so a user who lowers the quality later still gets the
   automatic choice. They live in one table (`presets.ts`) with a one-line

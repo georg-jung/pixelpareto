@@ -51,7 +51,7 @@ export const HELP: Record<string, HelpTopic> = {
         'Sizes are typical for 24-megapixel exports with Optimized speed; fine texture and noise need more bytes. With Fast speed (or Expert encoder choices) no size is shown.',
       ),
       p(
-        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you choose a stop: move the slider, or click it or press Enter to take the stop it rests on.',
+        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you choose a stop: move the slider, or click it or press Enter or Space to take the stop it rests on.',
       ),
     ],
   },
@@ -89,7 +89,7 @@ export const HELP: Record<string, HelpTopic> = {
           b('~87–90'),
           ' — high quality: on real 24 MP exports, quality 87 with 4:4:4 scores a median SSIMULACRA2 of 82; differences show only on close inspection.',
         ),
-        li(b('95 and above'), ' — for close scrutiny and printing.'),
+        li(b('95 and above'), ' — for very close inspection and fine textures.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
       ),
     ],

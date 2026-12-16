@@ -68,7 +68,7 @@ export interface SettingsPanel {
 }
 
 export function qualityHint(q: number): string {
-  if (q >= 95) return 'Very high quality, for close scrutiny and printing.';
+  if (q >= 95) return 'Very high quality, for very close inspection and fine textures.';
   if (q >= 87) return 'High quality: differences show only on close inspection.';
   if (q >= 75) return 'Good quality; fine artifacts visible under scrutiny.';
   return 'Artifacts likely in smooth areas such as skies.';

@@ -1412,8 +1412,7 @@ fieldset {
 
 .choice-face {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 10px;
+  gap: 2px;
   padding: 9px 12px 10px;
   border: 2px solid var(--line-2);
   background: var(--surface-2);
@@ -1449,16 +1448,27 @@ fieldset {
   color: var(--accent);
 }
 
-/* Size and comparison with Balanced: a row of its own under the name. */
+/* Size and comparison with Balanced, separated by a dot. Each item has the
+   dot in front, in a 1em strip that is clipped at the start of a line, so a
+   wrapped comparison starts a line without one. */
 .choice-size {
-  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -1em;
+  clip-path: inset(0 0 0 1em);
   font-size: 12.5px;
   font-weight: 650;
   color: var(--muted);
 }
 
+.choice-size > span::before {
+  content: "·" / "";
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+
 .choice-sum {
-  grid-column: 1 / -1;
   font-size: 12.5px;
   line-height: 1.35;
   color: var(--muted);
@@ -1535,13 +1545,13 @@ fieldset {
   background: var(--edge);
 }
 
-/* Stop, size (may wrap once), purpose: the hint keeps its height. */
+/* Stop, size, comparison, purpose: the hint keeps its height. */
 .detail-hint {
   min-height: 4lh;
 }
 
-/* Narrow: size and purpose may each wrap once. */
-@media (max-width: 620px) {
+/* Narrow phones: the purpose may wrap once. */
+@media (max-width: 420px) {
   .detail-hint {
     min-height: 5lh;
   }

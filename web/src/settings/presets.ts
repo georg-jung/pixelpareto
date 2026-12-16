@@ -194,11 +194,11 @@ export function applyStop(s: Settings, index: number): Settings {
 
 /**
  * Typical size (MB) of a 24 MP photo with these encoder values, or null: only
- * the stops were measured, with balanced effort and standard progressive.
- * Callers check target mode themselves (presets have none).
+ * the stops were measured, with balanced effort, standard progressive and no
+ * target mode (presets have none).
  */
-export function typicalMb(v: PresetValues): number | null {
-  if (v.effort !== 'balanced' || v.progressive !== 'standard') return null;
+export function typicalMb(v: PresetValues & { targetSsimulacra2?: number | null }): number | null {
+  if (v.effort !== 'balanced' || v.progressive !== 'standard' || (v.targetSsimulacra2 ?? null) !== null) return null;
   return DETAIL_STOPS[stopIndex(v)]?.mb ?? null;
 }
 

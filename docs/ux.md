@@ -37,8 +37,10 @@ Shows only:
   textures.").
   Settings that match no preset add a fourth, selected entry *Custom* with
   a short description ("Q88 · 4:4:4 · Fast"; the defaults before presets
-  show as "Q90 · 4:4:4"); choosing a preset replaces it. Each radio is named by the preset alone; size and purpose
-  are its description.
+  show as "Q90 · 4:4:4"); choosing a preset replaces it. Each radio is named
+  by the preset alone; "Recommended" (Balanced), size, comparison and
+  purpose are its description. Size and comparison share a line separated
+  by "·"; if the comparison wraps, it starts the next line without the dot.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no
@@ -72,13 +74,18 @@ Four questions, plus files and the Compare button:
    4:4:4 from Balanced up). Balanced sits exactly in the middle. The track
    is plain (no filled part: it is a scale, not progress) with a tick per
    stop; only the three presets are labelled, with the names of Simple. The
-   hint under it has three lines: the stop ("Balanced (recommended)";
-   unnamed stops "Between Smaller files and Balanced" / "Between Balanced
-   and Extra detail"), "≈2.4 MB per 24 MP photo · 38 % smaller than
-   Balanced" (no comparison on Balanced itself), and the preset's purpose
-   on the three named stops. Quality and chroma appear only in the tooltip
-   and the slider's value text ("Balanced, quality 87, 4:4:4, about 3.8 MB
-   per 24 MP photo"), not in the visible text. Settings on no stop show
+   section heading names the slider (a heading, not a label: clicking a
+   label would click the slider). The hint under it has four lines: the
+   stop ("Balanced (recommended)"; unnamed stops "Between Smaller files and
+   Balanced" / "Between Balanced and Extra detail"), "≈2.4 MB per 24 MP
+   photo", "38 % smaller than Balanced" (none on Balanced itself), and the
+   preset's purpose on the three named stops. Quality and chroma appear
+   only in the tooltip and the slider's value text ("Balanced
+   (recommended), quality 87, 4:4:4, about 3.8 MB per 24 MP photo"; on the
+   other stops followed by the comparison), not in the visible text. The
+   slider's description is only what the value text lacks: the purpose on
+   the three presets, nothing on unnamed stops, the whole hint when Custom.
+   Settings on no stop show
    "Custom (see Expert)" with a hollow thumb resting on the nearest stop
    (the description, e.g. "Custom (Q88 · 4:2:2)", in tooltip and value
    text); moving the slider, or clicking it / pressing Enter or Space on
@@ -158,9 +165,10 @@ SSIMULACRA2 and typical JPEG size:
 Balanced effort stays the default: at 24 MP 4:4:4 it needs only 1–3 % fewer
 bytes than Fast for the same score (zenjpeg's legacy trellis above its size
 cap; 4–6 % on small images), but it is the product's differentiator and
-Fast is one click away. 4:2:0 is the more efficient choice below
-SSIMULACRA2 ≈ 81.5, hence Smaller files uses it; going from Q84 4:2:0 to
-Q85 4:4:4 buys +2.7 SSIMULACRA2 for +24 % bytes. Measurement stays off in
+Fast is one click away. At equal score 4:2:0 is 4–5 % smaller below
+SSIMULACRA2 ≈ 79 and within noise from 79 to 82 (docs/benchmarks.md, "Size
+& detail scale"), hence Smaller files uses it; going from Q84 4:2:0 to Q85
+4:4:4 buys +2.7 SSIMULACRA2 for +24 % bytes. Measurement stays off in
 every preset. Chroma is stored as `auto` in every preset; its rule gives
 the subsampling above. The values live in one table in
 `web/src/settings/presets.ts` (Balanced's are the defaults in model.ts);

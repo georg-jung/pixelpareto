@@ -151,7 +151,10 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(levels.getByRole('radio', { name: 'Simple' })).toBeChecked();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Smaller files' })).toHaveAccessibleDescription(
-    /38\s%\ssmaller\sthan\sBalanced/,
+    '≈2.4 MB 38 % smaller than Balanced For sharing and the web.',
+  );
+  await expect(page.getByRole('radio', { name: 'Balanced' })).toHaveAccessibleDescription(
+    'Recommended ≈3.8 MB Hard to tell from the original. For everyday use.',
   );
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveCount(0);
   const compare = page.getByRole('button', { name: 'Compare quality on one of your photos…' });
@@ -170,26 +173,46 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeFocused();
   const detail = page.getByRole('slider', { name: 'File size & detail' });
+  // The comparison has no-break spaces: it wraps as a whole.
   await expect(detail).toHaveAttribute(
     'aria-valuetext',
-    /^Extra detail, quality 95, 4:4:4, about [\d.]+ MB per 24 MP photo, \d+\s%\slarger\sthan\sBalanced$/,
+    'Extra detail, quality 95, 4:4:4, about 6.8 MB per 24 MP photo, 78\u00a0%\u00a0larger\u00a0than\u00a0Balanced',
   );
-  // The comparison has no-break spaces: it wraps as a whole.
-  await expect(detail).toHaveAccessibleDescription(
-    /^Extra detail ≈[\d.]+ MB per 24 MP photo · \d+\s%\slarger\sthan\sBalanced\s/,
+  // The description adds only what the value text lacks: the purpose.
+  await expect(detail).toHaveAccessibleDescription('For very close inspection and fine textures.');
+  // Name, size, comparison, purpose; quality and chroma only in tooltip and value text.
+  const hint = page.locator('.detail-hint');
+  await expect(hint).toHaveText(
+    'Extra detail ≈6.8 MB per 24 MP photo 78\u00a0%\u00a0larger\u00a0than\u00a0Balanced For very close inspection and fine textures.',
   );
-  // Seven stops with Balanced in the middle; Balanced compares with nothing.
+  await expect(hint).not.toContainText(/quality|Q\d|4:[24]:[024]/i);
+  // Seven stops with Balanced in the middle; only the three presets are labelled.
   await expect(detail).toHaveAttribute('max', '6');
+  await expect(page.locator('.stops .stop')).toHaveText(['', 'Smaller files', '', 'Balanced', '', 'Extra detail', '']);
   await detail.press('ArrowLeft');
   await detail.press('ArrowLeft');
   await expect(detail).toHaveValue('3');
-  await expect(detail).toHaveAccessibleDescription(/^Balanced \(recommended\) ≈[\d.]+ MB per 24 MP photo Hard to tell/);
+  // Balanced compares with nothing.
+  await expect(detail).toHaveAttribute(
+    'aria-valuetext',
+    'Balanced (recommended), quality 87, 4:4:4, about 3.8 MB per 24 MP photo',
+  );
+  await expect(detail).toHaveAccessibleDescription('Hard to tell from the original. For everyday use.');
   await detail.press('ArrowRight');
-  await expect(detail).toHaveAttribute('aria-valuetext', /^Between Balanced and Extra detail, quality 90, 4:4:4/);
+  // Unnamed stops: everything is in the value text, no description.
+  await expect(detail).toHaveAttribute(
+    'aria-valuetext',
+    'Between Balanced and Extra detail, quality 90, 4:4:4, about 4.5 MB per 24 MP photo, 18\u00a0%\u00a0larger\u00a0than\u00a0Balanced',
+  );
+  await expect(detail).not.toHaveAttribute('aria-describedby');
   await expect(line).toContainText('Custom · Q90 · 4:4:4');
   const speed = page.getByRole('group', { name: 'Speed' });
   await expect(speed.getByRole('radio')).toHaveCount(2);
   await speed.getByText('Fast', { exact: true }).click();
+  // Sizes were measured with Optimized speed: Fast shows none (progressive stays standard).
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Between Balanced and Extra detail, quality 90, 4:4:4');
+  await expect(hint).toHaveText('Between Balanced and Extra detail');
+  expect((await storedDoc(page)).settings).toMatchObject({ effort: 'fast', progressive: 'standard' });
   await page.getByRole('group', { name: 'Photo information' }).getByText('Personal library', { exact: true }).click();
   // Personal library turns GPS on; the switch sits under the choice and does not leave the preset.
   const gps = page.getByRole('switch', { name: 'Include GPS location' });
@@ -256,10 +279,11 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   const detail = page.getByRole('slider', { name: 'File size & detail' });
   await expect(detail).toHaveValue('3'); // nearest stop: Balanced (Q87)
   await expect(detail).toHaveAttribute('aria-valuetext', 'Custom (Q88 · 4:2:2)');
-  await expect(detail).toHaveAccessibleDescription('Custom (see Expert). Move the slider to choose a stop.');
-  // A right-click on the resting slider chooses nothing.
+  await expect(detail).toHaveAccessibleDescription('Custom (see Expert) Move the slider to choose a stop.');
+  // A right-click on the resting slider chooses nothing, nor does a click on the heading.
   await detail.click({ button: 'right' });
   await page.keyboard.press('Escape');
+  await page.getByRole('heading', { name: 'File size & detail' }).click();
   expect((await storedDoc(page)).settings).toEqual(original);
   await setLevel(page, 'Expert');
   expect((await storedDoc(page)).settings).toEqual(original);
@@ -269,7 +293,7 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   await detail.focus();
   await page.keyboard.press('Enter');
   // Fast speed: no typical size.
-  await expect(detail).toHaveAttribute('aria-valuetext', 'Balanced, quality 87, 4:4:4');
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Balanced (recommended), quality 87, 4:4:4');
   expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: 'auto', effort: 'fast' });
 });
 

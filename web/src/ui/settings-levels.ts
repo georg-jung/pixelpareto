@@ -32,7 +32,6 @@ import {
   typicalMb,
   vsBalanced,
 } from '../settings/presets';
-import { helpButton } from './dialog';
 import { type Child, h, nextId, setText } from './dom';
 import type { Option } from './settings-panel';
 
@@ -85,8 +84,10 @@ export function slot(name: 'files' | 'note'): HTMLElement {
  */
 export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: string): HTMLElement {
   const name = nextId('preset');
-  const entry = (title: string, extra: Child, details: HTMLElement[], onPick?: () => void) => {
+  // `extra` (the "Recommended" tag) is part of the description too.
+  const entry = (title: string, extra: HTMLElement | null, details: HTMLElement[], onPick?: () => void) => {
     const id = nextId('preset-o');
+    details = extra ? [extra, ...details] : details;
     details.forEach((d, i) => {
       d.id = `${id}-d${i}`;
     });
@@ -107,17 +108,19 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
       'span',
       { class: `${cls}-face` },
       h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), extra),
-      ...details,
+      ...details.filter((d) => d !== extra),
     );
     return { input, label: h('label', { class: cls }, input, face) };
   };
   const presets = PRESETS.map((p) => {
     // Presets are stops measured with their own effort and progressive mode.
     const mb = typicalMb(p.values) as number;
+    const vs = vsBalanced(mb);
     const details =
       variant === 'list'
         ? [
-            h('span', { class: 'choice-size' }, [sizeText(mb), vsBalanced(mb)].filter(Boolean).join(' · ')),
+            // Size and comparison as two items: a wrapped comparison drops its dot (styles.css).
+            h('span', { class: 'choice-size' }, h('span', null, sizeText(mb)), ' ', vs ? h('span', null, vs) : null),
             h('span', { class: 'choice-sum' }, p.summary),
           ]
         : [
@@ -263,14 +266,15 @@ export function simpleView(k: Kit): HTMLElement {
 function detailSection(k: Kit): HTMLElement {
   const dId = nextId('detail');
   const last = DETAIL_STOPS.length - 1;
+  // Named by a heading, not a <label>: a click on a label would click the
+  // range and choose the resting stop.
   const range = h('input', {
     type: 'range',
-    id: dId,
     min: 0,
     max: last,
     step: 1,
     class: 'range detail-range',
-    'aria-describedby': `${dId}-hint`,
+    'aria-labelledby': `${dId}-head`,
   });
   // Moving the slider chooses a stop. While the settings are Custom it rests
   // on the nearest stop; clicking it or pressing Enter/Space takes that one.
@@ -287,14 +291,17 @@ function detailSection(k: Kit): HTMLElement {
       choose();
     }
   });
-  // Three lines: the stop, its typical size, the preset's purpose. Quality
-  // and chroma only in the tooltip and the value text.
-  const lines = [0, 1, 2].map(() => h('span', { class: 'hint-line' }));
-  const hint = h('p', { class: 'hint detail-hint', id: `${dId}-hint` }, lines[0], ' ', lines[1], ' ', lines[2]);
-  const show = (...texts: string[]) => {
+  // Four lines: the stop, its typical size, the comparison with Balanced, the
+  // preset's purpose. Quality and chroma only in the tooltip and the value text.
+  const lines = [0, 1, 2, 3].map((i) => h('span', { class: 'hint-line', id: `${dId}-l${i}` }));
+  const hint = h('p', { class: 'hint detail-hint', id: `${dId}-hint` }, ...lines.flatMap((l) => [l, ' ']));
+  const show = (describedBy: string | null, ...texts: string[]) => {
     lines.forEach((l, i) => {
       setText(l, texts[i] ?? '');
     });
+    // The value text has the rest; the description adds only what it lacks.
+    if (describedBy) range.setAttribute('aria-describedby', describedBy);
+    else range.removeAttribute('aria-describedby');
   };
   k.onSync(() => {
     const s = k.st();
@@ -307,12 +314,12 @@ function detailSection(k: Kit): HTMLElement {
       // Typical sizes were measured with balanced effort and standard progressive.
       const mb = typicalMb(s);
       const vs = mb === null ? '' : vsBalanced(mb);
-      const size = mb === null ? '' : [`${sizeText(mb)} per 24 MP photo`, vs].filter(Boolean).join(' · ');
+      const name = stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name;
       range.title = stopMeta(stop);
       range.setAttribute(
         'aria-valuetext',
         [
-          stop.name,
+          name,
           `quality ${stop.quality}`,
           chromaLabel(resolveChroma('auto', stop.quality)),
           mb === null ? '' : `about ${mb.toFixed(1)} MB per 24 MP photo`,
@@ -322,23 +329,24 @@ function detailSection(k: Kit): HTMLElement {
           .join(', '),
       );
       const preset = PRESETS.find((p) => p.id === stop.preset);
-      show(stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name, size, preset?.summary ?? '');
+      show(
+        preset ? `${dId}-l3` : null,
+        name,
+        mb === null ? '' : `${sizeText(mb)} per 24 MP photo`,
+        vs,
+        preset?.summary ?? '',
+      );
     } else {
       const custom = `Custom (${describeEncoder({ ...s, effort: 'balanced', progressive: 'standard' })})`;
       range.title = custom;
       range.setAttribute('aria-valuetext', custom);
-      show('Custom (see Expert).', 'Move the slider to choose a stop.');
+      show(hint.id, 'Custom (see Expert)', 'Move the slider to choose a stop.');
     }
   });
   return h(
     'section',
     { class: 'sec' },
-    h(
-      'div',
-      { class: 'sec-head' },
-      h('label', { class: 'label', for: dId }, 'File size & detail'),
-      helpButton('detail'),
-    ),
+    k.sectionHead('File size & detail', 'detail', null, `${dId}-head`),
     range,
     // Seven ticks under the stops; only the three presets are labelled.
     h(

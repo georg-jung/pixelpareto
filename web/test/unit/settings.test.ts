@@ -379,9 +379,21 @@ describe('presets', () => {
     expect(vsBalanced(2.37)).toBe('38\u00a0%\u00a0smaller\u00a0than\u00a0Balanced');
     expect(vsBalanced(6.79)).toBe('78\u00a0%\u00a0larger\u00a0than\u00a0Balanced');
     expect(vsBalanced(3.81)).toBe('');
-    // Measured only with balanced effort and standard progressive, on a stop.
+    expect(DETAIL_STOPS.map((d) => vsBalanced(d.mb).replaceAll('\u00a0', ' '))).toEqual([
+      '48 % smaller than Balanced',
+      '38 % smaller than Balanced',
+      '31 % smaller than Balanced',
+      '',
+      '18 % larger than Balanced',
+      '78 % larger than Balanced',
+      '176 % larger than Balanced',
+    ]);
+    // Measured only with balanced effort, standard progressive and no target, on a stop.
+    expect(typicalMb(defaultSettings())).toBe(3.81);
     expect(typicalMb({ ...defaultSettings(), effort: 'fast' })).toBeNull();
     expect(typicalMb({ ...defaultSettings(), progressive: 'search' })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), progressive: 'sequential' })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), targetSsimulacra2: 82 })).toBeNull();
     expect(typicalMb({ ...defaultSettings(), quality: 88 })).toBeNull();
     expect(typicalMb({ ...defaultSettings(), quality: 82, chroma: '444' })).toBeNull();
     expect(typicalMb({ ...defaultSettings(), quality: 82 })).toBe(2.64);
