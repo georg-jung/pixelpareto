@@ -25,12 +25,18 @@ profiles (sRGB, Display P3, Adobe RGB, ROMM ProPhoto) are replaced by
 compact equivalents, any other profile is embedded as is, untagged means
 sRGB; Convert to sRGB converts. Linear and PQ/HLG profiles get a warning
 (decisions.md #20). Metadata is filtered by PixelPareto's own switches
-(docs/metadata.md), so every guide says "all metadata".
+(docs/metadata.md), so every guide says "all metadata". By default
+(`testdata/default-settings.json`) GPS/location, serial numbers and edit
+history are removed; XMP is kept, and with it face regions
+(`mwg-rs:Regions`) and `Iptc4xmpExt:PersonInImage` (no switch of their own),
+so the guides say that people tags are kept and point to the editor's own
+option (Lightroom Classic: Remove Person Info).
 
 ## Universal advice (landing page)
 
 "Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata — PixelPareto filters metadata itself." Derived from the
+metadata; PixelPareto removes GPS, serial numbers and edit history itself."
+Only what the default settings do. Derived from the
 requirements above, not from any one editor.
 
 ## Lightroom Classic
@@ -53,7 +59,9 @@ Presets*, *Import…*.
 
 ## Lightroom (cloud-based desktop app)
 
-No export presets: textual guidance only.
+Textual guidance only. No user-defined export presets were found (forum,
+as of 8.3.1), so the guide words it conditionally ("If your Lightroom has no
+saved export presets, …").
 
 | Claim | Source |
 |---|---|

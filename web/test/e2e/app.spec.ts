@@ -50,7 +50,7 @@ test('@layout landing: the editor choice switches the actions, keeps the layout 
   const section = page.getByRole('region', { name: 'Exporting from your editor' });
   await expect(section).toBeVisible();
   await expect(section).toContainText(
-    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata — PixelPareto filters metadata itself.',
+    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers and edit history itself.',
   );
   const editor = section.getByRole('combobox', { name: 'Your photo editor' });
   await expect(editor).toHaveValue('lightroomClassic');
@@ -114,11 +114,20 @@ test('@layout export guide: every editor has its own steps; switching inside upd
     await noHorizontalOverflow(page);
     expect(await seriousViolations(page)).toEqual([]);
   }
+  // Settings are named where the current level shows them; people are not filtered.
+  await expect(dlg).toContainText('Convert to sRGB under Color in Photographer');
+  await expect(dlg).toContainText('Names of people and face areas tagged in your editor are kept');
   await editor.selectOption('captureOne');
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
   await expect(page.getByRole('combobox', { name: 'Your photo editor' })).toHaveValue('captureOne');
   await expect(page.getByRole('link', { name: 'Download export preset' })).toBeHidden();
+
+  await setLevel(page, 'Expert');
+  await page.getByRole('button', { name: 'Export guide' }).click();
+  await expect(dlg).toHaveAccessibleName('Exporting from Capture One');
+  await expect(dlg).toContainText('Wide gamut → sRGB under Color');
+  await expect(dlg).not.toContainText('in Photographer');
 });
 
 test('@layout keyboard: Tab walks the file rows in order across the virtualized window', async ({ page }) => {

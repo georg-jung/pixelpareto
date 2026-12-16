@@ -147,21 +147,14 @@ export function batchView(deps: BatchViewDeps): BatchView {
 
   /** The landing's editor choice; the preset only exists for Lightroom Classic. */
   function editorSection(): { el: HTMLElement; sync(): void } {
-    const field = editorSelect(
-      deps.editor,
-      (e) => {
-        deps.setEditor(e);
-        sync();
-      },
-      'Your photo editor',
-      false,
-    );
+    // setEditor re-renders, and update() then syncs this section.
+    const field = editorSelect(deps.editor, deps.setEditor, 'Your photo editor', false);
     const instructions = h(
       'button',
       { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
       'Show detailed instructions',
     );
-    instructions.addEventListener('click', () => openExportGuide(deps.editor(), deps.setEditor));
+    instructions.addEventListener('click', () => openExportGuide(deps.editor(), deps.level(), deps.setEditor));
     // Hidden by visibility, not removed: switching editors never moves the page.
     const preset = presetLink('Download export preset');
     function sync(): void {
@@ -171,15 +164,15 @@ export function batchView(deps: BatchViewDeps): BatchView {
     sync();
     const el = h(
       'section',
-      { class: 'panel lr', 'aria-labelledby': 'lr-h' },
+      { class: 'panel editors', 'aria-labelledby': 'editors-h' },
       h(
         'div',
-        { class: 'lr-head' },
-        h('h2', { class: 'lr-title', id: 'lr-h' }, 'Exporting from your editor'),
+        { class: 'editors-head' },
+        h('h2', { class: 'editors-title', id: 'editors-h' }, 'Exporting from your editor'),
         field.el,
       ),
       h('p', { class: 'muted' }, UNIVERSAL_ADVICE),
-      h('p', { class: 'lr-actions' }, instructions, preset),
+      h('p', { class: 'editors-actions' }, instructions, preset),
     );
     return { el, sync };
   }

@@ -358,7 +358,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     { type: 'button', class: 'btn btn-quiet btn-small', 'aria-haspopup': 'dialog' },
     'Export guide',
   );
-  guideBtn.addEventListener('click', () => openExportGuide(prefs.editor, setEditor));
+  guideBtn.addEventListener('click', () => openExportGuide(prefs.editor, prefs.level, setEditor));
 
   const banners = h('div', { class: 'banners' });
   if (!caps.wasm || !caps.simd || !caps.workers) {

@@ -3,11 +3,11 @@
  * Every claim here is recorded with its source in docs/editors.md.
  */
 
-import type { Editor } from '../settings/model';
+import type { Editor, Level } from '../settings/model';
 import { openDialog } from './dialog';
 import { type Child, h, nextId, replace } from './dom';
 
-export const EDITORS: readonly { value: Editor; label: string }[] = [
+const EDITORS: readonly { value: Editor; label: string }[] = [
   { value: 'lightroomClassic', label: 'Lightroom Classic' },
   { value: 'lightroom', label: 'Lightroom' },
   { value: 'captureOne', label: 'Capture One' },
@@ -17,11 +17,11 @@ export const EDITORS: readonly { value: Editor; label: string }[] = [
 
 /** What every editor should export (the landing page's one line). */
 export const UNIVERSAL_ADVICE =
-  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata — PixelPareto filters metadata itself.';
+  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers and edit history itself.';
 
 /** Lightroom Classic export preset shipped next to index.html (web/public). */
-export const PRESET_URL = './pixelpareto-tiff.lrtemplate';
-export const PRESET_FILE_NAME = 'PixelPareto 16-bit TIFF.lrtemplate';
+const PRESET_URL = './pixelpareto-tiff.lrtemplate';
+const PRESET_FILE_NAME = 'PixelPareto 16-bit TIFF.lrtemplate';
 
 function saveAs(href: string, name: string): void {
   const a = h('a', { href, download: name, hidden: true });
@@ -57,7 +57,7 @@ export function editorSelect(
   set: (e: Editor) => void,
   label: string,
   visibleLabel = true,
-): { el: HTMLElement; select: HTMLSelectElement; sync(): void } {
+): { el: HTMLElement; sync(): void } {
   const id = nextId('editor');
   const select = h('select', { id, class: 'select' }, ...EDITORS.map((e) => h('option', { value: e.value }, e.label)));
   select.addEventListener('change', () => set(select.value as Editor));
@@ -72,7 +72,6 @@ export function editorSelect(
       h('label', { for: id, class: visibleLabel ? undefined : 'sr-only' }, label),
       select,
     ),
-    select,
     sync,
   };
 }
@@ -87,12 +86,12 @@ function steps(editor: Editor): Child[] {
     case 'lightroomClassic':
       return [
         step(
-          'Export to a dedicated folder:',
-          'select the photos, ',
+          'Select the photos,',
+          'choose ',
           k('File > Export…'),
-          ', Export To ',
+          ' and Export To ',
           k('Hard Drive'),
-          ', for example a new subfolder per shoot.',
+          '. Export into a dedicated folder, for example a new subfolder per shoot.',
         ),
         step(
           'Shortcut:',
@@ -121,7 +120,7 @@ function steps(editor: Editor): Child[] {
         step(
           'Metadata:',
           k('All Metadata'),
-          `. ${METADATA} Use Lightroom’s Remove Person Info if the JPEGs should not name people: PixelPareto keeps people and face regions with XMP.`,
+          `. ${METADATA} Use Lightroom’s Remove Person Info if the JPEGs should not name people.`,
         ),
         step('Open the folder here and convert,', 'then look through the JPEGs.'),
       ];
@@ -138,15 +137,13 @@ function steps(editor: Editor): Child[] {
         step('File Type', k('TIF'), ', Bit Depth ', k('16-bit'), '.'),
         step(
           'Full size and sRGB:',
-          'no resizing, Color Space ',
-          k('sRGB'),
-          '. No watermark, no extra sharpening, HDR output off.',
+          'no resizing, sRGB as the color space. No watermark, no extra sharpening, HDR output off.',
         ),
         step('Metadata:', k('All metadata'), `. ${METADATA}`),
         step('Export to a dedicated folder', 'and open it here.'),
         step(
           'Next time:',
-          'Lightroom has no saved export presets; the export menu offers your previous settings again.',
+          'if your Lightroom has no saved export presets, reuse your previous settings from the export menu.',
         ),
       ];
     case 'captureOne':
@@ -224,7 +221,17 @@ function steps(editor: Editor): Child[] {
   }
 }
 
-function extras(editor: Editor): Child[] {
+/**
+ * Where "convert to sRGB" is, by settings level (like existingJpegsPlace):
+ * Simple does not show it, and Expert labels it differently.
+ */
+function convertPlace(level: Level): Child[] {
+  if (level === 'simple') return [k('Convert to sRGB'), ' under Color in Photographer'];
+  if (level === 'expert') return [k('Wide gamut → sRGB'), ' under Color'];
+  return [k('Convert to sRGB'), ' under Color'];
+}
+
+function extras(editor: Editor, level: Level): Child[] {
   const li = (name: string, ...body: Child[]) => h('li', null, h('strong', null, name), ' — ', ...body);
   if (editor === 'lightroom') {
     return [
@@ -232,8 +239,8 @@ function extras(editor: Editor): Child[] {
         'p',
         null,
         'Some Lightroom versions tagged TIF exports as Adobe RGB whatever color space was chosen. PixelPareto keeps that profile, so colors stay right in color-managed viewers. If a photo’s details show Adobe RGB and you want sRGB JPEGs, choose ',
-        k('Convert to sRGB'),
-        ' under Color.',
+        ...convertPlace(level),
+        '.',
       ),
     ];
   }
@@ -244,7 +251,7 @@ function extras(editor: Editor): Child[] {
         null,
         li(
           'Photoshop',
-          'Image > Mode > 16 Bits/Channel, flatten, then Save a Copy as TIFF with image compression ZIP or None (not JPEG).',
+          'Keep the document in 16 Bits/Channel (Image > Mode), flatten, then Save a Copy as TIFF with image compression ZIP or None (not JPEG).',
         ),
         li(
           'Affinity Photo',
@@ -260,14 +267,19 @@ function extras(editor: Editor): Child[] {
   return [];
 }
 
-function notes(): Child[] {
+function notes(level: Level): Child[] {
   return [
     h(
       'p',
       { class: 'muted small' },
       'sRGB is the safe choice. Display P3, Adobe RGB and ProPhoto RGB work too: PixelPareto keeps the profile in the JPEG, or converts to sRGB with ',
-      k('Convert to sRGB'),
-      ' under Color, for viewers that are not color-managed.',
+      ...convertPlace(level),
+      ', for viewers that are not color-managed.',
+    ),
+    h(
+      'p',
+      { class: 'muted small' },
+      'Names of people and face areas tagged in your editor are kept; remove them in your editor if the JPEGs should not name people.',
     ),
     h(
       'p',
@@ -282,22 +294,26 @@ function guideTitle(editor: Editor): string {
   return editor === 'other' || !label ? 'Exporting from another editor' : `Exporting from ${label}`;
 }
 
-/** The detailed export instructions (header button and landing page); the editor can be switched inside. */
-export function openExportGuide(editor: Editor, setEditor: (e: Editor) => void): void {
+/**
+ * The detailed export instructions (header button and landing page); the
+ * editor can be switched inside. `level` decides where settings are named.
+ */
+export function openExportGuide(editor: Editor, level: Level, setEditor: (e: Editor) => void): void {
   let current = editor;
-  let title: Element | null = null;
   const content = h('div', { class: 'guide' });
-  const render = () => replace(content, h('ol', { class: 'steps' }, ...steps(current)), ...extras(current), ...notes());
+  const render = () =>
+    replace(content, h('ol', { class: 'steps' }, ...steps(current)), ...extras(current, level), ...notes(level));
   const field = editorSelect(
     () => current,
     (e) => {
       current = e;
       setEditor(e);
       render();
+      const title = dlg.querySelector('.dlg-title');
       if (title) title.textContent = guideTitle(e);
     },
     'Editor',
   );
   render();
-  title = openDialog({ title: guideTitle(current), body: [field.el, content] }).querySelector('.dlg-title');
+  const dlg = openDialog({ title: guideTitle(current), body: [field.el, content] });
 }

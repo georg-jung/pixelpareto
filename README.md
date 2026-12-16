@@ -73,7 +73,9 @@ cargo run --release -p pixelpareto-cli -- --help
 ## Exporting from your editor
 
 Export **full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata** — PixelPareto filters metadata itself. Compression None or ZIP
+metadata**; PixelPareto removes GPS, serial numbers and edit history itself
+(names of people and face areas tagged in your editor are kept: remove them
+there if needed). Compression None or ZIP
 (LZW and PackBits work too; not JPEG inside TIFF), integer samples (not
 floating point, HDR output off), no output resizing, sharpening or
 watermark, into a dedicated folder. Display P3, Adobe RGB and ProPhoto RGB
@@ -83,8 +85,7 @@ The app's **Export guide** has at most six steps each for Lightroom Classic,
 Lightroom, Capture One, darktable and other editors (Photoshop, Affinity
 Photo, DxO PhotoLab). Lightroom Classic gets a ready-made export preset
 ([`pixelpareto-tiff.lrtemplate`](web/public/pixelpareto-tiff.lrtemplate);
-import it via *User Presets > Import…* in the Export dialog; Lightroom
-offers no LZW at 16 bit). darktable exports 8-bit TIFF by default: set
+import it via *User Presets > Import…* in the Export dialog). darktable exports 8-bit TIFF by default: set
 **16 bit**, pixel type *unsigned integer*. Sources and the date each claim
 was checked: [docs/editors.md](docs/editors.md).
 

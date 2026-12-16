@@ -703,7 +703,8 @@ PixelPareto is the final JPEG stage for any editor that exports 16-bit
 integer TIFF; the landing page names no single editor. The guides cover
 Lightroom Classic, Lightroom, Capture One, darktable and "Other"
 (docs/ux.md, Export guides). Only Lightroom Classic gets a preset file:
-Lightroom has no export presets, Capture One recipes have no import/export
+Lightroom (cloud) had no user-defined export presets as of 8.3.1 (forum;
+the guide words this conditionally), Capture One recipes have no import/export
 and an unknown format, and darktable's `.dtpreset` holds a version-specific
 binary blob we cannot generate or check without darktable. A wrong preset
 is worse than six written steps. Every claim in the guides is recorded with

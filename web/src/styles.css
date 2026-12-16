@@ -564,14 +564,14 @@ code {
   font-weight: 650;
 }
 
-.lr {
+.editors {
   display: grid;
   gap: 4px;
   padding: 18px 22px;
   font-size: 14.5px;
 }
 
-.lr-head {
+.editors-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -580,7 +580,7 @@ code {
   margin-bottom: 4px;
 }
 
-.lr-title {
+.editors-title {
   font-size: 16px;
   font-weight: 750;
 }
@@ -598,11 +598,11 @@ code {
 }
 
 /* Kept in place when not offered, so switching editors never moves the page. */
-.lr-actions .is-off {
+.editors-actions .is-off {
   visibility: hidden;
 }
 
-.lr-actions {
+.editors-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px 20px;

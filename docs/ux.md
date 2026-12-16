@@ -228,8 +228,9 @@ Before a folder is open (the same at every level):
   The heading with an editor `<select>` beside it (Lightroom Classic,
   Lightroom, Capture One, darktable, Other; accessible name "Your photo
   editor"), the universal line "Export full-resolution, 16-bit RGB TIFF,
-  preferably sRGB, with all metadata — PixelPareto filters metadata
-  itself." and the actions *Show detailed instructions* (opens the export
+  preferably sRGB, with all metadata; PixelPareto removes GPS, serial
+  numbers and edit history itself." (what the default settings do) and the
+  actions *Show detailed instructions* (opens the export
   guide for that editor) and, for Lightroom Classic only, *Download export
   preset* (a real link to the `.lrtemplate`, saved from a blob so it also
   works offline). For other editors the preset link keeps its place but is
@@ -247,8 +248,11 @@ The header's **Export guide** button and *Show detailed instructions*
 open one dialog: an *Editor* select at the top (changing it switches the
 steps and the remembered choice, also on the landing page) and at most six
 steps for that editor, then shared notes (sRGB is the safe choice; Display
-P3, Adobe RGB and ProPhoto RGB keep their profile or are converted with
-*Convert to sRGB*; keep raw files and edits as the archive, never
+P3, Adobe RGB and ProPhoto RGB keep their profile or are converted to
+sRGB, named where the current level shows it: "Convert to sRGB under Color
+in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
+"Wide gamut → sRGB under Color" in Expert; names of people and face areas
+tagged in the editor are kept, remove them there; keep raw files and edits as the archive, never
 re-encode JPEGs; capture dates are preserved). The title names the editor
 ("Exporting from darktable"; "Exporting from another editor").
 
@@ -260,9 +264,9 @@ JPEG), a dedicated folder. Per editor:
 
 - **Lightroom Classic**: the preset download is step 2 (import via *User
   Presets > Import…*); no LZW at 16 bit; Remove Person Info if the JPEGs
-  should not name people (people and face regions follow the XMP switch).
-- **Lightroom**: *Custom Settings* → TIF, 16-bit; no saved export presets;
-  a note on TIFs reported as tagged Adobe RGB whatever was chosen, with
+  should not name people.
+- **Lightroom**: *Custom Settings* → TIF, 16-bit; "if your Lightroom has no
+  saved export presets", reuse the previous settings; a note on TIFs reported as tagged Adobe RGB whatever was chosen, with
   Convert to sRGB as the fix.
 - **Capture One**: a new export recipe; TIFF 16 bit, None or ZIP;
   sRGB IEC61966-2.1, not "Embed camera profile"; Scale Fixed 100%.
@@ -272,7 +276,7 @@ JPEG), a dedicated folder. Per editor:
 - **Other**: the generic checklist plus one line each for Photoshop,
   Affinity Photo and DxO PhotoLab.
 
-No preset files for Lightroom (it has none), Capture One (recipes cannot be
+No preset files for Lightroom (none found as of 8.3.1), Capture One (recipes cannot be
 exported or imported) or darktable (export presets are an undocumented
 binary blob only darktable can check). Sources, dates and what to
 re-verify: docs/editors.md.
