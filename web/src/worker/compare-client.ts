@@ -40,6 +40,8 @@ export interface CompareBackend {
   encode(settings: Settings, onProgress?: (stage: number, fraction: number) => void): Promise<Outcome<Encoded>>;
   /** PSNR and SSIMULACRA2 of a JPEG of the open photo (transferred). */
   measure(jpeg: ArrayBuffer): Promise<Outcome<Metrics>>;
+  /** Set the last encode aside as the `kept` render layer (the blind A/B comparison). */
+  keep(): Promise<Outcome<null>>;
   render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>>;
   terminate(): void;
 }
@@ -140,6 +142,9 @@ export class CompareClient implements CompareBackend {
       case 'measured':
         p.resolve({ ok: true, value: m.metrics });
         break;
+      case 'kept':
+        p.resolve({ ok: true, value: null });
+        break;
       case 'rendered':
         p.resolve({ ok: true, value: { pixels: m.pixels, width: m.width, height: m.height } });
         break;
@@ -191,6 +196,10 @@ export class CompareClient implements CompareBackend {
 
   measure(jpeg: ArrayBuffer): Promise<Outcome<Metrics>> {
     return this.send((id) => ({ type: 'measure', id, jpeg }), undefined, [jpeg]);
+  }
+
+  keep(): Promise<Outcome<null>> {
+    return this.send((id) => ({ type: 'keep', id }));
   }
 
   render(slot: string, request: RenderRequest): Promise<Outcome<Rendered>> {

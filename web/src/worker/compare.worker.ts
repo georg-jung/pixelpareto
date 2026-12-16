@@ -9,6 +9,8 @@
  * - a new `open` drops everything queued;
  * - a new `encode` drops every queued (not yet running) encode;
  * - a new `render` drops queued renders with the same `slot`.
+ * A `keep` is never dropped (except by an `open`); callers wait for the
+ * encode before it.
  * Dropped requests are answered with `cancelled`. Between requests the
  * worker yields to its message queue, so a burst of messages is seen
  * before the next request starts.
@@ -109,6 +111,10 @@ async function run(job: Job): Promise<void> {
       const r = c.previewMeasure(job.jpeg);
       if (r.ok) scope.postMessage({ type: 'measured', id, metrics: r.value });
       else failed(id, r.code, r.message);
+    } else if (job.type === 'keep') {
+      const r = c.previewKeep();
+      if (r.ok) scope.postMessage({ type: 'kept', id });
+      else failed(id, r.code, r.message);
     } else if (prepared === null) {
       // The image was lost (a crash): the view prepares it again.
       failed(id, 'not-open', 'The photo is not open.');
@@ -193,6 +199,7 @@ scope.addEventListener('message', (e) => {
       drop((j) => j.type === 'encode');
       break;
     case 'measure':
+    case 'keep':
       break;
     case 'render':
       drop((j) => j.type === 'render' && j.slot === msg.slot);

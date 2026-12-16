@@ -76,7 +76,7 @@ source maps and hidden files are excluded.
 - **WASM ABI** (`crates/pixelpareto-wasm/src/lib.rs`): `pp_alloc`,
   `pp_convert`, `pp_result_*`, `pp_free`, `pp_info`, and for the comparison
   view `pp_preview_open`, `pp_preview_encode`, `pp_preview_measure`,
-  `pp_preview_render`, `pp_preview_close`; imports `pp_now`,
+  `pp_preview_keep`, `pp_preview_render`, `pp_preview_close`; imports `pp_now`,
   `pp_progress`, `pp_panic`. Mirrored in `web/src/worker/` (`wasm.ts`,
   `protocol.ts`).
 - **Conversion report JSON** (`pipeline.rs::ConversionReport`), consumed by

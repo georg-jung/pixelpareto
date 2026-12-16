@@ -19,12 +19,12 @@ import {
   type Prefs,
   type Settings,
 } from '../settings/model';
-import { presetName } from '../settings/presets';
+import { applyStop, presetName } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
 import { applyCompare } from './compare-session';
-import { openCompare } from './compare-view';
+import { type ComparePhoto, openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h, nextId } from './dom';
 import { fileTable } from './file-table';
@@ -34,6 +34,8 @@ import { lightroomNote, lightroomSteps } from './lightroom';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
+import type { Random } from './sweet-spot';
+import { openSweetSpot } from './sweet-spot-view';
 
 export interface App {
   controller: BatchController;
@@ -41,6 +43,8 @@ export interface App {
   openDirectoryHandle(handle: DirHandleLike, options?: FsaAdapterOptions): Promise<void>;
   getSettings(): Settings;
   getPrefs(): Prefs;
+  /** Tests: which side the sweet-spot rounds show each stop on. */
+  setSweetSpotRandom(random: Random): void;
 }
 
 export function startApp(root: HTMLElement, caps: Capabilities): App {
@@ -228,12 +232,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     controller.items.length > 0 &&
     !engineFailed;
 
-  /** The comparison view for the planned photos, starting at item `id`. */
-  function compare(id?: number): void {
+  /** The planned photos for the comparison views, starting at item `id`; null when unavailable. */
+  function comparePhotos(id?: number): { photos: ComparePhoto[]; start: number } | null {
     const adapter = controller.adapter;
-    if (!canCompare() || !adapter) return;
+    if (!canCompare() || !adapter) return null;
     const items = controller.items;
-    openCompare({
+    return {
       photos: items.map((i) => ({
         label: i.dir.length ? `${i.dir.join('/')}/${i.input}` : i.input,
         file: () => adapter.getFile(i.dir, i.input),
@@ -242,6 +246,15 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         0,
         items.findIndex((i) => i.id === id),
       ),
+    };
+  }
+
+  /** The comparison view for the planned photos, starting at item `id`. */
+  function compare(id?: number): void {
+    const p = comparePhotos(id);
+    if (!p) return;
+    openCompare({
+      ...p,
       settings,
       apply(choices) {
         settings = applyCompare(settings, choices);
@@ -249,6 +262,25 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         panel.sync();
         schedule(true);
         controller.setNotice(`Settings from the comparison applied: ${settingsSummary()}.`);
+      },
+    });
+  }
+
+  let sweetSpotRandom: Random = Math.random;
+  /** "Find your sweet spot" on the planned photos. */
+  function sweetSpot(): void {
+    const p = comparePhotos();
+    if (!p) return;
+    openSweetSpot({
+      ...p,
+      settings,
+      random: sweetSpotRandom,
+      use(stop) {
+        settings = applyStop(settings, stop);
+        persist();
+        panel.sync();
+        schedule(true);
+        controller.setNotice(`Your sweet spot applied: ${settingsSummary()}.`);
       },
     });
   }
@@ -289,6 +321,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     autoWorkers,
     downloads: !caps.directoryPicker,
     compare: () => compare(),
+    sweetSpot: () => sweetSpot(),
   });
 
   const batch = batchView({
@@ -461,5 +494,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openDirectoryHandle,
     getSettings: () => settings,
     getPrefs: () => prefs,
+    setSweetSpotRandom: (r) => {
+      sweetSpotRandom = r;
+    },
   };
 }

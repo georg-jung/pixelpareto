@@ -2469,3 +2469,34 @@ fieldset {
   border: 2px solid var(--warn);
   font-size: 13px;
 }
+
+/* Find your sweet spot (sweet-spot-view.ts) */
+.ss-promise {
+  font-weight: 700;
+}
+.ss-round,
+.ss-reveal {
+  display: grid;
+  gap: 12px;
+}
+.ss-answers {
+  display: grid;
+  gap: 8px;
+}
+.ss-result-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+.ss-result-size {
+  font-size: 13.5px;
+}
+.ss-rounds {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+.ss-reveal h3:focus {
+  outline: none;
+}

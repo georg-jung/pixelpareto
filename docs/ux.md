@@ -55,6 +55,7 @@ Shows only:
   view; enabled once a folder with images is open). The comparison has
   three preset buttons (Smaller files / Balanced / Extra detail) to flip
   between the presets on that photo; "Apply to batch" takes the choice.
+- **Find your sweet spot…** next to it (same conditions; see below).
 - Customize settings → Photographer (focus moves to its level radio).
 - Messages that point to the existing-JPEGs choice say "under Photographer
   → Existing JPEGs" while the level is Simple.
@@ -119,6 +120,45 @@ Four questions, plus files and the Compare button:
    strict allowlist mode for public sharing is a later step.
 Files: existing JPEGs (Skip / Keep both / Replace), include subfolders
 (the same controls as in Expert, moved between the two levels).
+Below them the same two buttons as in Simple: Compare quality on one of
+your photos… and Find your sweet spot….
+
+## Find your sweet spot
+
+"The smallest JPEG you'd be happy to keep." A blind A/B test on one photo
+of the open folder (it opens like Compare: the first planned photo, with a
+photo list to switch; switching starts over), in a dialog with the
+comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
+
+- **Rounds.** Round 1 shows Q82 and Balanced (Q87) as A and B in random
+  order. "Prefer A", "No visible difference" or "Prefer B". Preferring
+  Balanced leads to round 2 with Balanced and Extra detail (Q95); anything
+  else to Smaller files (Q78) and Q82, again in random order. Round 2's
+  result is the larger stop only if it was preferred, otherwise the smaller.
+  All encodes use Optimized speed (balanced effort), standard progressive,
+  chroma auto, and the panel's color and photo information.
+- **Blind.** During the rounds nothing shows quality, chroma, sizes or
+  scores; the side panel shows "Round N of 2", what to do ("Zoom to 100% on
+  a part that matters to you … switch between A and B. Which would you
+  keep?") and the three answers, disabled until both encodes are ready. A
+  and B keep the same zoom and position.
+- **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
+  anywhere in the dialog (not in the photo list), Space switches (not on
+  buttons). The tag on the stage says A or B. Documented in the hint under
+  the stage and in the side panel.
+- **Reveal.** "Your sweet spot", the stop ("Extra detail · Quality 95";
+  unnamed stops "Q82 · Between Smaller files and Balanced"), its typical
+  size per 24 MP photo and "N % smaller/larger than Balanced", and per
+  round which side was which with this photo's JPEG sizes and the answer
+  ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You preferred
+  A."). One line: "A judgement on one photo. Trying a few different ones
+  (portraits, foliage, night scenes, fine text) helps." Buttons: "Use
+  <stop>" (the slider's applyStop: quality and chroma auto, target mode
+  off; speed and everything else stay), "Start over", "Close". From Simple
+  a stop that is not a preset shows as Custom there (and as that stop in
+  Photographer). The result is announced (status line) and focus moves to
+  its heading.
+- Not in Expert, which has the comparison with all encoder controls.
 
 ## Expert
 

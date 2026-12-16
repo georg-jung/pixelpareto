@@ -22,8 +22,11 @@
 //! slot holds the JPEG. `pp_preview_measure(jpeg, jpeg_len)` borrows a JPEG
 //! made from the open image (JS frees it) and measures it (result JSON
 //! `{psnr, ssimulacra2}`); the web app does this in a second instance, so
-//! the slow measurement never blocks rendering. `pp_preview_render(layer, x, y, w, h, out_w, out_h, gain)`
-//! puts RGBA display pixels into the bytes slot (`pp_result_jpeg_*`).
+//! the slow measurement never blocks rendering. `pp_preview_keep()` sets the
+//! last encode's decode aside (render layer 3), so the next encode can be
+//! shown next to it (the blind A/B comparison). `pp_preview_render(layer, x,
+//! y, w, h, out_w, out_h, gain)` puts RGBA display pixels into the bytes slot
+//! (`pp_result_jpeg_*`); layers 0 source, 1 JPEG, 2 difference, 3 kept.
 //! `pp_preview_close()` frees the image. All return 0 / 1 like `pp_convert`.
 //!
 //! Imports (module "env"): `pp_now() -> f64` (ms), `pp_progress(stage, fraction)`,
@@ -249,6 +252,21 @@ pub unsafe extern "C" fn pp_preview_measure(jpeg: *const u8, jpeg_len: usize) ->
     set_result(result)
 }
 
+/// Set the last encode's decode aside as the kept layer. See the module docs.
+#[unsafe(no_mangle)]
+pub extern "C" fn pp_preview_keep() -> u32 {
+    install_panic_hook();
+    pp_result_clear();
+    let mut guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+    let result = guard
+        .as_mut()
+        .ok_or_else(no_preview)
+        .and_then(|p| p.keep())
+        .map(|()| (Vec::new(), b"{}".to_vec()));
+    drop(guard);
+    set_result(result)
+}
+
 /// Render display pixels of the open image. See the module docs.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)] // A flat C ABI.
@@ -423,10 +441,30 @@ mod tests {
             assert_eq!(pp_preview_render(layer, 0, 0, 40, 30, 20, 15, 4.0), 0);
             assert_eq!(result().0.len(), 20 * 15 * 4);
         }
+        // Nothing kept yet; keep, then both encodes can be rendered.
         assert_eq!(pp_preview_render(3, 0, 0, 40, 30, 20, 15, 1.0), 1);
+        assert_eq!(result().1["code"], "invalid-settings");
+        assert_eq!(pp_preview_render(1, 0, 0, 40, 30, 40, 30, 1.0), 0);
+        let first = result().0;
+        assert_eq!(pp_preview_keep(), 0);
+        assert_eq!(pp_preview_render(3, 0, 0, 40, 30, 40, 30, 1.0), 0);
+        assert_eq!(result().0, first);
+        // Moved: the JPEG layer is empty, and there is nothing left to keep.
+        assert_eq!(pp_preview_render(1, 0, 0, 40, 30, 40, 30, 1.0), 1);
+        assert_eq!(pp_preview_keep(), 1);
+        assert_eq!(result().1["code"], "invalid-settings");
+        let s95 = r#"{"quality": 95, "color": "preserve"}"#;
+        // SAFETY: per contract.
+        assert_eq!(unsafe { pp_preview_encode(s95.as_ptr(), s95.len()) }, 0);
+        assert_eq!(pp_preview_render(1, 0, 0, 40, 30, 40, 30, 1.0), 0);
+        assert_ne!(result().0, first);
+        assert_eq!(pp_preview_render(3, 0, 0, 40, 30, 40, 30, 1.0), 0);
+        assert_eq!(result().0, first);
+        assert_eq!(pp_preview_render(4, 0, 0, 40, 30, 20, 15, 1.0), 1);
         assert_eq!(result().1["code"], "invalid-settings");
 
         pp_preview_close();
+        assert_eq!(pp_preview_keep(), 1);
         // SAFETY: jpeg is a live slice.
         assert_eq!(unsafe { pp_preview_measure(jpeg.as_ptr(), jpeg.len()) }, 1);
         pp_result_clear();

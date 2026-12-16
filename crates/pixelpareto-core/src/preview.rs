@@ -2,7 +2,9 @@
 //!
 //! A [`Preview`] holds one prepared source (the exact encoder input of a
 //! conversion: upright, color-processed, at source precision) and the 8-bit
-//! decode of the last JPEG made from it. [`Preview::encode`] runs the real
+//! decode of the last JPEG made from it; [`Preview::keep`] sets that decode
+//! aside in a second slot, so two encodes can be shown in turn (the blind
+//! A/B comparison) at the cost of a second 8-bit decode of the photo. [`Preview::encode`] runs the real
 //! pipeline and [`Preview::measure`] the batch's measurement, so the size and
 //! metrics are those of the file a batch would write with the same settings. [`Preview::render`] returns display
 //! pixels (8-bit sRGB RGBA) of any region at any output size, so the caller
@@ -38,8 +40,10 @@ pub enum Layer {
     /// The decoded JPEG of the last [`Preview::encode`].
     Jpeg,
     /// Per-channel absolute difference of the code values (what PSNR
-    /// measures), amplified.
+    /// measures) between the source and [`Layer::Jpeg`], amplified.
     Difference,
+    /// The decoded JPEG set aside by [`Preview::keep`].
+    Kept,
 }
 
 impl Layer {
@@ -48,6 +52,7 @@ impl Layer {
             0 => Some(Layer::Source),
             1 => Some(Layer::Jpeg),
             2 => Some(Layer::Difference),
+            3 => Some(Layer::Kept),
             _ => None,
         }
     }
@@ -81,6 +86,8 @@ pub struct Preview {
     to_srgb: Option<SrgbConverter>,
     /// 8-bit decode of the last JPEG (same layout as the source samples).
     jpeg: Option<Vec<u8>>,
+    /// An earlier decode set aside by [`Preview::keep`] (same layout).
+    kept: Option<Vec<u8>>,
     warnings: Vec<String>,
 }
 
@@ -108,6 +115,7 @@ impl Preview {
             prepared,
             to_srgb,
             jpeg: None,
+            kept: None,
             warnings,
         })
     }
@@ -144,6 +152,20 @@ impl Preview {
         let conversion = pipeline::finish(&mut self.prepared, &unmeasured, hooks)?;
         self.jpeg = Some(metrics::decode_8bit(&self.view(), &conversion.jpeg)?);
         Ok((conversion.report, conversion.jpeg))
+    }
+
+    /// Move the decode of the last encode into the kept slot ([`Layer::Kept`]),
+    /// replacing what was kept before. The next [`Preview::encode`] then
+    /// fills [`Layer::Jpeg`] while the kept decode stays: two 8-bit decodes
+    /// of the photo instead of one. A move, not a copy, so there is no third
+    /// one even for a moment; [`Layer::Jpeg`] is empty until the next encode.
+    pub fn keep(&mut self) -> Result<()> {
+        let jpeg = self
+            .jpeg
+            .take()
+            .ok_or_else(|| Error::InvalidSettings("keep: nothing has been encoded yet".into()))?;
+        self.kept = Some(jpeg);
+        Ok(())
     }
 
     /// PSNR and SSIMULACRA2 of `jpeg` (made from this photo with the same
@@ -200,6 +222,11 @@ impl Preview {
                     .as_deref()
                     .ok_or_else(|| bad("nothing has been encoded yet"))?,
             ),
+            Layer::Kept => Some(
+                self.kept
+                    .as_deref()
+                    .ok_or_else(|| bad("nothing has been kept"))?,
+            ),
         };
 
         let c = usize::from(img.channels);
@@ -238,11 +265,11 @@ impl Preview {
                 let start = (row * w + rect.x as usize) * c;
                 let range = start..start + rw * c;
                 match layer {
-                    Layer::Source | Layer::Jpeg => {
+                    Layer::Source | Layer::Jpeg | Layer::Kept => {
                         // Display sRGB16 code values.
                         row16.clear();
                         match (layer, &img.samples) {
-                            (Layer::Jpeg, _) => row16.extend(
+                            (Layer::Jpeg | Layer::Kept, _) => row16.extend(
                                 jpeg.expect("checked")[range]
                                     .iter()
                                     .map(|&s| u16::from(s) * 257),
@@ -360,7 +387,7 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(64))]
         #[test]
         fn render_never_panics(
-            layer in 0u32..4,
+            layer in 0u32..5,
             x in prop_oneof![0u32..40, any::<u32>()],
             y in prop_oneof![0u32..30, any::<u32>()],
             w in prop_oneof![0u32..45, any::<u32>()],
@@ -373,6 +400,8 @@ mod tests {
             let p = P.get_or_init(|| {
                 let tiff = synth::encode_tiff(&synth::photo_like(40, 30, 9), &Default::default()).unwrap();
                 let mut p = Preview::open(tiff, ColorHandling::Preserve, &mut NativeHooks::default()).unwrap();
+                p.encode(&Settings { quality: 60.0, ..Settings::default() }, &mut NativeHooks::default()).unwrap();
+                p.keep().unwrap();
                 p.encode(&Settings::default(), &mut NativeHooks::default()).unwrap();
                 std::sync::Mutex::new(p)
             });
@@ -634,6 +663,46 @@ mod tests {
         };
         assert!(sum(&diff8) > sum(&diff1) * 4);
         assert!(sum(&diff1) > 0);
+    }
+
+    #[test]
+    fn kept_layer_shows_the_earlier_encode_next_to_the_current_one() {
+        let img = synth::photo_like(32, 24, 6);
+        let mut p = open(&img, &Default::default(), ColorHandling::Preserve);
+        let r = Rect {
+            x: 0,
+            y: 0,
+            w: 32,
+            h: 24,
+        };
+        let q = |quality| Settings {
+            quality,
+            ..Settings::default()
+        };
+        // Nothing to keep or show before an encode.
+        assert!(p.keep().is_err());
+        assert!(p.render(Layer::Kept, r, 32, 24, 1.0).is_err());
+
+        p.encode(&q(30.0), &mut NativeHooks::default()).unwrap();
+        let low = p.render(Layer::Jpeg, r, 32, 24, 1.0).unwrap();
+        p.keep().unwrap();
+        // Moved, not copied: the JPEG layer is empty until the next encode.
+        assert!(p.render(Layer::Jpeg, r, 32, 24, 1.0).is_err());
+        assert_eq!(p.render(Layer::Kept, r, 32, 24, 1.0).unwrap(), low);
+
+        p.encode(&q(95.0), &mut NativeHooks::default()).unwrap();
+        let high = p.render(Layer::Jpeg, r, 32, 24, 1.0).unwrap();
+        assert_ne!(high, low);
+        // The kept decode survives the encode, and keeping again replaces it.
+        assert_eq!(p.render(Layer::Kept, r, 32, 24, 1.0).unwrap(), low);
+        assert_eq!(
+            p.render(Layer::Kept, r, 8, 6, 1.0).unwrap().len(),
+            8 * 6 * 4
+        );
+        p.keep().unwrap();
+        assert_eq!(p.render(Layer::Kept, r, 32, 24, 1.0).unwrap(), high);
+        // The difference is always against the current encode.
+        assert!(p.render(Layer::Difference, r, 32, 24, 1.0).is_err());
     }
 
     #[test]

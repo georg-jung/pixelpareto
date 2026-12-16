@@ -339,4 +339,39 @@ export const HELP: Record<string, HelpTopic> = {
       ),
     ],
   },
+  'sweet-spot': {
+    title: 'Find your sweet spot',
+    body: () => [
+      p(
+        'The smallest JPEG you’d be happy to keep. Two rounds of a blind comparison on one of your photos: A and B are two stops of the File size & detail scale in random order, and nothing tells you which is which until the end.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Round 1'),
+          ` — ${stopName(82)} against ${stopName(87)}. Preferring ${stopName(87)} leads to ${stopName(87)} against ${stopName(95)}; no visible difference, or preferring ${stopName(82)}, to ${stopName(78)} against ${stopName(82)}.`,
+        ),
+        li(
+          b('Round 2'),
+          ' — the larger of the two if you preferred it, otherwise the smaller. "No visible difference" always takes the smaller one.',
+        ),
+      ),
+      p(
+        'Look at one area that matters to you at 100% (skin, foliage, sky, fine text) and switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. Then answer.',
+      ),
+      p(
+        'At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo. "Use …" chooses that stop in the settings; speed, color and photo information stay as they are. The encodes use Optimized speed and your color and photo information settings.',
+      ),
+      p(
+        'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',
+      ),
+    ],
+  },
 };
+
+/** "Balanced (Q87)", "Q82": a detail stop by quality, for the sweet-spot help. */
+function stopName(quality: number): string {
+  const d = DETAIL_STOPS.find((x) => x.quality === quality);
+  return d?.preset ? `${d.name} (Q${quality})` : `Q${quality}`;
+}

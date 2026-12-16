@@ -1,0 +1,346 @@
+/**
+ * "Find your sweet spot" dialog: the blind A/B rounds of sweet-spot.ts on
+ * one photo, in the comparison view's viewer (compare-stage.ts).
+ *
+ * Each round encodes both stops in the comparison worker, A first, sets it
+ * aside (`keep`, the `kept` layer) and then B (the `jpeg` layer), so
+ * flipping draws without re-encoding. Nothing about the stops is shown
+ * until the reveal. Nothing is written to the folder; "Use …" hands the
+ * stop to the settings panel.
+ */
+
+import type { Settings } from '../settings/model';
+import { type CompareBackend, CompareClient } from '../worker/compare-client';
+import { createStage, radioGroup } from './compare-stage';
+import type { ComparePhoto } from './compare-view';
+import { helpButton, openDialog } from './dialog';
+import { h, nextId, setAttr, setText } from './dom';
+import {
+  type Answer,
+  answer,
+  type Random,
+  resultText,
+  roundText,
+  type SweetSpot,
+  sides,
+  start,
+  stopLabel,
+  stopSettings,
+} from './sweet-spot';
+
+export interface SweetSpotDeps {
+  photos: ComparePhoto[];
+  /** Index of the photo to open first. */
+  start: number;
+  /** The settings panel's settings: metadata, color and AQ of the encodes. */
+  settings: Settings;
+  /** "Use …": choose this detail stop in the settings panel. */
+  use(stop: number): void;
+  /** Which side shows which stop (tests inject it). */
+  random?: Random;
+  /** Tests inject a fake. */
+  backend?: () => CompareBackend;
+}
+
+type Side = 'a' | 'b';
+/** A is the encode set aside (`kept`), B the current one (`jpeg`). */
+const LAYER = { a: 'kept', b: 'jpeg' } as const;
+type Layer = (typeof LAYER)[Side];
+
+export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
+  const random = deps.random ?? Math.random;
+  const spawn = deps.backend ?? (() => CompareClient.spawn());
+  let photo = Math.max(0, Math.min(deps.photos.length - 1, deps.start));
+  let spot: SweetSpot = start(random);
+  /** JPEG sizes of this photo per round, smaller stop first. */
+  let bytes: [number, number][] = [];
+  let show: Side = 'a';
+  /** Both encodes of the current round are in the worker. */
+  let ready = false;
+  /** Bumped per ready pair: what the layers' renders are valid for. */
+  let pairGen = 0;
+  let backend: CompareBackend = spawn();
+  /** The worker has the photo open. */
+  let opened = false;
+  /** Bumped by every new run: older runs stop at their next step. */
+  let run = 0;
+  let closed = false;
+
+  // ------------------------------------------------------------ stage
+  const stage = createStage<Layer>({
+    layers: ['kept', 'jpeg'],
+    label: 'A and B',
+    hint: 'Drag or arrow keys: pan · F, 1, 2: fit, 100%, 200% · A, B: show A or B · Space: switch · double-click: 100% at that point',
+    keyFor: (l) => (ready ? `${l}${pairGen}` : null),
+    visible: () => [LAYER[show]],
+    keepDetail: ['kept', 'jpeg'],
+    render: (slot, req) => backend.render(slot, req),
+    gain: () => 1,
+    onLayout() {
+      setText(stage.tagLeft, show.toUpperCase());
+      stage.tagLeft.hidden = !ready;
+      stage.tagRight.hidden = true;
+      stage.el.dataset.show = show;
+    },
+    onRenderFailed(r) {
+      // Renders of a pair that is being replaced may fail; only the current pair counts.
+      if (ready && !closed) fail(`The view could not be drawn: ${r.message}`);
+    },
+    onDrew: () => undefined,
+  });
+
+  // ------------------------------------------------------------ toolbar
+  const photoId = nextId('ss-photo');
+  const photoSelect = h(
+    'select',
+    { id: photoId, class: 'select mono cmp-photo-select' },
+    ...deps.photos.map((p, i) => h('option', { value: String(i) }, p.label)),
+  );
+  photoSelect.value = String(photo);
+  photoSelect.addEventListener('change', () => {
+    photo = Number(photoSelect.value);
+    opened = false;
+    restart();
+  });
+  const showGroup = radioGroup<Side>(
+    'Show',
+    [
+      { value: 'a', label: 'A' },
+      { value: 'b', label: 'B' },
+    ],
+    () => show,
+    (v) => setShow(v),
+  );
+  const toolbar = h(
+    'div',
+    { class: 'cmp-toolbar' },
+    h('div', { class: 'cmp-group cmp-photo' }, h('label', { class: 'cmp-legend', for: photoId }, 'Photo'), photoSelect),
+    showGroup.el,
+    stage.zoomGroup,
+  );
+
+  // ------------------------------------------------------------ side panel
+  const roundHead = h('h3', { class: 'label' });
+  const status = h('p', { class: 'cmp-status', role: 'status', 'aria-live': 'polite' });
+  const errorBox = h('p', { class: 'cmp-error', role: 'alert', hidden: true });
+  const retryBtn = h('button', { type: 'button', class: 'btn btn-small', hidden: true }, 'Try again');
+  retryBtn.addEventListener('click', () => {
+    opened = false;
+    void prepare();
+  });
+  const answers: { value: Answer; label: string }[] = [
+    { value: 'a', label: 'Prefer A' },
+    { value: 'same', label: 'No visible difference' },
+    { value: 'b', label: 'Prefer B' },
+  ];
+  const answerBtns = answers.map(({ value, label }) => {
+    const b = h('button', { type: 'button', class: 'btn', dataset: { answer: value } }, label);
+    b.addEventListener('click', () => choose(value));
+    return b;
+  });
+  const roundView = h(
+    'div',
+    { class: 'ss-round' },
+    h('div', { class: 'sec-head' }, roundHead, helpButton('sweet-spot', 'Find your sweet spot')),
+    h(
+      'p',
+      null,
+      'Zoom to 100% on a part that matters to you (skin, foliage, sky, fine text) and switch between A and B. Which would you keep?',
+    ),
+    h('div', { class: 'ss-answers', role: 'group', 'aria-label': 'Your answer' }, ...answerBtns),
+    h(
+      'p',
+      { class: 'cmp-note' },
+      'A and B are two settings in random order. Nothing about them is shown until the end. Keys: A and B show one, Space switches.',
+    ),
+  );
+
+  const resultHead = h('h3', { class: 'label', tabindex: '-1' }, 'Your sweet spot');
+  const resultName = h('p', { class: 'ss-result-name', dataset: { result: 'name' } });
+  const resultSize = h('p', { class: 'ss-result-size mono', dataset: { result: 'size' } });
+  const roundList = h('ul', { class: 'ss-rounds' });
+  const useBtn = h('button', { type: 'button', class: 'btn btn-primary', id: 'ss-use' });
+  const againBtn = h('button', { type: 'button', class: 'btn' }, 'Start over');
+  const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Close');
+  useBtn.addEventListener('click', () => {
+    if (spot.result === null) return;
+    deps.use(spot.result);
+    dlg.close();
+  });
+  againBtn.addEventListener('click', () => restart());
+  closeBtn.addEventListener('click', () => dlg.close());
+  const reveal = h(
+    'section',
+    { class: 'ss-reveal', hidden: true },
+    resultHead,
+    resultName,
+    resultSize,
+    roundList,
+    h(
+      'p',
+      { class: 'cmp-note' },
+      'A judgement on one photo. Trying a few different ones (portraits, foliage, night scenes, fine text) helps.',
+    ),
+    h('div', { class: 'cmp-actions' }, useBtn, againBtn, closeBtn),
+  );
+
+  const aside = h(
+    'div',
+    { class: 'cmp-side' },
+    h('p', { class: 'ss-promise' }, 'The smallest JPEG you’d be happy to keep.'),
+    roundView,
+    reveal,
+    status,
+    errorBox,
+    retryBtn,
+    h('p', { class: 'cmp-note' }, 'This view reads the photo and writes nothing to the folder.'),
+  );
+
+  const main = h('div', { class: 'cmp-main' }, toolbar, stage.el, stage.hint, stage.announce);
+  const dlg = openDialog({
+    title: 'Find your sweet spot',
+    className: 'dlg-compare',
+    body: [h('div', { class: 'cmp' }, main, aside)],
+  });
+
+  // ------------------------------------------------------------ flow
+  function sync(): void {
+    const n = spot.rounds.length;
+    const done = spot.result !== null;
+    dlg.dataset.state = done ? 'result' : ready ? 'ready' : errorBox.hidden ? 'preparing' : 'error';
+    dlg.dataset.round = String(n);
+    setText(roundHead, `Round ${n} of 2`);
+    roundView.hidden = done;
+    reveal.hidden = !done;
+    for (const b of answerBtns) b.disabled = !ready;
+    for (const input of showGroup.inputs) input.disabled = !ready;
+    showGroup.sync();
+    stage.refresh();
+  }
+
+  function fail(message: string): void {
+    ready = false;
+    errorBox.hidden = false;
+    setText(errorBox, message);
+    retryBtn.hidden = false;
+    setText(status, '');
+    stage.setBusy(null);
+    // The worker may have lost its photo and the encodes (a crash): start a fresh one.
+    backend.terminate();
+    backend = spawn();
+    opened = false;
+    sync();
+  }
+
+  /** Open the photo if needed, then encode A, set it aside, encode B. */
+  async function prepare(): Promise<void> {
+    const n = ++run;
+    const stale = () => n !== run || closed;
+    const r = spot.rounds[spot.rounds.length - 1];
+    if (!r) return;
+    ready = false;
+    errorBox.hidden = true;
+    retryBtn.hidden = true;
+    stage.forgetAll();
+    setText(status, `Preparing A and B for round ${spot.rounds.length}…`);
+    stage.setBusy(0);
+    sync();
+    const p = deps.photos[photo];
+    if (!p) return;
+    if (!opened) {
+      setAttr(stage.el, 'aria-label', `A and B of ${p.label}`);
+      let file: File;
+      try {
+        file = await p.file();
+      } catch (e) {
+        if (!stale()) fail(`The photo could not be read: ${String((e as Error)?.message ?? e)}`);
+        return;
+      }
+      if (stale()) return;
+      const o = await backend.open(file, deps.settings.color);
+      if (stale() || (!o.ok && o.cancelled)) return;
+      if (!o.ok) return fail(o.message);
+      opened = true;
+      stage.setImage({ w: o.value.width, h: o.value.height });
+    }
+    const s = sides(r);
+    const sizes: Record<number, number> = {};
+    for (const [k, stop] of [s.a, s.b].entries()) {
+      if (k === 1) {
+        const kept = await backend.keep();
+        if (stale() || (!kept.ok && kept.cancelled)) return;
+        if (!kept.ok) return fail(kept.message);
+      }
+      const e = await backend.encode(stopSettings(deps.settings, stop), (st, f) => {
+        if (!stale()) stage.setBusy((k + (st < 2 ? 0 : st === 2 ? 0.9 * f : 0.9 + 0.1 * f)) / 2);
+      });
+      if (stale() || (!e.ok && e.cancelled)) return;
+      if (!e.ok) return fail(e.message);
+      sizes[stop] = e.value.report.output.bytes;
+    }
+    bytes[spot.rounds.length - 1] = [sizes[r.pair[0]] ?? 0, sizes[r.pair[1]] ?? 0];
+    ready = true;
+    pairGen += 1;
+    show = 'a';
+    stage.setBusy(null);
+    setText(status, `Round ${spot.rounds.length}: A and B are ready. Showing A.`);
+    sync();
+  }
+
+  function setShow(side: Side): void {
+    if (!ready) return;
+    show = side;
+    showGroup.sync();
+    setText(stage.announce, `Showing ${side.toUpperCase()}`);
+    stage.refresh();
+  }
+
+  function choose(a: Answer): void {
+    if (!ready) return;
+    spot = answer(spot, a, random);
+    if (spot.result === null) {
+      void prepare();
+      return;
+    }
+    showResult(spot.result);
+  }
+
+  function showResult(result: number): void {
+    const t = resultText(result);
+    setText(resultName, `${t.name} · ${t.detail}`);
+    setText(resultSize, t.vs ? `${t.size} · ${t.vs}` : t.size);
+    roundList.replaceChildren(...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, bytes[i] ?? [0, 0]))));
+    setText(useBtn, `Use ${stopLabel(result)}`);
+    setText(status, `Your sweet spot: ${t.name}, ${t.size}.`);
+    sync();
+    resultHead.focus();
+  }
+
+  function restart(): void {
+    spot = start(random);
+    bytes = [];
+    show = 'a';
+    void prepare();
+  }
+
+  // A and B anywhere in the dialog; Space switches except on buttons and lists.
+  dlg.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || !ready) return;
+    const t = e.target as HTMLElement;
+    if (t.tagName === 'SELECT') return;
+    const k = e.key.toLowerCase();
+    if (k === 'a' || k === 'b') setShow(k);
+    else if (e.key === ' ' && t.tagName !== 'BUTTON') setShow(show === 'a' ? 'b' : 'a');
+    else return;
+    e.preventDefault();
+  });
+
+  dlg.addEventListener('close', () => {
+    closed = true;
+    backend.terminate();
+    stage.destroy();
+  });
+
+  void prepare();
+  return dlg;
+}
