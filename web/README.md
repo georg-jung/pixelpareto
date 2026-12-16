@@ -142,7 +142,7 @@ batch runs.
 - Views: split (draggable divider, a `role="slider"`), original, JPEG,
   amplified difference; Fit/100%/200%; drag, wheel or arrow keys pan both
   sides together. Keys on the image: F/1/2 zoom, S/O/J/D views.
-- Preset buttons (Smaller files, Balanced, Higher quality) set quality,
+- Preset buttons (Smaller files, Balanced, Extra detail) set quality,
   chroma, progressive mode and effort to that preset and turn target mode
   off, to flip between them.
 - "Apply to batch" writes quality, target, chroma, progressive, effort and

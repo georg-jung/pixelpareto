@@ -179,11 +179,11 @@ test('Simple: the sidebar button opens the comparison; preset buttons flip betwe
   await presets.getByRole('button', { name: 'Smaller files' }).click();
   await ready(dlg, /^Q78 · 4:2:0/);
   await expect(presets.getByRole('button', { name: 'Smaller files' })).toHaveAttribute('aria-pressed', 'true');
-  await presets.getByRole('button', { name: 'Higher quality' }).click();
+  await presets.getByRole('button', { name: 'Extra detail' }).click();
   await ready(dlg, /^Q95 · 4:4:4/);
   await dlg.getByRole('button', { name: 'Apply to batch' }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole('radio', { name: /^Higher quality/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Extra detail/ })).toBeChecked();
 });
 
 test('opens the photo of a file row, switches photos, and closes without writing', async ({ page }) => {

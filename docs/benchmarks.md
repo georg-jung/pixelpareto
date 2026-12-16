@@ -231,7 +231,7 @@ At 24 MP, balanced 4:4:4 runs zenjpeg's single-pass trellis and balanced
 | Q95 4:4:4 fast / balanced | 87.0 (86.0) / **87.4 (86.2)** | 2.151 / 2.262 | 6.45 / **6.79** | 0.68 / 4.28 |
 | Q95 4:4:4 balanced + scan search | 87.4 (86.2) | 2.247 | 6.74 | 10.22 |
 
-Bold: the chosen presets (Smaller files, Balanced, Higher quality).
+Bold: the chosen presets (Smaller files, Balanced, Extra detail).
 
 - **Fast vs balanced at equal score** (per image, log size interpolated
   against the score): at 24 MP 4:4:4 fast needs only +1–3 % more bytes
@@ -250,6 +250,36 @@ Bold: the chosen presets (Smaller files, Balanced, Higher quality).
   added about 45 s per 24 MP photo in the plain SIMD128 build (≈ 95 % of a
   measured batch); the relaxed-SIMD build now takes about 8 s ("Quality
   measurement in WASM" below; Safari still gets the slow build).
+
+### Size & detail scale, and the Q80–Q87 gap (2026-12-16)
+
+Same 12 exports, zenjpeg 0.9.0, progressive standard, AQ on; quality and
+size only (they don't depend on machine load). "vs Balanced" is the median
+over images of each photo's size relative to Balanced (Q87 4:4:4,
+balanced effort).
+
+| stop (balanced effort) | SSIMULACRA2 median (P10) | MB per 24 MP | vs Balanced |
+|---|---:|---:|---:|
+| Minimum: Q70 4:2:0 | 73.2 (71.7) | 1.98 | −49 % |
+| Smaller files: Q78 4:2:0 | 76.6 (75.4) | 2.37 | −38 % |
+| Q82 4:2:0 | 78.2 (76.7) | 2.64 | −31 % |
+| **Balanced: Q87 4:4:4** | **82.3 (80.5)** | **3.81** | — |
+| Q90 4:4:4 | 84.1 (83.0) | 4.48 | +18 % |
+| Extra detail: Q95 4:4:4 | 87.4 (86.2) | 6.79 | +81 % |
+| Maximum: Q98 4:4:4 | 89.4 (88.2) | 10.50 | +183 % |
+
+- **Chroma** (equal score, per photo): 4:2:0 is 4–5 % smaller below
+  SSIMULACRA2 ≈ 79; from 79 to 82 the two are within noise (median −1.2 to
+  −0.2 %). Q82 4:4:4 (80.6, 3.13 MB) is a 4:4:4 sweet spot but not a
+  "smaller" point: Q82 4:2:0 reaches 78.2 about 5 % cheaper.
+- **Around Balanced** (SSIMULACRA2 ≈ 82) all families are within ≈2 %:
+  balanced 4:2:0 needs Q≈89 (−1.2 % size, but only 8 of 12 photos reach
+  82), balanced 4:4:4 Q≈86.2, fast 4:4:4 Q≈88 (+2 %). Q87 4:4:4 covers all
+  photos.
+- **Fast vs balanced** at equal score: +1.5 % size at Q87 4:4:4 (P10..P90
+  +0.7..+3.0 %), +2.6..+5.2 % at 4:2:0. Fast needs Q≈88.3 to match
+  balanced Q87. Natively fast encodes in about 0.24× the time at Q85–87
+  4:4:4 (interleaved runs on a busy machine; ratios only).
 
 ## Real Lightroom exports (earlier method)
 

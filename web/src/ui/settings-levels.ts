@@ -7,7 +7,7 @@
  */
 
 import type { ExistingPolicy } from '../batch/naming';
-import type { ColorHandling, Prefs, Settings } from '../settings/model';
+import { type ColorHandling, chromaLabel, type Prefs, resolveChroma, type Settings } from '../settings/model';
 import {
   applyMetadataPreset,
   applyPreset,
@@ -27,7 +27,10 @@ import {
   presetMeta,
   SPEEDS,
   type SpeedId,
+  sizeText,
   stopMeta,
+  typicalMb,
+  vsBalanced,
 } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, setText } from './dom';
@@ -109,12 +112,17 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     return { input, label: h('label', { class: cls }, input, face) };
   };
   const presets = PRESETS.map((p) => {
+    // Presets are stops measured with their own effort and progressive mode.
+    const mb = typicalMb(p.values) as number;
     const details =
       variant === 'list'
-        ? [h('span', { class: 'choice-size mono' }, p.typicalSize), h('span', { class: 'choice-sum' }, p.summary)]
+        ? [
+            h('span', { class: 'choice-size' }, [sizeText(mb), vsBalanced(mb)].filter(Boolean).join(' · ')),
+            h('span', { class: 'choice-sum' }, p.summary),
+          ]
         : [
             h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
-            h('span', { class: 'preset-sum' }, p.typicalSize),
+            h('span', { class: 'preset-sum' }, sizeText(mb)),
           ];
     const tag = variant === 'list' && p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
     return { p, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
@@ -158,7 +166,7 @@ export function hiddenNote(k: Kit): HTMLElement {
       text,
       t !== null
         ? `Target quality is on (SSIMULACRA2 ${t}): 5–10× slower.`
-        : 'Quality check (SSIMULACRA2 & PSNR) is on: it roughly triples conversion time (much more in Safari).',
+        : 'Measure fidelity (SSIMULACRA2 & PSNR) is on: it roughly triples conversion time (much more in Safari).',
     );
   });
   return el;
@@ -279,50 +287,64 @@ function detailSection(k: Kit): HTMLElement {
       choose();
     }
   });
-  const hint = h('p', { class: 'hint hint-steady', id: `${dId}-hint` });
+  // Three lines: the stop, its typical size, the preset's purpose. Quality
+  // and chroma only in the tooltip and the value text.
+  const lines = [0, 1, 2].map(() => h('span', { class: 'hint-line' }));
+  const hint = h('p', { class: 'hint detail-hint', id: `${dId}-hint` }, lines[0], ' ', lines[1], ' ', lines[2]);
+  const show = (...texts: string[]) => {
+    lines.forEach((l, i) => {
+      setText(l, texts[i] ?? '');
+    });
+  };
   k.onSync(() => {
     const s = k.st();
     const at = detectStop(s);
     const i = at >= 0 ? at : nearestStop(s);
     if (range.value !== String(i)) range.value = String(i);
-    range.style.setProperty('--fill', `${(i / last) * 100}%`);
     range.classList.toggle('is-custom', at < 0);
     const stop = DETAIL_STOPS[at];
     if (stop) {
-      const preset = PRESETS.find((p) => p.values.quality === stop.quality);
       // Typical sizes were measured with balanced effort and standard progressive.
-      const size =
-        preset && s.effort === 'balanced' && s.progressive === 'standard'
-          ? ` · ${preset.typicalSize} per 24 MP photo`
-          : '';
+      const mb = typicalMb(s);
+      // The comparison wraps as a whole, never inside.
+      const vs = mb === null ? '' : vsBalanced(mb).replace(/ /g, '\u00a0');
+      const size = mb === null ? '' : [`${sizeText(mb)} per 24 MP photo`, vs].filter(Boolean).join(' · ');
       range.title = stopMeta(stop);
-      range.setAttribute('aria-valuetext', `${stop.label}, ${stopMeta(stop)}`);
-      setText(hint, `${stop.label} · ${stopMeta(stop)}${size}`);
+      range.setAttribute(
+        'aria-valuetext',
+        [
+          stop.name,
+          `quality ${stop.quality}`,
+          chromaLabel(resolveChroma('auto', stop.quality)),
+          mb === null ? '' : `about ${mb.toFixed(1)} MB per 24 MP photo`,
+        ]
+          .filter(Boolean)
+          .join(', '),
+      );
+      const preset = PRESETS.find((p) => p.id === stop.preset);
+      show(stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name, size, preset?.summary ?? '');
     } else {
       const custom = `Custom (${describeEncoder({ ...s, effort: 'balanced', progressive: 'standard' })})`;
       range.title = custom;
       range.setAttribute('aria-valuetext', custom);
-      setText(hint, `${custom}. Move the slider to choose a stop.`);
+      show('Custom (see Expert).', 'Move the slider to choose a stop.');
     }
   });
-  // Labels for the ends and Balanced; the hint names the current stop.
-  const labelled = new Set([0, DETAIL_STOPS.findIndex((d) => d.label === 'Balanced'), last]);
   return h(
     'section',
     { class: 'sec' },
     h(
       'div',
       { class: 'sec-head' },
-      h('label', { class: 'label', for: dId }, 'How much detail?'),
-      helpButton('detail', 'Detail'),
+      h('label', { class: 'label', for: dId }, 'File size & detail'),
+      helpButton('detail'),
     ),
     range,
+    // Seven ticks under the stops; only the three presets are labelled.
     h(
       'div',
       { class: 'stops', 'aria-hidden': 'true' },
-      ...DETAIL_STOPS.flatMap((d, i) =>
-        labelled.has(i) ? [h('span', { class: 'stop', style: `--at:${i / last}` }, d.label)] : [],
-      ),
+      ...DETAIL_STOPS.map((d, i) => h('span', { class: 'stop', style: `--at:${i / last}` }, d.preset ? d.name : '')),
     ),
     hint,
   );

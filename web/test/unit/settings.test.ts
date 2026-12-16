@@ -29,7 +29,10 @@ import {
   PRESETS,
   presetMeta,
   SPEEDS,
+  sizeText,
   stopMeta,
+  typicalMb,
+  vsBalanced,
 } from '../../src/settings/presets';
 import {
   load,
@@ -350,12 +353,12 @@ describe('presets', () => {
   });
 
   it('any manual change of a covered control is custom; measurement is not covered', () => {
-    const b = applyPreset(defaultSettings(), 'higher');
+    const b = applyPreset(defaultSettings(), 'extra');
     expect(detectPreset({ ...b, quality: 93 })).toBe('custom');
     expect(detectPreset({ ...b, chroma: '420' })).toBe('custom');
     expect(detectPreset({ ...b, progressive: 'search' })).toBe('custom');
     expect(detectPreset({ ...b, effort: 'fast' })).toBe('custom');
-    expect(detectPreset({ ...b, measure: 'full' })).toBe('higher');
+    expect(detectPreset({ ...b, measure: 'full' })).toBe('extra');
     expect(detectPreset({ ...b, targetSsimulacra2: 85 })).toBe('custom');
   });
 
@@ -363,10 +366,25 @@ describe('presets', () => {
     const v = Object.fromEntries(PRESETS.map((p) => [p.id, p.values]));
     expect(v.smaller).toEqual({ quality: 78, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
     expect(v.balanced).toEqual({ quality: 87, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
-    expect(v.higher).toEqual({ quality: 95, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
+    expect(v.extra).toEqual({ quality: 95, chroma: 'auto', progressive: 'standard', effort: 'balanced' });
     // Automatic chroma resolves to what the benchmark measured.
     expect(PRESETS.map((p) => presetMeta(p.values))).toEqual(['Q78 · 4:2:0', 'Q87 · 4:4:4', 'Q95 · 4:4:4']);
-    expect(PRESETS.map((p) => p.typicalSize)).toEqual(['≈2.4 MB', '≈3.8 MB', '≈6.8 MB']);
+    expect(PRESETS.map((p) => p.name)).toEqual(['Smaller files', 'Balanced', 'Extra detail']);
+  });
+
+  it('typical sizes come from the one stop table and are compared with Balanced', () => {
+    expect(PRESETS.map((p) => sizeText(typicalMb(p.values) as number))).toEqual(['≈2.4 MB', '≈3.8 MB', '≈6.8 MB']);
+    // Sizes grow to the right; percentages are derived from the table, rounded.
+    expect(DETAIL_STOPS.map((d) => d.mb)).toEqual([...DETAIL_STOPS.map((d) => d.mb)].sort((a, b) => a - b));
+    expect(vsBalanced(2.37)).toBe('38 % smaller than Balanced');
+    expect(vsBalanced(6.79)).toBe('78 % larger than Balanced');
+    expect(vsBalanced(3.81)).toBe('');
+    // Measured only with balanced effort and standard progressive, on a stop.
+    expect(typicalMb({ ...defaultSettings(), effort: 'fast' })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), progressive: 'search' })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), quality: 88 })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), quality: 82, chroma: '444' })).toBeNull();
+    expect(typicalMb({ ...defaultSettings(), quality: 82 })).toBe(2.64);
   });
 
   it('describes custom encoder settings briefly', () => {
@@ -380,17 +398,20 @@ describe('presets', () => {
 });
 
 describe('Photographer choices', () => {
-  it('detail stops: the presets carry their names; 4:4:4 from Balanced up', () => {
-    expect(DETAIL_STOPS.map((d) => [d.label, stopMeta(d)])).toEqual([
-      ['Smallest', 'Quality 70 · 4:2:0'],
+  it('detail stops: seven, Balanced in the middle, presets labelled; 4:4:4 from Balanced up', () => {
+    expect(DETAIL_STOPS.map((d) => [d.name, stopMeta(d)])).toEqual([
+      ['Minimum', 'Quality 70 · 4:2:0'],
       ['Smaller files', 'Quality 78 · 4:2:0'],
+      ['Between Smaller files and Balanced', 'Quality 82 · 4:2:0'],
       ['Balanced', 'Quality 87 · 4:4:4'],
-      ['High', 'Quality 90 · 4:4:4'],
-      ['Higher quality', 'Quality 95 · 4:4:4'],
+      ['Between Balanced and Extra detail', 'Quality 90 · 4:4:4'],
+      ['Extra detail', 'Quality 95 · 4:4:4'],
       ['Maximum', 'Quality 98 · 4:4:4'],
     ]);
-    for (const id of ['smaller', 'balanced', 'higher'] as const) {
-      expect(detectStop(applyPreset(defaultSettings(), id))).toBeGreaterThanOrEqual(0);
+    expect(DETAIL_STOPS.map((d) => d.preset ?? null)).toEqual([null, 'smaller', null, 'balanced', null, 'extra', null]);
+    expect(detectStop(defaultSettings())).toBe((DETAIL_STOPS.length - 1) / 2);
+    for (const id of ['smaller', 'balanced', 'extra'] as const) {
+      expect(DETAIL_STOPS[detectStop(applyPreset(defaultSettings(), id))]?.preset).toBe(id);
     }
   });
 
@@ -406,13 +427,16 @@ describe('Photographer choices', () => {
       expect(detectStop(s)).toBe(i);
       expect(s).toMatchObject({ effort: 'fast', progressive: 'search', targetSsimulacra2: null });
     });
-    expect(detectStop({ ...defaultSettings(), quality: 90, chroma: '444' })).toBe(3);
+    expect(detectStop({ ...defaultSettings(), quality: 90, chroma: '444' })).toBe(4);
+    expect(detectStop({ ...defaultSettings(), quality: 82, chroma: '420' })).toBe(2);
+    expect(detectStop({ ...defaultSettings(), quality: 82, chroma: '444' })).toBe(-1);
     expect(detectStop({ ...defaultSettings(), quality: 90, chroma: '420' })).toBe(-1);
     expect(detectStop({ ...defaultSettings(), quality: 88 })).toBe(-1);
     expect(detectStop({ ...defaultSettings(), targetSsimulacra2: 85 })).toBe(-1);
     // Off the scale: the slider rests on the nearest stop, the settings stay.
-    expect(nearestStop({ ...defaultSettings(), quality: 88 })).toBe(2);
-    expect(nearestStop({ ...defaultSettings(), quality: 89 })).toBe(3);
+    expect(nearestStop({ ...defaultSettings(), quality: 88 })).toBe(3);
+    expect(nearestStop({ ...defaultSettings(), quality: 89 })).toBe(4);
+    expect(nearestStop({ ...defaultSettings(), quality: 84 })).toBe(2);
     expect(nearestStop({ ...defaultSettings(), quality: 40 })).toBe(0);
   });
 

@@ -111,11 +111,11 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await page.getByRole('spinbutton', { name: 'Quality value' }).fill('81');
   await page.getByRole('spinbutton', { name: 'Quality value' }).press('Enter');
   await expect(custom).toHaveText('Custom');
-  for (const name of ['Smaller files', 'Balanced', 'Higher quality']) {
+  for (const name of ['Smaller files', 'Balanced', 'Extra detail']) {
     await expect(page.getByRole('radiogroup', { name: 'Preset' }).getByRole('radio', { name })).not.toBeChecked();
   }
   // Effort is covered by presets too.
-  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
+  await page.locator('.preset').filter({ hasText: 'Extra detail' }).click();
   await expect(custom).toBeHidden();
   await page.getByText('Encoder details').click();
   await page
@@ -124,8 +124,8 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
     .click();
   await expect(custom).toHaveText('Custom');
   // Measurement is not part of presets.
-  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
-  const measure = page.getByRole('switch', { name: /Measure SSIMULACRA2/ });
+  await page.locator('.preset').filter({ hasText: 'Extra detail' }).click();
+  const measure = page.getByRole('switch', { name: /Measure fidelity/ });
   await measure.check();
   await expect(custom).toBeHidden();
   const target = page.getByRole('switch', { name: /Target quality/ });
@@ -136,7 +136,7 @@ test('Expert presets: selecting, custom state, metadata untouched', async ({ pag
   await expect(measure).toBeChecked();
   await expect(measure).toBeDisabled();
   await expect.poll(async () => (await storedDoc(page)).settings.measure).toBe('off');
-  await page.locator('.preset').filter({ hasText: 'Higher quality' }).click();
+  await page.locator('.preset').filter({ hasText: 'Extra detail' }).click();
   await expect(target).not.toBeChecked();
   await expect(custom).toBeHidden();
   await expect(measure).not.toBeChecked();
@@ -159,17 +159,30 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(compare).toBeEnabled();
   const line = page.locator('.settings-line');
   await expect(line).toContainText('Balanced · Q87 · 4:4:4');
-  await page.locator('.choice').filter({ hasText: 'Higher quality' }).click();
-  await expect(line).toContainText('Higher quality · Q95 · 4:4:4');
+  await page.locator('.choice').filter({ hasText: 'Extra detail' }).click();
+  await expect(line).toContainText('Extra detail · Q95 · 4:4:4');
 
   // Customize → Photographer (focus follows), on the stop that equals the preset.
   await page.getByRole('button', { name: 'Customize settings' }).click();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
   await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeFocused();
-  const detail = page.getByRole('slider', { name: 'How much detail?' });
-  await expect(detail).toHaveAttribute('aria-valuetext', 'Higher quality, Quality 95 · 4:4:4');
+  const detail = page.getByRole('slider', { name: 'File size & detail' });
+  await expect(detail).toHaveAttribute(
+    'aria-valuetext',
+    /^Extra detail, quality 95, 4:4:4, about [\d.]+ MB per 24 MP photo$/,
+  );
+  // The comparison has no-break spaces: it wraps as a whole.
+  await expect(detail).toHaveAccessibleDescription(
+    /^Extra detail ≈[\d.]+ MB per 24 MP photo · \d+\s%\slarger\sthan\sBalanced\s/,
+  );
+  // Seven stops with Balanced in the middle; Balanced compares with nothing.
+  await expect(detail).toHaveAttribute('max', '6');
   await detail.press('ArrowLeft');
-  await expect(detail).toHaveAttribute('aria-valuetext', 'High, Quality 90 · 4:4:4');
+  await detail.press('ArrowLeft');
+  await expect(detail).toHaveValue('3');
+  await expect(detail).toHaveAccessibleDescription(/^Balanced \(recommended\) ≈[\d.]+ MB per 24 MP photo Hard to tell/);
+  await detail.press('ArrowRight');
+  await expect(detail).toHaveAttribute('aria-valuetext', /^Between Balanced and Extra detail, quality 90, 4:4:4/);
   await expect(line).toContainText('Custom · Q90 · 4:4:4');
   const speed = page.getByRole('group', { name: 'Speed' });
   await expect(speed.getByRole('radio')).toHaveCount(2);
@@ -224,7 +237,7 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   await pick('Chroma subsampling', '4:2:2');
   await pick('Progressive', 'Search');
   await pick('Effort', 'Fast');
-  await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
+  await page.getByRole('switch', { name: /Measure fidelity/ }).check();
   const original = (await storedDoc(page)).settings;
   expect(original).toMatchObject({
     quality: 88,
@@ -237,10 +250,10 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   await setLevel(page, 'Simple');
   await expect(page.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
   await setLevel(page, 'Photographer');
-  const detail = page.getByRole('slider', { name: 'How much detail?' });
-  await expect(detail).toHaveValue('2'); // nearest stop: Balanced (Q87)
+  const detail = page.getByRole('slider', { name: 'File size & detail' });
+  await expect(detail).toHaveValue('3'); // nearest stop: Balanced (Q87)
   await expect(detail).toHaveAttribute('aria-valuetext', 'Custom (Q88 · 4:2:2)');
-  await expect(detail).toHaveAccessibleDescription('Custom (Q88 · 4:2:2). Move the slider to choose a stop.');
+  await expect(detail).toHaveAccessibleDescription('Custom (see Expert). Move the slider to choose a stop.');
   // A right-click on the resting slider chooses nothing.
   await detail.click({ button: 'right' });
   await page.keyboard.press('Escape');
@@ -252,7 +265,8 @@ test('custom Expert settings survive Simple and Photographer; the resting stop c
   await setLevel(page, 'Photographer');
   await detail.focus();
   await page.keyboard.press('Enter');
-  await expect(detail).toHaveAttribute('aria-valuetext', 'Balanced, Quality 87 · 4:4:4');
+  // Fast speed: no typical size.
+  await expect(detail).toHaveAttribute('aria-valuetext', 'Balanced, quality 87, 4:4:4');
   expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: 'auto', effort: 'fast' });
 });
 
@@ -318,7 +332,10 @@ test('a version-1 document with the old defaults opens in Simple, shown as Custo
   await expect(custom).toBeChecked();
   await expect(custom).toHaveAccessibleDescription('Q90 · 4:4:4');
   // Presets stay selectable; then the Custom entry goes away.
-  await page.locator('.choice').filter({ hasText: 'Balanced' }).click();
+  await page
+    .locator('.choice')
+    .filter({ hasText: /^Balanced/ })
+    .click();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
   await expect(custom).toHaveCount(0);
   expect((await storedDoc(page)).settings).toMatchObject({ quality: 87, chroma: 'auto' });
@@ -327,10 +344,10 @@ test('a version-1 document with the old defaults opens in Simple, shown as Custo
 test('Simple: hidden slow settings are named and can be turned off; brief summary', async ({ page }) => {
   await gotoApp(page);
   await setLevel(page, 'Expert');
-  await page.getByRole('switch', { name: /Measure SSIMULACRA2/ }).check();
+  await page.getByRole('switch', { name: /Measure fidelity/ }).check();
   await setLevel(page, 'Simple');
   const note = page.locator('.hidden-note');
-  await expect(note).toContainText('Quality check');
+  await expect(note).toContainText('Measure fidelity');
   await note.getByRole('button', { name: 'Turn off' }).click();
   await expect(note).toBeHidden();
   await expect(
