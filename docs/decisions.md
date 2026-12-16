@@ -629,14 +629,19 @@ between (ProPhoto 1.8, Rec.709 1.9, sRGB 2.2, L* 2.4, DCI 2.6); HLG gives
 are not judged. The report then warns and names the fix (an sRGB or other
 gamma-encoded/SDR output profile in the editor).
 
-- **Linear:** with Convert to sRGB the 16-bit source converts exactly
-  (the matrix/TRC path of #3 handles gamma 1.0) and no warning is given;
-  with Preserve the warning also suggests Convert to sRGB. Preserve is not
-  overridden silently: a wide-gamut linear source would lose gamut in sRGB,
-  and the setting must keep meaning what it says.
+- **Linear, 16-bit source:** Convert to sRGB fixes it, so no warning is
+  given then. A matrix/TRC profile with a gamma-1.0 curve converts exactly
+  (the f64 path of #3); one whose `cicp` tag says linear goes through
+  moxcms, like every `cicp`-tagged profile. With Preserve the warning also
+  suggests Convert to sRGB. Preserve is not overridden silently: a
+  wide-gamut linear source would lose gamut in sRGB, and the setting must
+  keep meaning what it says.
+- **Linear, 8-bit source** (darktable's TIFF default is 8 bit): the
+  source is banded already, so the warning is given with either setting
+  and suggests a 16-bit or gamma-encoded export, not the conversion.
 - **PQ/HLG:** always a warning. Conversion maps the curve colorimetrically
-  without tone mapping (a dark result), and choosing a tone mapping is the
-  editor's job, not ours.
+  without tone mapping (a too dark result; the warning says so), and
+  choosing a tone mapping is the editor's job, not ours.
 - Not done: re-encoding linear data to a gamma-encoded variant of the same
   primaries (needs a profile per space; the editor export is the better fix).
 

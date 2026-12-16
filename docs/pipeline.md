@@ -80,9 +80,10 @@ profile (linear toe); its original profile is kept.
 **Tone curves unsuited to an 8-bit SDR JPEG** (decisions.md #20): a
 profile with a linear curve (darktable's linear Rec.709/Rec.2020/ProPhoto)
 is embedded as is with a warning that suggests a gamma-encoded output
-profile or Convert to sRGB; with Convert to sRGB the 16-bit source converts
-exactly and there is no warning. A PQ or HLG profile (by its `cicp` tag or
-the shape of its curves) always gets a warning: it is never tone-mapped.
+profile or Convert to sRGB; with Convert to sRGB a 16-bit source converts
+and there is no warning. An 8-bit linear source is banded already and is
+warned about either way. A PQ or HLG profile (by its `cicp` tag or the
+shape of its curves) always gets a warning: it is never tone-mapped.
 
 **Convert to sRGB** (optional): matrix/TRC profiles are converted exactly in
 f64/f32: source curve → linear → 3×3 matrix (both profiles' PCS-adapted

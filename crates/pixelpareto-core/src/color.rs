@@ -164,6 +164,7 @@ fn color_space_name(c: DataColorSpace) -> String {
         DataColorSpace::Rgb => "RGB".into(),
         DataColorSpace::Gray => "grayscale".into(),
         DataColorSpace::Cmyk => "CMYK".into(),
+        DataColorSpace::Xyz => "XYZ".into(),
         other => format!("{other:?}"),
     }
 }
@@ -570,6 +571,7 @@ pub fn apply(
     let outcome = decide(
         image.metadata.icc.as_deref(),
         image.channels,
+        image.info.bits_per_sample,
         handling,
         metadata,
     );
@@ -586,10 +588,12 @@ pub fn apply(
 
 /// The decisions of [`apply`] without touching pixels: what the source is,
 /// whether its pixels are converted to sRGB (`converted_to_srgb`), and which
-/// profile the JPEG carries.
+/// profile the JPEG carries. `source_bits` is the source's bit depth (8 or
+/// 16), before any conversion.
 pub fn decide(
     source_icc: Option<&[u8]>,
     channels: u8,
+    source_bits: u8,
     handling: ColorHandling,
     metadata: &MetadataSettings,
 ) -> ColorOutcome {
@@ -611,7 +615,14 @@ pub fn decide(
             (format!("{description} (embedded profile)"), false)
         }
         SourceProfile::Unusable { reason } => {
-            warnings.push(format!("{reason}; the image is treated as sRGB"));
+            warnings.push(format!(
+                "{reason}; the image is treated as {}",
+                if channels == 1 {
+                    "gray with the sRGB curve"
+                } else {
+                    "sRGB"
+                }
+            ));
             ("unusable profile (treated as sRGB)".to_string(), true)
         }
     };
@@ -621,19 +632,25 @@ pub fn decide(
         curve: Some(curve), ..
     } = &profile
     {
-        match curve {
-            // Converting fixes the encoding: sRGB is gamma-encoded.
-            UnsuitedCurve::Linear if !convert => warnings.push(
-                "the color profile has a linear tone curve, which shows as banding in the shadows of an 8-bit JPEG; export with sRGB or another gamma-encoded output profile, or choose Convert to sRGB"
-                    .into(),
+        let warning = match curve {
+            // 8-bit linear data is banded already; converting cannot help.
+            UnsuitedCurve::Linear if source_bits < 16 => Some(
+                "the color profile has a linear tone curve, and 8-bit linear data shows banding in the shadows; export 16-bit, or with sRGB or another gamma-encoded output profile",
             ),
+            UnsuitedCurve::Linear if !convert => Some(
+                "the color profile has a linear tone curve, which shows as banding in the shadows of an 8-bit JPEG; export with sRGB or another gamma-encoded output profile, or choose Convert to sRGB",
+            ),
+            // Converting a 16-bit source fixes it: sRGB is gamma-encoded.
+            UnsuitedCurve::Linear => None,
             // Converting maps it like an SDR curve, without tone mapping.
-            UnsuitedCurve::Hdr => warnings.push(
-                "the color profile has an HDR tone curve (PQ or HLG), which most viewers show with wrong brightness and contrast in a JPEG; export with sRGB or another SDR output profile"
-                    .into(),
+            UnsuitedCurve::Hdr if convert => Some(
+                "the color profile has an HDR tone curve (PQ or HLG); it was converted to sRGB without tone mapping, so it looks too dark; export with an SDR output profile (e.g. sRGB)",
             ),
-            UnsuitedCurve::Linear => {}
-        }
+            UnsuitedCurve::Hdr => Some(
+                "the color profile has an HDR tone curve (PQ or HLG), which most viewers show with wrong brightness and contrast in a JPEG; export with an SDR output profile (e.g. sRGB)",
+            ),
+        };
+        warnings.extend(warning.map(String::from));
     }
 
     // Convert when asked and the source is not already sRGB.
@@ -1209,13 +1226,8 @@ mod tests {
             .encode()
             .unwrap();
         let settings = MetadataSettings::default();
-        let out = decide(Some(&linear_srgb), 3, ColorHandling::Preserve, &settings);
-        assert!(
-            out.warnings.iter().any(|w| w.contains("linear tone curve")),
-            "{out:?}"
-        );
-        assert_eq!(out.icc.as_deref(), Some(&linear_srgb[..]));
-        // Converting to sRGB fixes it, and is exact: linear 0.5 is sRGB 0.7354.
+        // Converting a 16-bit source to sRGB fixes it, and is exact: linear
+        // 0.5 is sRGB 0.7354.
         let mut img = image(Samples::U16(vec![32768; 3]), 3, Some(&linear_srgb));
         let out = apply(&mut img, ColorHandling::ConvertToSrgb, &settings).unwrap();
         assert!(out.converted_to_srgb && out.warnings.is_empty(), "{out:?}");
@@ -1227,6 +1239,17 @@ mod tests {
             v.iter().all(|&x| (f64::from(x) - want).abs() <= 2.0),
             "{v:?} vs {want}"
         );
+        // An 8-bit linear source is banded already: warned even when
+        // converting, without suggesting the conversion.
+        let mut img = image(Samples::U8(vec![128; 3]), 3, Some(&linear_srgb));
+        let out = apply(&mut img, ColorHandling::ConvertToSrgb, &settings).unwrap();
+        assert!(out.converted_to_srgb);
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains("8-bit linear data") && !w.contains("Convert to sRGB")),
+            "{out:?}"
+        );
         // HDR is reported either way.
         let mut pq = ColorProfile::new_bt2020();
         pq.cicp = Some(moxcms::CicpProfile {
@@ -1237,7 +1260,7 @@ mod tests {
         });
         let pq = pq.encode().unwrap();
         for handling in [ColorHandling::Preserve, ColorHandling::ConvertToSrgb] {
-            let out = decide(Some(&pq), 3, handling, &settings);
+            let out = decide(Some(&pq), 3, 16, handling, &settings);
             assert!(
                 out.warnings.iter().any(|w| w.contains("HDR tone curve")),
                 "{out:?}"
@@ -1401,6 +1424,7 @@ mod tests {
             info: Default::default(),
         };
         img.metadata.icc = icc.map(<[u8]>::to_vec);
+        img.info.bits_per_sample = img.samples.bits();
         img
     }
 

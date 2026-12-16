@@ -298,8 +298,10 @@ fn multi_page_tiff_converts_the_first_page() {
     let reference = convert(&std::fs::read(&first).unwrap(), &Settings::default())
         .unwrap()
         .jpeg;
-    for (name, args) in [("masks", ["-c", "zip:2"]), ("pyramid", ["-c", "lzw:2"])] {
-        let second = if name == "masks" { &mask } else { &small };
+    for (name, second, args) in [
+        ("masks", &mask, ["-c", "zip:2"]),
+        ("pyramid", &small, ["-c", "lzw:2"]),
+    ] {
         let out = dir.join(format!("{name}.tif"));
         let st = Command::new(&tiffcp)
             .args(args)
@@ -309,7 +311,13 @@ fn multi_page_tiff_converts_the_first_page() {
             .status()
             .unwrap();
         assert!(st.success(), "tiffcp {name}");
-        let jpeg = convert(&std::fs::read(&out).unwrap(), &Settings::default())
+        let bytes = std::fs::read(&out).unwrap();
+        // The file really has a second page with the other image's size.
+        let mut pages = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes)).unwrap();
+        assert!(pages.more_images(), "{name}: single page");
+        pages.next_image().unwrap();
+        assert_eq!(pages.dimensions().unwrap(), (32, 24), "{name}");
+        let jpeg = convert(&bytes, &Settings::default())
             .unwrap_or_else(|e| panic!("{name}: {e}"))
             .jpeg;
         assert_eq!(jpeg, reference, "{name}: not the first page");

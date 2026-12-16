@@ -202,7 +202,7 @@ fn gray_tiff_with_rgb_profile_is_reported() {
         assert_eq!(
             out.report.warnings,
             [
-                "the embedded ICC profile is for RGB data but the image is grayscale, so the profile was ignored; the image is treated as sRGB"
+                "the embedded ICC profile is for RGB data but the image is grayscale, so the profile was ignored; the image is treated as gray with the sRGB curve"
             ],
             "{}-bit",
             img.samples.bits()

@@ -185,7 +185,7 @@ export const HELP: Record<string, HelpTopic> = {
           b('GPS location'),
           ' — off by default for privacy. When off, GPS coordinates are removed from EXIF and XMP, and the structured location fields (city, state, country, sublocation, Dublin Core coverage, and vendor fields named "location") from XMP and IPTC. Free text and unrecognized vendor fields are not rewritten: a place named in a caption, title or keyword stays. Anyone you send a photo with GPS data to can see where it was taken.',
         ),
-        li(b('XMP'), ' — title, caption, keywords and rating as written by Lightroom.'),
+        li(b('XMP'), ' — title, caption, keywords and rating as written by your photo editor.'),
         li(
           b('Edit history'),
           ' — develop settings and history that editors such as Lightroom, Camera Raw and darktable store in XMP. Large and rarely useful in a delivered JPEG; off by default.',
