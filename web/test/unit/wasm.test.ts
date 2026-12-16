@@ -123,6 +123,24 @@ for (const { name, wasmPath, have } of builds)
       expect(c.usable).toBe(true);
     });
 
+    it('keeps one encode as the kept layer while the next fills the JPEG layer', async () => {
+      const c = await load();
+      await c.previewOpen(makeTiff({ width: 40, height: 30, seed: 4 }), 'preserve');
+      const render = (layer: 'jpeg' | 'kept') =>
+        c.previewRender({ layer, x: 0, y: 0, w: 40, h: 30, outW: 40, outH: 30, gain: 1 });
+      const bytes = (r: ReturnType<typeof render>) => (r.ok ? [...new Uint8Array(r.value)] : null);
+      expect(c.previewKeep()).toMatchObject({ ok: false, code: 'invalid-settings' });
+      expect(render('kept')).toMatchObject({ ok: false, code: 'invalid-settings' });
+      expect(c.previewEncode({ ...defaultSettings(), quality: 30 }).ok).toBe(true);
+      const low = bytes(render('jpeg'));
+      expect(c.previewKeep()).toEqual({ ok: true, value: null });
+      expect(render('jpeg').ok).toBe(false);
+      expect(c.previewEncode({ ...defaultSettings(), quality: 95 }).ok).toBe(true);
+      expect(bytes(render('kept'))).toEqual(low);
+      expect(bytes(render('jpeg'))).not.toEqual(low);
+      expect(c.usable).toBe(true);
+    });
+
     it('reports bad files like a conversion does', async () => {
       const c = await load();
       expect(await c.previewOpen(notAnImage(), 'preserve')).toMatchObject({ ok: false, code: 'unsupported-format' });

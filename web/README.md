@@ -58,9 +58,12 @@ src/
   ui/                  views (h() builder + explicit update functions), styles.css
     settings-panel.ts  sidebar: level switch, Expert controls, locking
     settings-levels.ts Simple and Photographer views over the same settings
-    compare-view.ts    the comparison dialog (stage, controls, results)
+    compare-view.ts    the comparison dialog (controls, results)
+    compare-stage.ts   the viewer both comparison dialogs share: layers, pan, zoom, renders
     compare-session.ts what is open, debounce, outdated results, worker restarts
     compare-geometry.ts zoom, pan, visible region, crop requests (no DOM)
+    sweet-spot.ts      "Find your sweet spot": rounds, result, reveal texts (no DOM)
+    sweet-spot-view.ts its dialog: two encodes per round, A/B flipping, reveal
 test/
   unit/                Vitest
   e2e/                 Playwright
@@ -149,6 +152,15 @@ batch runs.
   color into the settings panel and closes. Closing terminates the worker,
   which frees its memory.
 
+"Find your sweet spot…" (sidebar, Simple and Photographer, next to the
+comparison button) runs two blind A/B rounds over the detail stops on one
+photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
+Per round the worker encodes the smaller stop, sets its decode aside
+(`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
+flipping only draws; which of them is A is random. Nothing is
+measured. The browser test chooses the sides by stubbing `Math.random`
+(0: the smaller stop is A).
+
 ## File safety
 
 Sources are only read. Outputs are published as follows (`src/fs/fsa.ts`):
@@ -206,7 +218,8 @@ materializing the same name, could.
 Browser tests cannot drive the native folder picker, so a hook lets them hand
 an OPFS directory (`navigator.storage.getDirectory()`, a real
 `FileSystemDirectoryHandle`) to the app:
-`window.__pixelparetoTest.openDirectory(handle, { useMove? })`.
+`window.__pixelparetoTest.openDirectory(handle, { useMove? })`. It also
+exposes the controller and the current settings and preferences.
 
 It is guarded by the build-time constant `__TEST_HOOKS__`, which is true only
 for `vite --mode test` and the dev server. In production builds the guarded
@@ -228,6 +241,7 @@ accepts handles that page script already holds.
   comparison geometry (fit, 100% = device pixel, clamping, zoom anchor,
   crops) and session (debounce, outdated encodes shown but not measured, worker restart
   for outdated target searches, measuring in a second worker, Apply to batch); the
+  sweet-spot staircase (every answer path, injected randomness) and reveal texts; the
   FSA adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
   each awaited step, missing or failing `move()`, empty reservations, long
@@ -254,7 +268,9 @@ accepts handles that page script already holds.
   re-encoding, the batch then writes exactly the reported size, comparing
   writes nothing, file-row entry and photo switching, a ProPhoto RGB source
   displayed like its sRGB conversion, keyboard zoom/pan/split/modes, axe in
-  split and difference views at all three sizes).
+  split and difference views at all three sizes); Find your sweet spot (two
+  blind rounds with keyboard flipping, the reveal, "Use …" from Simple
+  changes the stored settings, axe).
 
 ## Manual checks (not automatable)
 

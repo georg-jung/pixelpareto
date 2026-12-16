@@ -57,8 +57,11 @@ export interface Kit {
     opts?: { topic?: string; cols?: number; visibleLegend?: boolean },
   ): HTMLFieldSetElement;
   toggle(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string): HTMLElement;
-  /** "Compare quality on one of your photos…", enabled once a folder with images is open. */
-  compareButton(): HTMLButtonElement;
+  /**
+   * "Compare quality on one of your photos…" and "Find your sweet spot…",
+   * enabled once a folder with images is open.
+   */
+  compareButtons(): HTMLButtonElement[];
 }
 
 export const POLICY_LABEL: Record<ExistingPolicy, string> = { skip: 'Skip', keepBoth: 'Keep both', replace: 'Replace' };
@@ -257,7 +260,7 @@ export function simpleView(k: Kit): HTMLElement {
       info,
       h('section', { class: 'sec' }, k.sectionHead('Output', null), output),
     ),
-    h('div', { class: 'sec sec-actions' }, k.compareButton(), h('p', { class: 'customize' }, customize, ' →')),
+    h('div', { class: 'sec sec-actions' }, ...k.compareButtons(), h('p', { class: 'customize' }, customize, ' →')),
   );
 }
 
@@ -445,6 +448,6 @@ export function photographerView(k: Kit): HTMLElement {
       info,
       h('section', { class: 'sec' }, k.sectionHead('Files', null), slot('files')),
     ),
-    h('div', { class: 'sec sec-actions' }, k.compareButton()),
+    h('div', { class: 'sec sec-actions' }, ...k.compareButtons()),
   );
 }

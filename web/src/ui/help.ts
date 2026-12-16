@@ -339,4 +339,33 @@ export const HELP: Record<string, HelpTopic> = {
       ),
     ],
   },
+  'sweet-spot': {
+    title: 'Find your sweet spot',
+    body: () => [
+      p(
+        'The smallest JPEG you’d be happy to keep. Two rounds of a blind comparison on one of your photos: A and B are the photo at two quality levels, in random order, and nothing tells you which is which until the end.',
+      ),
+      h(
+        'ul',
+        null,
+        li(
+          b('Round 1'),
+          ' — Balanced against a level a little smaller. If you prefer Balanced, round 2 compares it with Extra detail; otherwise (also with no visible difference) it compares Smaller files with the level between Smaller files and Balanced.',
+        ),
+        li(
+          b('Round 2'),
+          ' — the larger of the two if you preferred it, otherwise the smaller. "No visible difference" always takes the smaller one.',
+        ),
+      ),
+      p(
+        'Look at one area that matters to you at 100% (skin, foliage, sky, fine text) and switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. Then answer.',
+      ),
+      p(
+        'At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo. "Use …" chooses that level in the settings (in Photographer, a stop of File size & detail); speed, color and photo information stay as they are. The encodes use Optimized speed and your color and photo information settings.',
+      ),
+      p(
+        'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',
+      ),
+    ],
+  },
 };

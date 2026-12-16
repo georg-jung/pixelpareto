@@ -92,7 +92,7 @@ levels never changes them ([docs/ux.md](docs/ux.md)).
 
 | Level | Shows |
 |---|---|
-| Simple | Quality preset, GPS location on/off, a comparison on one of your photos |
+| Simple | Quality preset, GPS location on/off, a comparison and a blind "find your sweet spot" test on one of your photos |
 | Photographer | File size & detail (seven stops, Balanced in the middle, typical size per stop), speed (Fast/Optimized), color, photo information, existing JPEGs, subfolders |
 | Expert | Every control below, all metadata switches, Measure fidelity, workers |
 

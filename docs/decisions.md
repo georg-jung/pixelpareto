@@ -565,7 +565,53 @@ faster trellis (the fork's SIMD work) is available, which narrows the gap.
 The smaller stops stay 4:2:0 (4–5 % smaller than 4:4:4 below SSIMULACRA2
 ≈ 79).
 
-## 19. Things deliberately not done
+## 19. Find your sweet spot: blind A/B over the size & detail stops
+
+"The smallest JPEG you'd be happy to keep." A dialog next to the comparison
+(Simple and Photographer) asks two blind questions on one of the user's own
+photos instead of explaining quality numbers (docs/ux.md).
+
+- **A staircase, not a full ranking.** Round 1: Q82 against Balanced
+  (Q87), the step from 4:2:0 to 4:4:4 (+44 % in size).
+  Preferring Balanced goes up (round 2: Balanced against Extra detail,
+  Q95); no visible difference, or preferring Q82, goes down (Smaller files,
+  Q78, against Q82). Round 2 keeps the larger stop only if it was
+  preferred. "No visible difference" always counts for the smaller stop:
+  the question is the smallest acceptable file, not the best one. Two
+  rounds reach four of the seven stops (Q78, Q82, Q87, Q95); Minimum and
+  Maximum stay a slider choice. More rounds, or repeating a pair to check
+  consistency, would make it a test the user has to sit through.
+- **Blind.** Which stop is A is random per round (`Math.random`, injected
+  in tests); nothing about the stops, not even sizes, shows until the
+  reveal. The pair is always encoded smaller stop first, so the progress
+  bar's timing does not hint at which side is which. The reveal then shows which was which, this photo's JPEG sizes,
+  the answers and the result with its typical size and the comparison with
+  Balanced from `DETAIL_STOPS`.
+- **Encoded like the stops were measured**: balanced effort, standard
+  progressive, chroma auto, with the panel's color handling and metadata
+  (so this photo's sizes are those a batch would write at that stop with
+  Optimized speed). "Use …" applies only the stop (`applyStop`, the
+  slider's path); speed stays the user's choice, as on the slider. No
+  SSIMULACRA2: the point is the photographer's own judgement.
+- **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
+  renders in the comparison worker) is shared with the comparison view
+  (`compare-stage.ts`). To flip without re-encoding the worker keeps two
+  8-bit decodes: `pp_preview_keep` moves the last encode's decode into a
+  second slot (render layer `kept`), and the next encode fills the usual
+  one. A move, so there is never a third copy; the smallest ABI change
+  that does it (an encode into a chosen slot would need a slot argument on
+  every encode and render). The cost is one more 8-bit decode of the photo
+  while the dialog is open: 3 B/px, 69 MiB at 24 MP RGB. Measured on a
+  24 MP 16-bit TIFF (Node/V8, peak WASM memory over open and three
+  encodes): 432 MiB without a kept decode, 468 MiB with one. The peak
+  rises by 36 MiB, not 69, because repeated encodes fragment the heap:
+  without keep it already grows by about one decode between the first and
+  second encode (363 → 432 MiB) and holds that space free during the
+  next encode; the kept decode fills part of it. Like the comparison it runs only while no batch runs,
+  and it starts no measuring worker, so its peak stays below the
+  comparison's while that measures (a second prepared copy).
+
+## 20. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

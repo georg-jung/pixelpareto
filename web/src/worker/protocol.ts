@@ -130,8 +130,11 @@ export interface PreviewInfo {
   warnings: string[];
 }
 
-/** Layer indices of `preview::Layer::from_index`. */
-export const RENDER_LAYERS = ['source', 'jpeg', 'difference'] as const;
+/**
+ * Layer indices of `preview::Layer::from_index`. `kept` is the encode set
+ * aside by a `keep` request (the blind A/B comparison).
+ */
+export const RENDER_LAYERS = ['source', 'jpeg', 'difference', 'kept'] as const;
 export type RenderLayer = (typeof RENDER_LAYERS)[number];
 
 /** A region of the upright image resampled to outW × outH display pixels. */
@@ -158,6 +161,8 @@ export type ToCompareWorker =
    * short-lived worker, so the slow measurement never delays rendering.
    */
   | { type: 'measure'; id: number; jpeg: ArrayBuffer }
+  /** Set the last encode aside as the `kept` layer (a second 8-bit decode of the photo). */
+  | { type: 'keep'; id: number }
   /** Render pixels. A newer render with the same `slot` drops older queued ones. */
   | { type: 'render'; id: number; slot: string; request: RenderRequest };
 
@@ -169,6 +174,7 @@ export type FromCompareWorker =
   /** `info` is set when the image was prepared again for another color handling. */
   | { type: 'encoded'; id: number; report: ConversionReport; jpeg: ArrayBuffer; info?: PreviewInfo }
   | { type: 'measured'; id: number; metrics: Metrics }
+  | { type: 'kept'; id: number }
   | { type: 'rendered'; id: number; pixels: ArrayBuffer; width: number; height: number }
   | { type: 'failed'; id: number; code: string; message: string }
   | { type: 'cancelled'; id: number };

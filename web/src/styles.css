@@ -1271,7 +1271,7 @@ fieldset {
 }
 
 .lockable input:disabled,
-.lockable input:disabled + .seg-face,
+.seg-opt input:disabled + .seg-face,
 .lockable input:disabled + .preset-face {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1833,6 +1833,15 @@ fieldset {
 .seg-opt:hover .seg-face {
   color: var(--text);
   background: var(--surface-2);
+}
+
+.seg-opt:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.seg-opt:hover input:disabled:not(:checked) + .seg-face {
+  color: var(--muted);
+  background: none;
 }
 
 .seg-opt input:checked + .seg-face {
@@ -2468,4 +2477,35 @@ fieldset {
   padding: 8px 10px 8px 26px;
   border: 2px solid var(--warn);
   font-size: 13px;
+}
+
+/* Find your sweet spot (sweet-spot-view.ts) */
+.ss-promise {
+  font-weight: 700;
+}
+.ss-round,
+.ss-reveal {
+  display: grid;
+  gap: 12px;
+}
+.ss-answers {
+  display: grid;
+  gap: 8px;
+}
+.ss-result-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+.ss-result-size {
+  font-size: 13.5px;
+}
+.ss-rounds {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+.ss-reveal h3:focus {
+  outline: none;
 }

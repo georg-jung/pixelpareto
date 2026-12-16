@@ -56,6 +56,8 @@ export interface SettingsPanelDeps {
   downloads: boolean;
   /** Open the comparison view (the button in Simple and Photographer). */
   compare(): void;
+  /** Open "Find your sweet spot" (next to the comparison button). */
+  sweetSpot(): void;
 }
 
 export interface SettingsPanel {
@@ -169,15 +171,21 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     sectionHead,
     segmented,
     toggle,
-    compareButton() {
-      const b = h(
-        'button',
-        { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
-        'Compare quality on one of your photos…',
-      );
-      b.addEventListener('click', () => deps.compare());
-      compareButtons.push(b);
-      return b;
+    compareButtons() {
+      const button = (label: string, open: () => void) => {
+        const b = h(
+          'button',
+          { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
+          label,
+        );
+        b.addEventListener('click', open);
+        compareButtons.push(b);
+        return b;
+      };
+      return [
+        button('Compare quality on one of your photos…', () => deps.compare()),
+        button('Find your sweet spot…', () => deps.sweetSpot()),
+      ];
     },
   };
 

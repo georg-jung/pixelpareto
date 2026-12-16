@@ -4,7 +4,7 @@ import { applyCompare, CompareSession, ENCODE_DEBOUNCE_MS, pickCompare } from '.
 import type { CompareBackend, Encoded, Outcome, Rendered } from '../../src/worker/compare-client';
 import type { ConversionReport, Metrics, PreviewInfo } from '../../src/worker/protocol';
 
-type Kind = 'open' | 'encode' | 'measure' | 'render';
+type Kind = 'open' | 'encode' | 'measure' | 'keep' | 'render';
 
 interface Call {
   kind: Kind;
@@ -30,6 +30,9 @@ class FakeBackend implements CompareBackend {
   }
   measure(jpeg: ArrayBuffer) {
     return this.call<Metrics>('measure', jpeg);
+  }
+  keep() {
+    return this.call<null>('keep', null);
   }
   render(slot: string) {
     return this.call<Rendered>('render', slot);

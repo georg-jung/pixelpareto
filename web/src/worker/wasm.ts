@@ -10,7 +10,8 @@
  *
  * Comparison view: `pp_preview_open` (owns the input like `pp_convert`),
  * `pp_preview_encode` (the JPEG in the bytes slot), `pp_preview_measure`
- * (borrows a JPEG), `pp_preview_render` (RGBA in the bytes slot) and
+ * (borrows a JPEG), `pp_preview_keep` (sets the last encode aside as the
+ * kept layer), `pp_preview_render` (RGBA in the bytes slot) and
  * `pp_preview_close`; see the module docs of the Rust crate.
  *
  * Imports (module "env"): `pp_now()`, `pp_progress(stage, fraction)`,
@@ -46,6 +47,7 @@ interface Exports {
     gain: number,
   ): number;
   pp_preview_measure(jpeg: number, jpegLen: number): number;
+  pp_preview_keep(): number;
   pp_preview_close(): void;
 }
 
@@ -270,6 +272,13 @@ export class Converter {
     this.guard(() => this.x.pp_free(ptr, jpeg.byteLength));
     const r = this.takeResult<Metrics>(status, false);
     return r.ok ? { ok: true, value: r.value.doc } : r;
+  }
+
+  /** Set the last encode aside as the `kept` render layer; the next encode fills `jpeg`. */
+  previewKeep(): PreviewResult<null> {
+    const status = this.guard(() => this.x.pp_preview_keep());
+    const r = this.takeResult<unknown>(status, false);
+    return r.ok ? { ok: true, value: null } : r;
   }
 
   /** RGBA display pixels (sRGB, 8-bit) of a region of the open image. */
