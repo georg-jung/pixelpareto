@@ -1466,13 +1466,17 @@ fieldset {
   box-shadow: 3px 3px 0 var(--edge);
 }
 
+/* Name, then its tags; a wrapped tag starts at the left edge, not indented. */
 .choice-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
   font-weight: 800;
   font-size: 14px;
 }
 
 .choice-tag {
-  margin-left: 8px;
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -2533,7 +2537,8 @@ fieldset {
   font-size: 20px;
   font-weight: 700;
 }
-.ss-result-size {
+.ss-result-size,
+.ss-saved {
   font-size: 13.5px;
 }
 .ss-rounds {

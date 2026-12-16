@@ -150,6 +150,10 @@ describe('settings model', () => {
     expect(sanitizePrefs({ workers: 17 }).workers).toBe('auto');
     expect(sanitizePrefs({ workers: 2.5 }).workers).toBe('auto');
     expect(sanitizePrefs({ existingPolicy: 'overwrite' }).existingPolicy).toBe('skip');
+    // The sweet spot: an integer quality (store.ts then keeps only a stop).
+    expect(sanitizePrefs({ sweetSpot: 83 }).sweetSpot).toBe(83);
+    for (const junk of [0, 101, 82.5, '82', Number.NaN])
+      expect(sanitizePrefs({ sweetSpot: junk }).sweetSpot).toBeNull();
     expect(sanitizePrefs('nope')).toEqual(defaultPrefs());
   });
 
@@ -187,7 +191,7 @@ describe('settings store', () => {
 
   it('remembers the sweet spot as a stop quality only; anything else is ignored', () => {
     const doc = (sweetSpot: unknown) => ({ version: 2, settings: {}, prefs: { level: 'simple', sweetSpot } });
-    for (const q of [78, 82, 87, 95, 70, 98]) expect(migrate(doc(q)).prefs.sweetSpot).toBe(q);
+    for (const { quality } of DETAIL_STOPS) expect(migrate(doc(quality)).prefs.sweetSpot).toBe(quality);
     for (const junk of [83, 0, 101, 82.5, '82', null, true, { q: 82 }]) {
       expect(migrate(doc(junk)).prefs.sweetSpot, JSON.stringify(junk)).toBeNull();
     }
@@ -456,14 +460,14 @@ describe('Your sweet spot', () => {
     expect(simpleSweetSpot(d, null)).toBeNull();
     expect(simpleSweetSpot(d, 83)).toBeNull();
     expect(simpleSweetSpot(d, 82)).toEqual({ stop: at(82), preset: null, selected: false });
-    for (const [q, id] of [
-      [78, 'smaller'],
-      [87, 'balanced'],
-      [95, 'extra'],
-    ] as const) {
-      // A preset is never "selected" as the sweet spot: the preset itself is.
-      expect(simpleSweetSpot(applyStop(d, at(q)), q)).toEqual({ stop: at(q), preset: id, selected: false });
-    }
+    DETAIL_STOPS.forEach((stop, i) => {
+      // On its stop it is selected, unless it is a preset: then the preset itself is.
+      expect(simpleSweetSpot(applyStop(d, i), stop.quality)).toEqual({
+        stop: i,
+        preset: stop.preset ?? null,
+        selected: !stop.preset,
+      });
+    });
   });
 
   it('settings on the stop at Optimized speed select it instead of Custom, like a preset; others do not', () => {

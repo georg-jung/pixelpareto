@@ -361,7 +361,7 @@ export const HELP: Record<string, HelpTopic> = {
         'Each round starts at the size you normally view your photos (Fit). Switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. If you’re unsure, zoom in on faces, textures or fine details. You can answer once you have seen both.',
       ),
       p(
-        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your speed, color and photo information, and only the quality level (and its chroma) chosen for you; target quality is off. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
+        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your other settings (speed, progressive mode, color, photo information), and only the quality level (and its chroma) chosen for you; target quality is off. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
       ),
       p(
         'The result is saved as ',

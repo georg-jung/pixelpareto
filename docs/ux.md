@@ -156,10 +156,13 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   position.
 - **Both seen.** The answers stay disabled until both encodes are ready and
   B has been shown once in this round (A shows first). The status line
-  (the one polite live region) says so when the pair is ready: "Round 1: A
-  and B are ready. Showing A; you can answer once you have seen both."
-  While encoding it says "Preparing A and B for round 1 at your speed
-  setting…".
+  (polite) says so when the pair is ready: "Round 1: A and B are ready.
+  Showing A; you can answer once you have seen both." During the round it
+  follows each flip ("Round 1: showing A."), and the first flip to B adds
+  "You can answer now."; at the reveal flips are announced by the stage's
+  own line ("Showing B"). While encoding it says "Preparing A and B for
+  round 1…", with "at your speed setting" when the speed is not the
+  default (Optimized).
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
   stage and the dialog's background (form controls keep their own Space).
@@ -184,7 +187,8 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
 - **Your sweet spot.** Reaching a result remembers the stop's quality in
   the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
   a new comparison overwrites it, "Reset to defaults" forgets it. Simple
-  offers it as described above; in Photographer the hint's name line and
+  offers it as described above (where Simple selects it, the plan's
+  settings line names it too); in Photographer the hint's name line and
   the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
   on that stop.
 - Not in Expert, which has the comparison with all encoder controls.

@@ -11,7 +11,7 @@
  */
 
 import type { Settings } from '../settings/model';
-import { DETAIL_STOPS } from '../settings/presets';
+import { detectSpeed } from '../settings/presets';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
 import { type ComparePhoto, createStage, radioGroup } from './compare-stage';
 import { helpButton, openDialog } from './dialog';
@@ -267,7 +267,9 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.forgetAll();
     // Each round starts at Fit: the size the photographer normally views at.
     stage.resetView();
-    setText(status, `Preparing A and B for round ${spot.rounds.length} at your speed setting…`);
+    // Encoding takes longer at some speeds than at the default: say whose it is.
+    const speed = detectSpeed(deps.settings) === 'optimized' ? '' : ' at your speed setting';
+    setText(status, `Preparing A and B for round ${spot.rounds.length}${speed}…`);
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -334,13 +336,18 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   function setShow(side: Side): void {
     if (!ready) return;
     show = side;
+    const unlock = side === 'b' && !seenB;
     if (side === 'b') seenB = true;
-    setText(stage.announce, `Showing ${side.toUpperCase()}`);
+    // During a round the status line says what shows (and when the answers
+    // unlock); at the reveal the stage's own announcement does.
+    const label = side.toUpperCase();
+    if (spot.result !== null) setText(stage.announce, `Showing ${label}`);
+    else setText(status, `Round ${spot.rounds.length}: showing ${label}.${unlock ? ' You can answer now.' : ''}`);
     sync();
   }
 
   function choose(a: Answer): void {
-    if (!ready) return;
+    if (!ready || !seenB) return;
     spot = answer(spot, a, random);
     if (spot.result === null) {
       void prepare();
@@ -355,12 +362,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     setText(resultName, `${t.name} · ${t.detail}`);
     setText(resultSize, t.vs ? `${t.size} · ${t.vs}` : t.size);
     resultSize.hidden = !t.size;
-    setText(
-      saved,
-      DETAIL_STOPS[result]?.preset
-        ? `Saved as “Your sweet spot”: Simple marks ${t.name} with it.`
-        : 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
-    );
+    setText(saved, t.saved);
     roundList.replaceChildren(...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, bytes[i] ?? [0, 0]))));
     setText(status, `Your sweet spot: ${t.name}${t.size ? `, ${t.size}` : ''}.`);
     sync();

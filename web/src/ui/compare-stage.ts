@@ -492,9 +492,9 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
   const forgetAll = () => {
     for (const l of layers.values()) forget(l, true);
   };
+  /** Fit, centred (without a photo: Fit, so the zoom radios say so). */
   const resetView = () => {
-    if (!img) return;
-    view = clampView(centered(img), img, vp);
+    view = img ? clampView(centered(img), img, vp) : { zoom: 'fit', cx: 0, cy: 0 };
     zoomGroup.sync();
   };
 
@@ -518,6 +518,7 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
       if (size === null) {
         img = null;
         forgetAll();
+        resetView();
         return;
       }
       if (img && img.w === size.w && img.h === size.h) return;

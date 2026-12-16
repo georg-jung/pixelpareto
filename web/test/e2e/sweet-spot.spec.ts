@@ -1,7 +1,8 @@
 /**
  * "Find your sweet spot" with the real WASM encoder: two blind rounds on a
- * small synthetic photo, the reveal, and "Use …" choosing the stop from
- * Simple; switching photos while a round is prepared, and Start over.
+ * small synthetic photo, the reveal, and "Use my sweet spot" choosing the
+ * stop from Simple; switching photos while a round is prepared, Start over;
+ * how Simple shows a remembered sweet spot.
  * Which side shows which stop is fixed by stubbing Math.random.
  */
 
@@ -56,7 +57,12 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await stage.focus();
   await page.keyboard.press('1');
   await expect(dlg.getByRole('radio', { name: '100%' })).toBeChecked();
+  const status = dlg.locator('.cmp-status');
+  await page.keyboard.press('a');
+  await expect(status).toHaveText('Round 1: showing A.');
+  for (const b of await answers.all()) await expect(b).toBeDisabled();
   await page.keyboard.press('b');
+  await expect(status).toHaveText('Round 1: showing B. You can answer now.');
   for (const b of await answers.all()) await expect(b).toBeEnabled();
   await expect(stage).toHaveAttribute('data-show', 'b');
   await expect(dlg.getByRole('radio', { name: 'B' })).toBeChecked();
@@ -109,6 +115,8 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
   await expect(dlg).toBeHidden();
   expect((await stored()).settings).toMatchObject({ quality: 82, chroma: 'auto', targetSsimulacra2: null });
+  // The plan's settings line names it as Simple does.
+  await expect(page.locator('.settings-line')).toHaveText(/^Your sweet spot · Q82 /);
 
   // Simple offers it as a fourth choice, selected, and after a reload too.
   for (const reload of [false, true]) {
@@ -123,6 +131,13 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
     );
     await expect(page.getByRole('radio', { name: 'Custom' })).toBeHidden();
   }
+  // In order of size among the presets.
+  await expect(page.locator('.choices .choice:visible [id$="-n"]')).toHaveText([
+    'Smaller files',
+    'Your sweet spot',
+    'Balanced',
+    'Extra detail',
+  ]);
   // Photographer names the stop after it.
   await setLevel(page, 'Photographer');
   await expect(page.getByRole('slider', { name: 'File size & detail' })).toHaveAttribute(

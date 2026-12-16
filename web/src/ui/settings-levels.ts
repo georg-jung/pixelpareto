@@ -128,12 +128,11 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
             h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
             h('span', { class: 'preset-sum' }, sizeText(mb)),
           ];
-    // Filled in when the remembered sweet spot equals this preset; empty (and not shown) otherwise.
-    const mark = h('span', { class: 'choice-tag' });
-    const tags =
-      variant === 'list'
-        ? [...(p.id === 'balanced' ? [h('span', { class: 'choice-tag' }, 'Recommended')] : []), mark]
-        : [];
+    // Simple only. The mark is filled in when the remembered sweet spot equals
+    // this preset; empty (and not shown) otherwise.
+    const mark = variant === 'list' ? h('span', { class: 'choice-tag' }) : null;
+    const recommended = p.id === 'balanced' && mark ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
+    const tags = [recommended, mark].filter((t) => t !== null);
     return { p, mark, ...entry(p.name, tags, details, () => k.setS(applyPreset(k.st(), p.id))) };
   });
   // The stop "Find your sweet spot" remembered (Simple only): a choice of its
@@ -165,12 +164,10 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
   k.onSync(() => {
     const s = k.st();
     const id = detectPreset(s);
-    const ss = simpleSweetSpot(s, k.pf().sweetSpot);
-    for (const { p, input, mark } of presets) {
-      input.checked = p.id === id;
-      setText(mark, ss?.preset === p.id ? 'Your sweet spot' : '');
-    }
+    for (const { p, input } of presets) input.checked = p.id === id;
     if (!sweet || !custom) return;
+    const ss = simpleSweetSpot(s, k.pf().sweetSpot);
+    for (const { p, mark } of presets) if (mark) setText(mark, ss?.preset === p.id ? 'Your sweet spot' : '');
     const own = ss !== null && ss.preset === null;
     const onSweet = ss?.selected ?? false;
     sweet.label.hidden = !own;

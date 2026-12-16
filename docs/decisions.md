@@ -609,8 +609,8 @@ photos instead of explaining quality numbers (docs/ux.md).
   Fast user then compared JPEGs they would never get.) No SSIMULACRA2:
   the point is the photographer's own judgement.
 - **Both seen, at the usual size.** The answers unlock only after B has
-  been shown once per round (A shows first; the status line says so, the
-  dialog's one polite live region), and every round starts at
+  been shown once per round (A shows first; the status line says so and
+  follows each flip, announcing the unlock), and every round starts at
   Fit with the advice to view at the usual size and zoom in only when
   unsure: the question is what the photographer would notice, not what
   pixel peeping at 200 % finds.

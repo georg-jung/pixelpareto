@@ -127,6 +127,8 @@ export interface ResultText {
   size: string;
   /** "38 % smaller than Balanced"; "" for Balanced and without a typical size. */
   vs: string;
+  /** Where it is saved: offered next to the presets, or a tag on the preset it equals. */
+  saved: string;
 }
 
 /** The result `i` as compared with `settings` (stopSettings): typical sizes only where typicalMb has them. */
@@ -138,5 +140,8 @@ export function resultText(i: number, settings: Settings): ResultText {
     detail: d.preset ? `Quality ${d.quality}` : d.name,
     size: mb === null ? '' : `${sizeText(mb)} per 24 MP photo`,
     vs: mb === null ? '' : vsBalanced(mb),
+    saved: d.preset
+      ? `Saved as “Your sweet spot”: Simple marks ${stopLabel(i)} with it.`
+      : 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
   };
 }

@@ -19,7 +19,7 @@ import {
   type Prefs,
   type Settings,
 } from '../settings/model';
-import { applyStop, DETAIL_STOPS, presetName } from '../settings/presets';
+import { applyStop, DETAIL_STOPS, presetName, simpleSweetSpot } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
@@ -213,7 +213,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   }
 
   function settingsSummary(): string {
-    const name = presetName(settings);
+    // As Simple shows it: the remembered sweet spot instead of Custom where Simple selects it.
+    const name = simpleSweetSpot(settings, prefs.sweetSpot)?.selected ? 'Your sweet spot' : presetName(settings);
     const chroma =
       settings.chroma === 'auto' ? `${chromaLabel(effectiveChroma(settings))} (auto)` : chromaLabel(settings.chroma);
     const t = settings.targetSsimulacra2;
@@ -276,13 +277,14 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         prefs = { ...prefs, sweetSpot: DETAIL_STOPS[stop]?.quality ?? null };
         persist();
         panel.sync();
+        schedule(true); // the plan's settings line may now name it
       },
       use(stop) {
         settings = applyStop(settings, stop);
         persist();
         panel.sync();
         schedule(true);
-        controller.setNotice(`Your sweet spot applied: ${settingsSummary()}.`);
+        controller.setNotice(`Settings from Find your sweet spot applied: ${settingsSummary()}.`);
       },
     });
   }

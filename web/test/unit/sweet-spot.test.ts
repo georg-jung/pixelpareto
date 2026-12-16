@@ -160,6 +160,7 @@ describe('sweet spot reveal', () => {
       detail: 'Quality 87',
       size: '≈3.8 MB per 24 MP photo',
       vs: '',
+      saved: 'Saved as “Your sweet spot”: Simple marks Balanced with it.',
     });
     expect(result(at(78))).toMatchObject({ name: 'Smaller files', size: '≈2.4 MB per 24 MP photo' });
     expect(result(at(78)).vs).toMatch(/^38\s%\ssmaller\sthan\sBalanced$/);
@@ -172,6 +173,7 @@ describe('sweet spot reveal', () => {
       detail: 'Between Smaller files and Balanced',
       size: '',
       vs: '',
+      saved: 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
     });
   });
 });
