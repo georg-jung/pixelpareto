@@ -20,7 +20,7 @@ import {
   sanitizeSettings,
   toWireSettings,
 } from './model';
-import { detectPreset, isLegacyDefault } from './presets';
+import { detectPreset, isLegacyDefault, sweetSpotStop } from './presets';
 
 /** The key keeps its name across document versions; `version` inside says which. */
 export const STORAGE_KEY = 'pixelpareto:settings:v1';
@@ -90,21 +90,24 @@ export function migrate(raw: unknown): Stored {
     // Missing fields meant the defaults of that time.
     const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
     settings.metadata.copyright = copyrightForV1(settings.metadata);
-    return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings) } };
+    return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings), sweetSpot: null } };
   }
   // The current version, or a newer one (best effort: every field is validated on its own).
+  // `sweetSpot` came later within version 2: absent means none.
   if (typeof r.version === 'number' && r.version >= STORAGE_VERSION) {
-    return { settings: sanitizeSettings(r.settings), prefs: sanitizePrefs(r.prefs) };
+    const prefs = sanitizePrefs(r.prefs);
+    if (sweetSpotStop(prefs.sweetSpot) < 0) prefs.sweetSpot = null;
+    return { settings: sanitizeSettings(r.settings), prefs };
   }
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 
 export function serialize(s: Stored): string {
-  const { workers, existingPolicy, recursive, level } = s.prefs;
+  const { workers, existingPolicy, recursive, level, sweetSpot } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: { workers, existingPolicy, recursive, level },
+    prefs: { workers, existingPolicy, recursive, level, sweetSpot },
   });
 }
 

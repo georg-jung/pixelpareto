@@ -32,7 +32,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
       ),
       p(
-        'Sizes are typical values for 24-megapixel photos; the real size depends on the photo (fine texture and noise need more bytes). "Compare quality on one of your photos…" shows the presets on your own picture.',
+        'Sizes are typical values for 24-megapixel photos; the real size depends on the photo (fine texture and noise need more bytes). "Compare quality on one of your photos…" shows the presets on your own picture. After "Find your sweet spot…", Simple also offers "Your sweet spot", or marks the preset it equals.',
       ),
     ],
   },
@@ -358,10 +358,15 @@ export const HELP: Record<string, HelpTopic> = {
         ),
       ),
       p(
-        'Look at one area that matters to you at 100% (skin, foliage, sky, fine text) and switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. Then answer.',
+        'Each round starts at the size you normally view your photos (Fit). Switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. If you’re unsure, zoom in on faces, textures or fine details. You can answer once you have seen both.',
       ),
       p(
-        'At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo. "Use …" chooses that level in the settings (in Photographer, a stop of File size & detail); speed, color and photo information stay as they are. The encodes use Optimized speed and your color and photo information settings.',
+        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your other settings (speed, progressive mode, color, photo information), and only the quality level (and its chroma) chosen for you; target quality is off. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
+      ),
+      p(
+        'The result is saved as ',
+        b('Your sweet spot'),
+        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. "Use my sweet spot" chooses it now (in Photographer, a stop of File size & detail). Only the quality level is stored, nothing about the photo.',
       ),
       p(
         'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',

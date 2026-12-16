@@ -161,6 +161,37 @@ export const DETAIL_STOPS: readonly DetailStop[] = [
   { name: 'Maximum', quality: 98, mb: 10.5 },
 ];
 
+/** "Balanced" for the named stops, "Q82" for the others. */
+export function stopLabel(i: number): string {
+  const d = DETAIL_STOPS[i];
+  if (!d) return '';
+  return d.preset ? d.name : `Q${d.quality}`;
+}
+
+/** Index of the stop at this quality (the remembered sweet spot), or -1 for none or any other value. */
+export function sweetSpotStop(quality: number | null): number {
+  return quality === null ? -1 : DETAIL_STOPS.findIndex((d) => d.quality === quality);
+}
+
+/**
+ * How Simple shows the remembered sweet spot (a stop's quality, or null):
+ * as a choice of its own (`preset` null) or as a mark on the preset it
+ * equals. Like a preset, its own choice is `selected` only at Optimized
+ * speed (balanced effort, standard progressive) on that stop (quality and
+ * effective chroma, target off); other settings show as Custom. Null when
+ * nothing (valid) is remembered.
+ */
+export function simpleSweetSpot(
+  s: Settings,
+  quality: number | null,
+): { stop: number; preset: PresetId | null; selected: boolean } | null {
+  const stop = sweetSpotStop(quality);
+  const d = DETAIL_STOPS[stop];
+  if (!d) return null;
+  const preset = d.preset ?? null;
+  return { stop, preset, selected: preset === null && detectStop(s) === stop && detectSpeed(s) === 'optimized' };
+}
+
 /** "Quality 87 · 4:4:4". */
 export function stopMeta(d: DetailStop): string {
   return `Quality ${d.quality} · ${chromaLabel(resolveChroma('auto', d.quality))}`;

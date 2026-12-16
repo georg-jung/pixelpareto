@@ -124,6 +124,8 @@ export interface Stage {
   refresh(): void;
   /** Drop everything drawn (the next refresh renders again). */
   forgetAll(): void;
+  /** Back to Fit, centred. */
+  resetView(): void;
   destroy(): void;
 }
 
@@ -490,6 +492,11 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
   const forgetAll = () => {
     for (const l of layers.values()) forget(l, true);
   };
+  /** Fit, centred (without a photo: Fit, so the zoom radios say so). */
+  const resetView = () => {
+    view = img ? clampView(centered(img), img, vp) : { zoom: 'fit', cx: 0, cy: 0 };
+    zoomGroup.sync();
+  };
 
   // The owner lays out first (stage.refresh()): its hooks may use the returned stage.
   zoomGroup.sync();
@@ -511,16 +518,17 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
       if (size === null) {
         img = null;
         forgetAll();
+        resetView();
         return;
       }
       if (img && img.w === size.w && img.h === size.h) return;
       img = { ...size };
       measure();
-      view = clampView(centered(img), img, vp);
-      zoomGroup.sync();
+      resetView();
     },
     refresh,
     forgetAll,
+    resetView,
     destroy() {
       destroyed = true;
       ro?.disconnect();

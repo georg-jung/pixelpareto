@@ -344,7 +344,7 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
   expect(await storedDoc(page)).toEqual({
     version: 2,
     settings: { ...old, metadata: { ...old.metadata, copyright: true } },
-    prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: false, level: 'expert' },
+    prefs: { workers: 2, existingPolicy: 'keepBoth', recursive: false, level: 'expert', sweetSpot: null },
   });
 });
 

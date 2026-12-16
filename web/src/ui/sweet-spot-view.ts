@@ -5,34 +5,28 @@
  * Each round encodes both stops in the comparison worker, the smaller
  * first, sets it aside (`keep`, the `kept` layer) and then the larger (the
  * `jpeg` layer), so flipping draws without re-encoding. Which of them is A
- * is random. Nothing about the stops is shown
- * until the reveal. Nothing is written to the folder; "Use …" hands the
- * stop to the settings panel.
+ * is random. Nothing about the stops is shown until the reveal, which
+ * remembers the result as "Your sweet spot". Nothing is written to the
+ * folder; "Use my sweet spot" hands the stop to the settings panel.
  */
 
 import type { Settings } from '../settings/model';
+import { detectSpeed } from '../settings/presets';
 import { type CompareBackend, CompareClient } from '../worker/compare-client';
 import { type ComparePhoto, createStage, radioGroup } from './compare-stage';
 import { helpButton, openDialog } from './dialog';
 import { h, nextId, setAttr, setText } from './dom';
-import {
-  type Answer,
-  answer,
-  resultText,
-  roundText,
-  type SweetSpot,
-  start,
-  stopLabel,
-  stopSettings,
-} from './sweet-spot';
+import { type Answer, answer, resultText, roundText, type SweetSpot, start, stopSettings } from './sweet-spot';
 
 export interface SweetSpotDeps {
   photos: ComparePhoto[];
   /** Index of the photo to open first. */
   start: number;
-  /** The settings panel's settings: metadata, color and AQ of the encodes. */
+  /** The settings panel's settings: everything of the encodes but the stop's quality (stopSettings). */
   settings: Settings;
-  /** "Use …": choose this detail stop in the settings panel. */
+  /** A result was reached: remember the stop as "Your sweet spot". */
+  remember(stop: number): void;
+  /** "Use my sweet spot": choose this detail stop in the settings panel. */
   use(stop: number): void;
 }
 
@@ -55,6 +49,8 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   let show: Side = 'a';
   /** Both encodes of the current round are in the worker. */
   let ready = false;
+  /** B was shown in this round (A shows first): the answers unlock. */
+  let seenB = false;
   /** Bumped per ready pair: what the layers' renders are valid for. */
   let pairGen = 0;
   let backend: CompareBackend = spawn();
@@ -153,7 +149,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     h(
       'p',
       null,
-      'Zoom to 100% on a part that matters to you (skin, foliage, sky, fine text) and switch between A and B. Which would you keep?',
+      'Start at the size you normally view your photos. Switch between A and B. If you’re unsure, zoom in on faces, textures or fine details.',
     ),
     h('div', { class: 'ss-answers', role: 'group', 'aria-label': 'Your answer' }, ...answerBtns),
     h(
@@ -167,7 +163,8 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   const resultName = h('p', { class: 'ss-result-name', dataset: { result: 'name' } });
   const resultSize = h('p', { class: 'ss-result-size mono', dataset: { result: 'size' } });
   const roundList = h('ul', { class: 'ss-rounds' });
-  const useBtn = h('button', { type: 'button', class: 'btn btn-primary' });
+  const saved = h('p', { class: 'ss-saved' });
+  const useBtn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Use my sweet spot');
   const againBtn = h('button', { type: 'button', class: 'btn' }, 'Start over');
   const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Close');
   useBtn.addEventListener('click', () => {
@@ -183,6 +180,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     resultHead,
     resultName,
     resultSize,
+    saved,
     roundList,
     h(
       'p',
@@ -220,7 +218,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     setText(roundHead, `Round ${n} of 2`);
     roundView.hidden = done;
     reveal.hidden = !done;
-    for (const b of answerBtns) b.disabled = !ready;
+    for (const b of answerBtns) b.disabled = !ready || !seenB;
     for (const input of showGroup.inputs) input.disabled = !ready;
     showGroup.sync();
     stage.refresh();
@@ -263,10 +261,15 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       broken = false;
     }
     ready = false;
+    seenB = false;
     errorBox.hidden = true;
     retryBtn.hidden = true;
     stage.forgetAll();
-    setText(status, `Preparing A and B for round ${spot.rounds.length}…`);
+    // Each round starts at Fit: the size the photographer normally views at.
+    stage.resetView();
+    // Encoding takes longer at some speeds than at the default: say whose it is.
+    const speed = detectSpeed(deps.settings) === 'optimized' ? '' : ' at your speed setting';
+    setText(status, `Preparing A and B for round ${spot.rounds.length}${speed}…`);
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -307,7 +310,11 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     pairGen += 1;
     show = 'a';
     stage.setBusy(null);
-    setText(status, `Round ${spot.rounds.length}: A and B are ready. Showing A.`);
+    // The answers are locked until B was shown; the status says so once (no second live region).
+    setText(
+      status,
+      `Round ${spot.rounds.length}: A and B are ready. Showing A; you can answer once you have seen both.`,
+    );
     sync();
   }
 
@@ -329,13 +336,18 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   function setShow(side: Side): void {
     if (!ready) return;
     show = side;
-    showGroup.sync();
-    setText(stage.announce, `Showing ${side.toUpperCase()}`);
-    stage.refresh();
+    const unlock = side === 'b' && !seenB;
+    if (side === 'b') seenB = true;
+    // During a round the status line says what shows (and when the answers
+    // unlock); at the reveal the stage's own announcement does.
+    const label = side.toUpperCase();
+    if (spot.result !== null) setText(stage.announce, `Showing ${label}`);
+    else setText(status, `Round ${spot.rounds.length}: showing ${label}.${unlock ? ' You can answer now.' : ''}`);
+    sync();
   }
 
   function choose(a: Answer): void {
-    if (!ready) return;
+    if (!ready || !seenB) return;
     spot = answer(spot, a, random);
     if (spot.result === null) {
       void prepare();
@@ -345,12 +357,14 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   }
 
   function showResult(result: number): void {
-    const t = resultText(result);
+    deps.remember(result);
+    const t = resultText(result, stopSettings(deps.settings, result));
     setText(resultName, `${t.name} · ${t.detail}`);
     setText(resultSize, t.vs ? `${t.size} · ${t.vs}` : t.size);
+    resultSize.hidden = !t.size;
+    setText(saved, t.saved);
     roundList.replaceChildren(...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, bytes[i] ?? [0, 0]))));
-    setText(useBtn, `Use ${stopLabel(result)}`);
-    setText(status, `Your sweet spot: ${t.name}, ${t.size}.`);
+    setText(status, `Your sweet spot: ${t.name}${t.size ? `, ${t.size}` : ''}.`);
     sync();
     resultHead.focus();
   }
@@ -361,6 +375,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     show = 'a';
     resultName.textContent = '';
     resultSize.textContent = '';
+    saved.textContent = '';
     roundList.replaceChildren();
     void prepare();
   }
