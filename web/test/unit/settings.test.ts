@@ -376,8 +376,8 @@ describe('presets', () => {
     expect(PRESETS.map((p) => sizeText(typicalMb(p.values) as number))).toEqual(['≈2.4 MB', '≈3.8 MB', '≈6.8 MB']);
     // Sizes grow to the right; percentages are derived from the table, rounded.
     expect(DETAIL_STOPS.map((d) => d.mb)).toEqual([...DETAIL_STOPS.map((d) => d.mb)].sort((a, b) => a - b));
-    expect(vsBalanced(2.37)).toBe('38 % smaller than Balanced');
-    expect(vsBalanced(6.79)).toBe('78 % larger than Balanced');
+    expect(vsBalanced(2.37)).toBe('38\u00a0%\u00a0smaller\u00a0than\u00a0Balanced');
+    expect(vsBalanced(6.79)).toBe('78\u00a0%\u00a0larger\u00a0than\u00a0Balanced');
     expect(vsBalanced(3.81)).toBe('');
     // Measured only with balanced effort and standard progressive, on a stop.
     expect(typicalMb({ ...defaultSettings(), effort: 'fast' })).toBeNull();

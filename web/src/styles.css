@@ -1540,6 +1540,13 @@ fieldset {
   min-height: 4lh;
 }
 
+/* Narrow: size and purpose may each wrap once. */
+@media (max-width: 620px) {
+  .detail-hint {
+    min-height: 5lh;
+  }
+}
+
 .hint-line {
   display: block;
 }

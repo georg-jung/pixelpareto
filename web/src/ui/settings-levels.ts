@@ -306,8 +306,7 @@ function detailSection(k: Kit): HTMLElement {
     if (stop) {
       // Typical sizes were measured with balanced effort and standard progressive.
       const mb = typicalMb(s);
-      // The comparison wraps as a whole, never inside.
-      const vs = mb === null ? '' : vsBalanced(mb).replace(/ /g, '\u00a0');
+      const vs = mb === null ? '' : vsBalanced(mb);
       const size = mb === null ? '' : [`${sizeText(mb)} per 24 MP photo`, vs].filter(Boolean).join(' · ');
       range.title = stopMeta(stop);
       range.setAttribute(
@@ -317,6 +316,7 @@ function detailSection(k: Kit): HTMLElement {
           `quality ${stop.quality}`,
           chromaLabel(resolveChroma('auto', stop.quality)),
           mb === null ? '' : `about ${mb.toFixed(1)} MB per 24 MP photo`,
+          vs,
         ]
           .filter(Boolean)
           .join(', '),

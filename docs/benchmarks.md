@@ -268,6 +268,11 @@ balanced effort).
 | Extra detail: Q95 4:4:4 | 87.4 (86.2) | 6.79 | +81 % |
 | Maximum: Q98 4:4:4 | 89.4 (88.2) | 10.50 | +183 % |
 
+The app shows these sizes rounded and derives its "N % smaller/larger than
+Balanced" from the MB column (ratio of medians), so it says −48 %, −38 %,
+−31 %, +18 %, +78 % and +176 %; the column above is the median of each
+photo's own ratio.
+
 - **Chroma** (equal score, per photo): 4:2:0 is 4–5 % smaller below
   SSIMULACRA2 ≈ 79; from 79 to 82 the two are within noise (median −1.2 to
   −0.2 %). Q82 4:4:4 (80.6, 3.13 MB) is a 4:4:4 sweet spot but not a

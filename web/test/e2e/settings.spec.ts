@@ -150,6 +150,9 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   const levels = page.getByRole('group', { name: 'Settings level' });
   await expect(levels.getByRole('radio', { name: 'Simple' })).toBeChecked();
   await expect(page.getByRole('radio', { name: /^Balanced/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Smaller files' })).toHaveAccessibleDescription(
+    /38\s%\ssmaller\sthan\sBalanced/,
+  );
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveCount(0);
   const compare = page.getByRole('button', { name: 'Compare quality on one of your photos…' });
   await expect(compare).toBeDisabled();
@@ -169,7 +172,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   const detail = page.getByRole('slider', { name: 'File size & detail' });
   await expect(detail).toHaveAttribute(
     'aria-valuetext',
-    /^Extra detail, quality 95, 4:4:4, about [\d.]+ MB per 24 MP photo$/,
+    /^Extra detail, quality 95, 4:4:4, about [\d.]+ MB per 24 MP photo, \d+\s%\slarger\sthan\sBalanced$/,
   );
   // The comparison has no-break spaces: it wraps as a whole.
   await expect(detail).toHaveAccessibleDescription(

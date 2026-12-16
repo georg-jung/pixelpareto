@@ -211,7 +211,8 @@ export function sizeText(mb: number): string {
 export function vsBalanced(mb: number): string {
   const balanced = (DETAIL_STOPS.find((d) => d.preset === 'balanced') as DetailStop).mb;
   const pct = Math.round((mb / balanced - 1) * 100);
-  return pct === 0 ? '' : `${Math.abs(pct)} % ${pct < 0 ? 'smaller' : 'larger'} than Balanced`;
+  // No-break spaces: the comparison wraps as a whole, never inside.
+  return pct === 0 ? '' : `${Math.abs(pct)}\u00a0%\u00a0${pct < 0 ? 'smaller' : 'larger'}\u00a0than\u00a0Balanced`;
 }
 
 // ------------------------------------------------------------ speed (Photographer)
