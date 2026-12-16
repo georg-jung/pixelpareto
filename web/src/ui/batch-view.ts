@@ -11,7 +11,7 @@ import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { type Child, h, replace, setAttr, setText } from './dom';
 import * as fmt from './format';
-import { lightroomNote, lightroomSteps } from './lightroom';
+import { openLightroomGuide, presetLink } from './lightroom';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 
@@ -106,6 +106,12 @@ export function batchView(deps: BatchViewDeps): BatchView {
           : '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
+      h(
+        'p',
+        { class: 'drop-privacy' },
+        h('strong', null, 'Your photos never leave this device:'),
+        ' everything runs in your browser, nothing is uploaded.',
+      ),
       frontierFigure(),
     );
     let depth = 0;
@@ -131,14 +137,20 @@ export function batchView(deps: BatchViewDeps): BatchView {
       if (e.dataTransfer && !scanning) deps.handleDrop(e.dataTransfer);
     });
 
-    const guide = h(
-      'section',
-      { class: 'panel guide', 'aria-labelledby': 'guide-h' },
-      h('h2', { class: 'label', id: 'guide-h' }, 'Exporting from Lightroom Classic'),
-      lightroomSteps(),
-      lightroomNote(),
+    const instructions = h(
+      'button',
+      { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
+      'Show detailed instructions',
     );
-    const el = h('div', { class: 'phase phase-empty' }, zone, scanning ? null : guide);
+    instructions.addEventListener('click', openLightroomGuide);
+    const lightroom = h(
+      'section',
+      { class: 'panel lr', 'aria-labelledby': 'lr-h' },
+      h('h2', { class: 'lr-title', id: 'lr-h' }, 'Coming from Lightroom Classic?'),
+      h('p', { class: 'muted' }, 'Export full-resolution, 16-bit sRGB TIFFs.'),
+      h('p', { class: 'lr-actions' }, presetLink('Download export preset'), instructions),
+    );
+    const el = h('div', { class: 'phase phase-empty' }, zone, lightroom);
     return { el, update() {} };
   }
 
@@ -641,7 +653,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       lastSummary = ctrl.summary;
       lastAdapter = ctrl.adapter;
       const view = g.make();
-      const hadFocus = slot.contains(document.activeElement) || (!inPlace && document.activeElement === document.body);
+      const hadFocus =
+        slot.contains(document.activeElement) ||
+        (!inPlace && (document.activeElement === document.body || document.activeElement?.id === 'main'));
       replace(slot, view.el);
       current = { key: g.key, view };
       // A summary rebuilt for a level switch keeps the focus where it is.

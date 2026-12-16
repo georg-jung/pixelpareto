@@ -27,7 +27,8 @@ test('@layout starts, initializes the WASM engine and stays on its own origin', 
   await expect(page.locator('.engine')).toContainText('zenjpeg');
   // Chromium has relaxed SIMD, so it gets that build (web/src/worker/client.ts).
   await expect(page.locator('.engine')).toContainText('relaxed SIMD');
-  await expect(page.getByText('Everything happens on this computer. No image ever leaves it.')).toBeVisible();
+  await expect(page.getByText('Your photos never leave this device:')).toBeVisible();
+  await expect(page.getByText('Everything runs on this device. Your photos never leave it.')).toBeVisible();
   await noHorizontalOverflow(page);
   // The worker script is fetched and started from a blob: URL, so the page CSP applies to it.
   const workerLoads = await page.evaluate(() =>
@@ -39,6 +40,29 @@ test('@layout starts, initializes the WASM engine and stays on its own origin', 
   expect(workerLoads).toContain('fetch');
   expect(errors).toEqual([]);
   expect(foreign).toEqual([]);
+});
+
+test('@layout landing: the Lightroom preset downloads and the instructions open from the page', async ({ page }) => {
+  await gotoApp(page);
+  const section = page.getByRole('region', { name: 'Coming from Lightroom Classic?' });
+  await expect(section).toBeVisible();
+  await expect(section).toContainText('Export full-resolution, 16-bit sRGB TIFFs.');
+  await noHorizontalOverflow(page);
+
+  const preset = section.getByRole('link', { name: 'Download export preset' });
+  await expect(preset).toHaveAttribute('download', 'PixelPareto 16-bit TIFF.lrtemplate');
+  const [download] = await Promise.all([page.waitForEvent('download'), preset.click()]);
+  expect(download.suggestedFilename()).toBe('PixelPareto 16-bit TIFF.lrtemplate');
+  expect(await download.failure()).toBeNull();
+
+  const show = section.getByRole('button', { name: 'Show detailed instructions' });
+  await show.click();
+  const dlg = page.getByRole('dialog', { name: 'Exporting from Lightroom Classic' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole('link', { name: 'download the export preset' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await expect(show).toBeFocused();
 });
 
 test('@layout keyboard: Tab walks the file rows in order across the virtualized window', async ({ page }) => {

@@ -181,6 +181,28 @@ the JPEG looks as good or better (compression smooths noise, which can look
 pleasing); use it to compare settings on the same photo, not to judge a
 photo. It stays off by default.
 
+## Landing page
+
+Before a folder is open (the same at every level):
+
+- **Drop zone**: "Drop a folder of photos here", one sentence on what the
+  app does (16-bit TIFF exports from Lightroom Classic, 8-bit TIFF and PNG
+  → perceptually optimized JPEGs, written next to the originals or, in
+  download mode, downloaded one by one), the Choose folder… button, and
+  directly below it the privacy guarantee in one sentence: "Your photos
+  never leave this device: everything runs in your browser, nothing is
+  uploaded." (no network at runtime, docs/architecture.md). The footer says
+  the same, shorter: "Everything runs on this device. Your photos never
+  leave it."
+- **Coming from Lightroom Classic?** A compact section under the drop
+  zone: "Export full-resolution, 16-bit sRGB TIFFs." and two actions,
+  *Download export preset* (a real link to the `.lrtemplate`, saved from a
+  blob so it also works offline) and *Show detailed instructions*, which
+  opens the same dialog as the header's "Lightroom export guide" button
+  (eight steps; the preset link is repeated in step 3).
+
+Both stay while the folder is read, so they don't disappear and reappear.
+
 ## Results by level
 
 - **Simple / Photographer**: "✓ 40 photos converted", then "120 MB total ·

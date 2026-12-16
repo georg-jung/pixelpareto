@@ -31,7 +31,7 @@ import { h, nextId } from './dom';
 import { fileTable } from './file-table';
 import { footer } from './footer';
 import * as fmt from './format';
-import { lightroomNote, lightroomSteps } from './lightroom';
+import { openLightroomGuide } from './lightroom';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
@@ -338,7 +338,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const engine = h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
   const guideBtn = h(
     'button',
-    { type: 'button', class: 'btn btn-quiet btn-small' },
+    { type: 'button', class: 'btn btn-quiet btn-small', 'aria-haspopup': 'dialog' },
     h(
       'span',
       null,
@@ -347,9 +347,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       'guide',
     ),
   );
-  guideBtn.addEventListener('click', () =>
-    openDialog({ title: 'Exporting from Lightroom Classic', body: [lightroomSteps(), lightroomNote()] }),
-  );
+  guideBtn.addEventListener('click', openLightroomGuide);
 
   const banners = h('div', { class: 'banners' });
   if (!caps.wasm || !caps.simd || !caps.workers) {
@@ -371,12 +369,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         'div',
         { class: 'banner', role: 'note' },
         h('strong', null, 'Download mode. '),
-        'This browser cannot write into folders, so JPEGs are offered for download one by one. Your browser decides where to save them and may ask you to allow multiple downloads. It may call choosing a folder an "upload". Nothing leaves this computer. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
+        'This browser cannot write into folders, so JPEGs are offered for download one by one. Your browser decides where to save them and may ask you to allow multiple downloads. It may call choosing a folder an "upload". Nothing leaves this device. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
       ),
     );
   }
 
-  const main = h('main', { class: 'main', id: 'main' }, batch.el, table.el);
+  const main = h('main', { class: 'main', id: 'main', tabindex: '-1' }, batch.el, table.el);
   const header = h(
     'header',
     { class: 'topbar' },
