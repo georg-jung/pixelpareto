@@ -2,9 +2,10 @@
  * "Find your sweet spot" dialog: the blind A/B rounds of sweet-spot.ts on
  * one photo, in the comparison view's viewer (compare-stage.ts).
  *
- * Each round encodes both stops in the comparison worker, A first, sets it
- * aside (`keep`, the `kept` layer) and then B (the `jpeg` layer), so
- * flipping draws without re-encoding. Nothing about the stops is shown
+ * Each round encodes both stops in the comparison worker, the smaller
+ * first, sets it aside (`keep`, the `kept` layer) and then the larger (the
+ * `jpeg` layer), so flipping draws without re-encoding. Which of them is A
+ * is random. Nothing about the stops is shown
  * until the reveal. Nothing is written to the folder; "Use …" hands the
  * stop to the settings panel.
  */
@@ -20,7 +21,6 @@ import {
   resultText,
   roundText,
   type SweetSpot,
-  sides,
   start,
   stopLabel,
   stopSettings,
@@ -37,9 +37,12 @@ export interface SweetSpotDeps {
 }
 
 type Side = 'a' | 'b';
-/** A is the encode set aside (`kept`), B the current one (`jpeg`). */
-const LAYER = { a: 'kept', b: 'jpeg' } as const;
-type Layer = (typeof LAYER)[Side];
+/**
+ * The smaller stop of a pair is encoded first and set aside (`kept`), the
+ * larger is the current encode (`jpeg`): a fixed order, so the progress bar
+ * says nothing about which side is which.
+ */
+type Layer = 'kept' | 'jpeg';
 
 export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   // Which side shows which stop (the e2e test stubs Math.random).
@@ -55,6 +58,8 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   /** Bumped per ready pair: what the layers' renders are valid for. */
   let pairGen = 0;
   let backend: CompareBackend = spawn();
+  /** The worker may have lost its photo (a failure): the next run starts a fresh one. */
+  let broken = false;
   /** The worker has the photo open. */
   let opened = false;
   /** Bumped by every new run: older runs stop at their next step. */
@@ -67,7 +72,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     label: 'A and B',
     hint: 'Drag or arrow keys: pan · F, 1, 2: fit, 100%, 200% · A, B: show A or B · Space: switch · double-click: 100% at that point',
     keyFor: (l) => (ready ? `${l}${pairGen}` : null),
-    visible: () => [LAYER[show]],
+    visible: () => [layerOf(show)],
     keepDetail: ['kept', 'jpeg'],
     render: (slot, req) => backend.render(slot, req),
     gain: () => 1,
@@ -80,9 +85,16 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       // Renders of a pair that is being replaced may fail; only the current pair counts.
       if (!ready || closed) return;
       const message = `The view could not be drawn: ${r.message}`;
-      // At the reveal the answers are given: say so, but don't encode round 2 again behind it.
-      if (spot.result !== null) showError(message);
-      else fail(message);
+      // At the reveal the answers are given: say so, but don't encode round 2
+      // again behind it; Start over or another photo begins with a fresh worker.
+      if (spot.result !== null) {
+        broken = true;
+        showError(message);
+      } else fail(message);
+    },
+    onDrew() {
+      // A later render at the reveal succeeded: the error is over.
+      if (spot.result !== null) errorBox.hidden = true;
     },
   });
   stage.tagRight.hidden = true;
@@ -155,7 +167,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   const resultName = h('p', { class: 'ss-result-name', dataset: { result: 'name' } });
   const resultSize = h('p', { class: 'ss-result-size mono', dataset: { result: 'size' } });
   const roundList = h('ul', { class: 'ss-rounds' });
-  const useBtn = h('button', { type: 'button', class: 'btn btn-primary', id: 'ss-use' });
+  const useBtn = h('button', { type: 'button', class: 'btn btn-primary' });
   const againBtn = h('button', { type: 'button', class: 'btn' }, 'Start over');
   const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Close');
   useBtn.addEventListener('click', () => {
@@ -225,19 +237,31 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     retryBtn.hidden = false;
     setText(status, '');
     stage.setBusy(null);
-    // The worker may have lost its photo and the encodes (a crash): start a fresh one.
-    backend.terminate();
-    backend = spawn();
-    opened = false;
+    broken = true;
     sync();
+    keepFocus();
   }
 
-  /** Open the photo if needed, then encode A, set it aside, encode B. */
+  /** The layer showing `side` in the current round. */
+  function layerOf(side: Side): Layer {
+    const r = spot.rounds[spot.rounds.length - 1];
+    const pairIndex = side === 'a' ? r?.a : 1 - (r?.a ?? 0);
+    return pairIndex === 0 ? 'kept' : 'jpeg';
+  }
+
+  /** Open the photo if needed, then encode the smaller stop, set it aside, encode the larger. */
   async function prepare(): Promise<void> {
     const n = ++run;
     const stale = () => n !== run || closed;
     const r = spot.rounds[spot.rounds.length - 1];
     if (!r) return;
+    if (broken) {
+      // It may have crashed and lost the photo and the encodes.
+      backend.terminate();
+      backend = spawn();
+      opened = false;
+      broken = false;
+    }
     ready = false;
     errorBox.hidden = true;
     retryBtn.hidden = true;
@@ -264,9 +288,8 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       opened = true;
       stage.setImage({ w: o.value.width, h: o.value.height });
     }
-    const s = sides(r);
     const sizes: Record<number, number> = {};
-    for (const [k, stop] of [s.a, s.b].entries()) {
+    for (const [k, stop] of r.pair.entries()) {
       if (k === 1) {
         const kept = await backend.keep();
         if (stale() || (!kept.ok && kept.cancelled)) return;
@@ -286,20 +309,19 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.setBusy(null);
     setText(status, `Round ${spot.rounds.length}: A and B are ready. Showing A.`);
     sync();
-    keepFocus();
   }
 
   /**
-   * The answer, Start over or Try again button that had focus is now
-   * disabled or hidden: move focus to the stage, so the A and B keys keep
-   * working and Tab continues from there.
+   * The control that had focus (an answer, the Show radios, Start over, Try
+   * again) is now disabled or hidden: move focus to the stage, so the A and
+   * B keys keep working and Tab continues from there.
    */
   function keepFocus(): void {
     const a = document.activeElement;
     const lost =
       !(a instanceof HTMLElement) ||
       !dlg.contains(a) ||
-      (a instanceof HTMLButtonElement && a.disabled) ||
+      ((a instanceof HTMLButtonElement || a instanceof HTMLInputElement) && a.disabled) ||
       a.offsetParent === null;
     if (lost && !closed) stage.el.focus();
   }
@@ -337,6 +359,9 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     spot = start(random);
     bytes = [];
     show = 'a';
+    resultName.textContent = '';
+    resultSize.textContent = '';
+    roundList.replaceChildren();
     void prepare();
   }
 

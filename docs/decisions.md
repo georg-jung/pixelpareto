@@ -583,7 +583,8 @@ photos instead of explaining quality numbers (docs/ux.md).
   consistency, would make it a test the user has to sit through.
 - **Blind.** Which stop is A is random per round (`Math.random`, injected
   in tests); nothing about the stops, not even sizes, shows until the
-  reveal. The reveal then shows which was which, this photo's JPEG sizes,
+  reveal. The pair is always encoded smaller stop first, so the progress
+  bar's timing does not hint at which side is which. The reveal then shows which was which, this photo's JPEG sizes,
   the answers and the result with its typical size and the comparison with
   Balanced from `DETAIL_STOPS`.
 - **Encoded like the stops were measured**: balanced effort, standard

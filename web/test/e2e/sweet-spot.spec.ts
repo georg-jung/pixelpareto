@@ -18,17 +18,25 @@ function overview(page: Page, layer: 'kept' | 'jpeg'): Promise<number[] | null> 
   }, layer);
 }
 
-/** The smaller stop of each pair is A. */
-const smallerIsA = (page: Page) =>
-  page.evaluate(() => {
-    Math.random = () => 0;
-  });
+/** Which side shows the smaller stop of each pair: A with 0, B with 0.99. */
+const fixRandom = (page: Page, value: number) =>
+  page.evaluate((value) => {
+    Math.random = () => value;
+  }, value);
+
+/** The layer on screen: `kept` holds the smaller stop of the pair, `jpeg` the larger. */
+const shownLayer = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('dialog .cmp-layer')]
+      .filter((l) => !l.hidden)
+      .map((l) => l.dataset.layer),
+  );
 
 test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'ss', [{ path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } }]);
   await openFolder(page, 'ss');
-  await smallerIsA(page);
+  await fixRandom(page, 0);
 
   await page.getByRole('button', { name: 'Find your sweet spot…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
@@ -44,6 +52,7 @@ test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ 
   await page.keyboard.press('b');
   await expect(stage).toHaveAttribute('data-show', 'b');
   await expect(dlg.getByRole('radio', { name: 'B' })).toBeChecked();
+  expect(await shownLayer(page)).toEqual(['jpeg']);
   await expect.poll(() => overview(page, 'jpeg').then((p) => p !== null)).toBe(true);
   const a = await overview(page, 'kept');
   expect(a?.length).toBeGreaterThan(0);
@@ -100,7 +109,8 @@ test('switching photos while a round is prepared restarts it; Start over after t
     { path: 'b.tif', tiff: { width: 300, height: 100, seed: 7 } },
   ]);
   await openFolder(page, 'ss2');
-  await smallerIsA(page);
+  // This time the larger stop is A.
+  await fixRandom(page, 0.99);
   await page.getByRole('button', { name: 'Find your sweet spot…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
   // The 2 MP photo is still being encoded when the other one is chosen.
@@ -126,11 +136,14 @@ test('switching photos while a round is prepared restarts it; Start over after t
   await dlg.getByRole('button', { name: 'No visible difference' }).click();
   await expect(dlg).toHaveAttribute('data-state', 'result');
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Smaller files · Quality 78');
+  await expect(dlg.locator('.ss-rounds li').nth(1)).toHaveText(/^Round 2: A was Q82 .*, B was Smaller files /);
 
   await dlg.getByRole('button', { name: 'Start over' }).click();
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   await expect(dlg).toHaveAttribute('data-round', '1');
   await expect(dlg.getByRole('button', { name: 'Prefer A' })).toBeVisible();
+  expect(await shownLayer(page)).toEqual(['jpeg']);
   await page.keyboard.press('b');
   await expect(stage).toHaveAttribute('data-show', 'b');
+  expect(await shownLayer(page)).toEqual(['kept']);
 });

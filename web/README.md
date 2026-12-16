@@ -155,8 +155,9 @@ batch runs.
 "Find your sweet spot…" (sidebar, Simple and Photographer, next to the
 comparison button) runs two blind A/B rounds over the detail stops on one
 photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
-Per round the worker encodes A, sets its decode aside (`keep`, render layer
-`kept`) and encodes B (layer `jpeg`), so flipping only draws. Nothing is
+Per round the worker encodes the smaller stop, sets its decode aside
+(`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
+flipping only draws; which of them is A is random. Nothing is
 measured. The browser test chooses the sides by stubbing `Math.random`
 (0: the smaller stop is A).
 

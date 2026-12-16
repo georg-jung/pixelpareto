@@ -171,7 +171,21 @@ test('Simple: the sidebar button opens the comparison; preset buttons flip betwe
   await gotoApp(page);
   await writeFolder(page, 'presets', [{ path: 'p.tif', tiff: { width: 160, height: 120, seed: 3 } }]);
   await openFolder(page, 'presets');
-  await page.getByRole('button', { name: 'Compare quality on one of your photos…' }).click();
+  await expect(page.getByRole('button', { name: 'Compare quality on one of your photos…' })).toBeEnabled();
+  // The split starts in the middle at the dialog's first layout, before any resize.
+  const [half, split] = await page.evaluate(() => {
+    const open = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Compare quality on one of your photos…',
+    );
+    open?.click();
+    const stage = document.querySelector('dialog .cmp-stage') as HTMLElement;
+    return [
+      Math.round(stage.clientWidth / 2),
+      (document.querySelector('dialog .cmp-split') as HTMLElement).style.transform,
+    ];
+  });
+  expect(half).toBeGreaterThan(100);
+  expect(split).toBe(`translateX(${half}px)`);
   const dlg = page.getByRole('dialog', { name: 'Compare' });
   await ready(dlg, /^Q87 · 4:4:4/);
   const presets = dlg.getByRole('group', { name: 'Presets' });

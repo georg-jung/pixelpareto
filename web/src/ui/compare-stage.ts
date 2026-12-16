@@ -124,7 +124,6 @@ export interface Stage {
   refresh(): void;
   /** Drop everything drawn (the next refresh renders again). */
   forgetAll(): void;
-  setZoom(z: Zoom): void;
   destroy(): void;
 }
 
@@ -230,6 +229,8 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
 
   /** Position everything for the current view (synchronous, cheap). */
   function layout(): void {
+    // Created before the dialog mounts: measure at the first layout with a size.
+    if (vp.w === 1 && vp.h === 1) measure();
     const shown = new Set(deps.visible());
     for (const [name, l] of layers) l.el.hidden = !shown.has(name);
     stage.dataset.zoom = String(view.zoom);
@@ -520,7 +521,6 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
     },
     refresh,
     forgetAll,
-    setZoom: (z) => setZoom(z),
     destroy() {
       destroyed = true;
       ro?.disconnect();
