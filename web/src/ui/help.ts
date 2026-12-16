@@ -361,12 +361,12 @@ export const HELP: Record<string, HelpTopic> = {
         'Each round starts at the size you normally view your photos (Fit). Switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. If you’re unsure, zoom in on faces, textures or fine details. You can answer once you have seen both.',
       ),
       p(
-        'A and B are encoded exactly as a batch would with your current settings (speed, color, photo information), only the quality level differs, so the JPEG you compare is the JPEG you get. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
+        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your speed, color and photo information, and only the quality level (and its chroma) chosen for you; target quality is off. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
       ),
       p(
         'The result is saved as ',
         b('Your sweet spot'),
-        ': Simple offers it next to the presets, or marks the preset it equals; a new comparison replaces it. "Use my sweet spot" chooses it now (in Photographer, a stop of File size & detail). Only the quality level is stored, nothing about the photo.',
+        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. "Use my sweet spot" chooses it now (in Photographer, a stop of File size & detail). Only the quality level is stored, nothing about the photo.',
       ),
       p(
         'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',

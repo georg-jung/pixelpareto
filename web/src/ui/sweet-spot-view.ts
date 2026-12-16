@@ -5,9 +5,9 @@
  * Each round encodes both stops in the comparison worker, the smaller
  * first, sets it aside (`keep`, the `kept` layer) and then the larger (the
  * `jpeg` layer), so flipping draws without re-encoding. Which of them is A
- * is random. Nothing about the stops is shown
- * until the reveal. Nothing is written to the folder; "Use …" hands the
- * stop to the settings panel.
+ * is random. Nothing about the stops is shown until the reveal, which
+ * remembers the result as "Your sweet spot". Nothing is written to the
+ * folder; "Use my sweet spot" hands the stop to the settings panel.
  */
 
 import type { Settings } from '../settings/model';
@@ -22,7 +22,7 @@ export interface SweetSpotDeps {
   photos: ComparePhoto[];
   /** Index of the photo to open first. */
   start: number;
-  /** The settings panel's settings: metadata, color and AQ of the encodes. */
+  /** The settings panel's settings: everything of the encodes but the stop's quality (stopSettings). */
   settings: Settings;
   /** A result was reached: remember the stop as "Your sweet spot". */
   remember(stop: number): void;
@@ -137,8 +137,6 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     { value: 'same', label: 'No visible difference' },
     { value: 'b', label: 'Prefer B' },
   ];
-  // Announced when it appears; empty (not hidden) otherwise, so a live region exists.
-  const lockHint = h('p', { class: 'cmp-note', 'aria-live': 'polite', dataset: { hint: 'lock' } });
   const answerBtns = answers.map(({ value, label }) => {
     const b = h('button', { type: 'button', class: 'btn', dataset: { answer: value } }, label);
     b.addEventListener('click', () => choose(value));
@@ -154,7 +152,6 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       'Start at the size you normally view your photos. Switch between A and B. If you’re unsure, zoom in on faces, textures or fine details.',
     ),
     h('div', { class: 'ss-answers', role: 'group', 'aria-label': 'Your answer' }, ...answerBtns),
-    lockHint,
     h(
       'p',
       { class: 'cmp-note' },
@@ -222,7 +219,6 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     roundView.hidden = done;
     reveal.hidden = !done;
     for (const b of answerBtns) b.disabled = !ready || !seenB;
-    setText(lockHint, ready && !seenB && !done ? 'Look at both A and B to answer.' : '');
     for (const input of showGroup.inputs) input.disabled = !ready;
     showGroup.sync();
     stage.refresh();
@@ -271,7 +267,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.forgetAll();
     // Each round starts at Fit: the size the photographer normally views at.
     stage.resetView();
-    setText(status, `Preparing A and B for round ${spot.rounds.length}…`);
+    setText(status, `Preparing A and B for round ${spot.rounds.length} at your speed setting…`);
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -312,7 +308,11 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     pairGen += 1;
     show = 'a';
     stage.setBusy(null);
-    setText(status, `Round ${spot.rounds.length}: A and B are ready. Showing A.`);
+    // The answers are locked until B was shown; the status says so once (no second live region).
+    setText(
+      status,
+      `Round ${spot.rounds.length}: A and B are ready. Showing A; you can answer once you have seen both.`,
+    );
     sync();
   }
 
@@ -358,7 +358,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     setText(
       saved,
       DETAIL_STOPS[result]?.preset
-        ? `Saved as your sweet spot: Simple marks ${t.name} with it.`
+        ? `Saved as “Your sweet spot”: Simple marks ${t.name} with it.`
         : 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
     );
     roundList.replaceChildren(...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, bytes[i] ?? [0, 0]))));

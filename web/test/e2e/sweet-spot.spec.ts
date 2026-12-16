@@ -7,7 +7,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { gotoApp, openFolder, setLevel, writeFolder } from './helpers';
+import { gotoApp, openFolder, setLevel, setStoredPrefs, writeFolder } from './helpers';
 
 /** RGBA of a layer's overview canvas (null while not drawn). */
 function overview(page: Page, layer: 'kept' | 'jpeg'): Promise<number[] | null> {
@@ -48,7 +48,7 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   const answers = dlg.getByRole('group', { name: 'Your answer' }).getByRole('button');
   await expect(answers).toHaveCount(3);
   for (const b of await answers.all()) await expect(b).toBeDisabled();
-  await expect(dlg.locator('[data-hint="lock"]')).toHaveText('Look at both A and B to answer.');
+  await expect(dlg.locator('.cmp-status')).toHaveText(/you can answer once you have seen both\.$/);
 
   // A and B are two different encodes, flipped with the keys at the same view.
   const stage = dlg.getByRole('group', { name: /^A and B/ });
@@ -58,7 +58,6 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await expect(dlg.getByRole('radio', { name: '100%' })).toBeChecked();
   await page.keyboard.press('b');
   for (const b of await answers.all()) await expect(b).toBeEnabled();
-  await expect(dlg.locator('[data-hint="lock"]')).toHaveText('');
   await expect(stage).toHaveAttribute('data-show', 'b');
   await expect(dlg.getByRole('radio', { name: 'B' })).toBeChecked();
   expect(await shownLayer(page)).toEqual(['jpeg']);
@@ -175,9 +174,33 @@ test('switching photos while a round is prepared restarts it; Start over after t
   await dlg.getByRole('button', { name: 'Start over' }).click();
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
   await expect(dlg).toHaveAttribute('data-round', '1');
-  await expect(dlg.getByRole('button', { name: 'Prefer A' })).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Prefer A' })).toBeDisabled();
   expect(await shownLayer(page)).toEqual(['jpeg']);
   await page.keyboard.press('b');
   await expect(stage).toHaveAttribute('data-show', 'b');
   expect(await shownLayer(page)).toEqual(['kept']);
+});
+
+test('Simple: the sweet spot tags its preset; its own choice is picked like a preset; Reset forgets it', async ({
+  page,
+}) => {
+  await gotoApp(page);
+  const radio = (name: string) => page.getByRole('radio', { name, exact: true });
+  await setStoredPrefs(page, { level: 'simple', sweetSpot: 87 });
+  await expect(radio('Balanced')).toHaveAccessibleDescription(/^Recommended Your sweet spot /);
+  await expect(radio('Extra detail')).not.toHaveAccessibleDescription(/Your sweet spot/);
+  await expect(radio('Your sweet spot')).toHaveCount(0);
+
+  // At Fast speed Q82 is Custom; choosing the sweet spot sets Optimized, like a preset.
+  await setStoredPrefs(page, { level: 'simple', sweetSpot: 82 }, { quality: 82, effort: 'fast' });
+  await expect(radio('Custom')).toBeChecked();
+  await page.locator('.choice').filter({ hasText: 'Your sweet spot' }).click();
+  await expect(radio('Your sweet spot')).toBeChecked();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
+  expect((await stored()).settings).toMatchObject({ quality: 82, effort: 'balanced', progressive: 'standard' });
+
+  await page.getByRole('button', { name: 'Reset to defaults' }).click();
+  await expect(radio('Balanced')).toBeChecked();
+  await expect(page.locator('.choice').filter({ hasText: 'Your sweet spot' })).toBeHidden();
+  expect((await stored()).prefs.sweetSpot).toBeNull();
 });

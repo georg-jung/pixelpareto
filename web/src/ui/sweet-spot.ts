@@ -87,7 +87,7 @@ export function answer(s: SweetSpot, a: Answer, random: Random): SweetSpot {
 }
 
 /**
- * What a stop is compared with: exactly what a batch writes after "Use …"
+ * What a stop is compared with: exactly what a batch writes after "Use my sweet spot"
  * (applyStop: the stop's quality, chroma auto, target off) with everything
  * else from the panel (effort, progressive mode, color, metadata).
  * Measurement is off: it never changes the JPEG.

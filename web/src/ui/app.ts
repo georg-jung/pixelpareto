@@ -312,9 +312,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       }
     },
     reset() {
-      // The level is a view choice and the sweet spot a finding, not settings: they stay.
+      // The level is a view choice, not a setting: it stays. The sweet spot is forgotten.
       settings = defaultSettings();
-      prefs = { ...defaultPrefs(), level: prefs.level, sweetSpot: prefs.sweetSpot };
+      prefs = { ...defaultPrefs(), level: prefs.level };
       persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);

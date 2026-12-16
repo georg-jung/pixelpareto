@@ -217,13 +217,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     recursive: bool(raw.recursive, d.recursive),
     level: oneOf(LEVEL_VALUES, raw.level, d.level),
     // A quality here; store.ts keeps it only if it is a detail stop.
-    sweetSpot:
-      typeof raw.sweetSpot === 'number' &&
-      Number.isInteger(raw.sweetSpot) &&
-      raw.sweetSpot >= MIN_QUALITY &&
-      raw.sweetSpot <= MAX_QUALITY
-        ? raw.sweetSpot
-        : d.sweetSpot,
+    sweetSpot: typeof raw.sweetSpot === 'number' ? raw.sweetSpot : d.sweetSpot,
   };
 }
 

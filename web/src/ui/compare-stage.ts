@@ -492,6 +492,11 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
   const forgetAll = () => {
     for (const l of layers.values()) forget(l, true);
   };
+  const resetView = () => {
+    if (!img) return;
+    view = clampView(centered(img), img, vp);
+    zoomGroup.sync();
+  };
 
   // The owner lays out first (stage.refresh()): its hooks may use the returned stage.
   zoomGroup.sync();
@@ -518,16 +523,11 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
       if (img && img.w === size.w && img.h === size.h) return;
       img = { ...size };
       measure();
-      view = clampView(centered(img), img, vp);
-      zoomGroup.sync();
+      resetView();
     },
     refresh,
     forgetAll,
-    resetView() {
-      if (!img) return;
-      view = clampView(centered(img), img, vp);
-      zoomGroup.sync();
-    },
+    resetView,
     destroy() {
       destroyed = true;
       ro?.disconnect();

@@ -90,10 +90,10 @@ export function slot(name: 'files' | 'note'): HTMLElement {
  */
 export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: string): HTMLElement {
   const name = nextId('preset');
-  // `extra` (the "Recommended" tag) is part of the description too.
-  const entry = (title: string, extra: HTMLElement | null, details: HTMLElement[], onPick?: () => void) => {
+  // `tags` ("Recommended", "Your sweet spot") are part of the description too.
+  const entry = (title: string, tags: HTMLElement[], details: HTMLElement[], onPick?: () => void) => {
     const id = nextId('preset-o');
-    details = extra ? [extra, ...details] : details;
+    details = [...tags, ...details];
     details.forEach((d, i) => {
       d.id = `${id}-d${i}`;
     });
@@ -113,43 +113,48 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     const face = h(
       'span',
       { class: `${cls}-face` },
-      h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), extra),
-      ...details.filter((d) => d !== extra),
+      h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), ...tags),
+      ...details.filter((d) => !tags.includes(d)),
     );
     return { input, label: h('label', { class: cls }, input, face) };
   };
   const presets = PRESETS.map((p) => {
     // Presets are stops measured with their own effort and progressive mode.
     const mb = typicalMb(p.values) as number;
-    const sum = h('span', { class: 'choice-sum' }, p.summary);
     const details =
       variant === 'list'
-        ? [h('span', { class: 'choice-size' }, sizeLine(mb)), sum]
+        ? [h('span', { class: 'choice-size' }, sizeLine(mb)), h('span', { class: 'choice-sum' }, p.summary)]
         : [
             h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
             h('span', { class: 'preset-sum' }, sizeText(mb)),
           ];
-    const tag = variant === 'list' && p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
-    return { p, sum, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
+    // Filled in when the remembered sweet spot equals this preset; empty (and not shown) otherwise.
+    const mark = h('span', { class: 'choice-tag' });
+    const tags =
+      variant === 'list'
+        ? [...(p.id === 'balanced' ? [h('span', { class: 'choice-tag' }, 'Recommended')] : []), mark]
+        : [];
+    return { p, mark, ...entry(p.name, tags, details, () => k.setS(applyPreset(k.st(), p.id))) };
   });
   // The stop "Find your sweet spot" remembered (Simple only): a choice of its
-  // own unless it is one of the presets, which then say so.
+  // own unless it is one of the presets, which then carries a tag.
   const sweetSize = h('span', { class: 'choice-size' });
   const sweet =
     variant === 'list'
       ? entry(
           'Your sweet spot',
-          null,
+          [],
           [sweetSize, h('span', { class: 'choice-sum' }, 'Based on your visual preference.')],
           () => {
+            // Like a preset: the stop at Optimized speed.
             const i = sweetSpotStop(k.pf().sweetSpot);
-            if (i >= 0) k.setS(applyStop(k.st(), i));
+            if (i >= 0) k.setS(applySpeed(applyStop(k.st(), i), 'optimized'));
           },
         )
       : null;
   // Settings that match no choice: a further, checked entry; choosing it changes nothing.
   const customSum = h('span', { class: 'choice-sum' });
-  const custom = variant === 'list' ? entry('Custom', null, [customSum]) : null;
+  const custom = variant === 'list' ? entry('Custom', [], [customSum]) : null;
   const group = h(
     'div',
     { class: variant === 'list' ? 'choices' : 'presets', role: 'radiogroup', 'aria-labelledby': labelledBy },
@@ -161,9 +166,9 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
     const s = k.st();
     const id = detectPreset(s);
     const ss = simpleSweetSpot(s, k.pf().sweetSpot);
-    for (const { p, input, sum } of presets) {
+    for (const { p, input, mark } of presets) {
       input.checked = p.id === id;
-      if (variant === 'list') setText(sum, ss?.preset === p.id ? `${p.summary} Your sweet spot.` : p.summary);
+      setText(mark, ss?.preset === p.id ? 'Your sweet spot' : '');
     }
     if (!sweet || !custom) return;
     const own = ss !== null && ss.preset === null;

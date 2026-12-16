@@ -273,8 +273,9 @@ accepts handles that page script already holds.
   writes nothing, file-row entry and photo switching, a ProPhoto RGB source
   displayed like its sRGB conversion, keyboard zoom/pan/split/modes, axe in
   split and difference views at all three sizes); Find your sweet spot (two
-  blind rounds with keyboard flipping, the reveal, "Use …" from Simple
-  changes the stored settings, axe).
+  blind rounds with keyboard flipping, answers locked until B is seen, the
+  reveal, "Use my sweet spot" changes the stored settings and Simple offers
+  it, the mark on a preset, Reset forgets it, axe).
 
 ## Manual checks (not automatable)
 

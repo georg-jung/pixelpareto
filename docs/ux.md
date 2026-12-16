@@ -22,7 +22,8 @@ position, Reset) changes settings.
 The level control sits at the top of the settings sidebar as a small
 three-way switch: **Simple · Photographer · Expert**. Simple also ends with a
 "Customize settings" link that switches to Photographer. "Reset to
-defaults" resets settings and preferences but keeps the level.
+defaults" resets settings and preferences (forgetting *Your sweet spot*)
+but keeps the level.
 
 ## Simple
 
@@ -44,11 +45,12 @@ Shows only:
   wraps only as a whole.
   After "Find your sweet spot" (below) remembered a stop that is not one of
   the presets, a further choice *Your sweet spot* appears in order of size,
-  with its size line and "Based on your visual preference."; choosing it
-  applies the stop (quality, chroma auto, target off). Settings on that stop
-  (same quality and effective chroma, whatever the speed) select it instead
-  of Custom. A remembered stop that equals a preset adds "Your sweet spot."
-  to that preset's purpose instead.
+  with its size line and "Based on your visual preference."; like a
+  preset, choosing it applies the stop (quality, chroma auto, target off)
+  at Optimized speed (balanced effort, standard progressive), and only
+  settings on that stop at that speed select it instead of Custom. A
+  remembered stop that equals a preset adds a "Your sweet spot" tag to
+  that preset instead (after "Recommended" on Balanced).
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no
@@ -153,8 +155,11 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   answers. Each round starts at Fit; A and B keep the same zoom and
   position.
 - **Both seen.** The answers stay disabled until both encodes are ready and
-  B has been shown once in this round (A shows first); meanwhile "Look at
-  both A and B to answer." is shown and announced politely.
+  B has been shown once in this round (A shows first). The status line
+  (the one polite live region) says so when the pair is ready: "Round 1: A
+  and B are ready. Showing A; you can answer once you have seen both."
+  While encoding it says "Preparing A and B for round 1 at your speed
+  setting…".
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
   stage and the dialog's background (form controls keep their own Space).
@@ -167,8 +172,8 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   size per 24 MP photo and "N % smaller/larger than Balanced" (only with
   the speed and progressive mode those sizes were measured with; otherwise
   just this photo's sizes below), where it is saved ("Saved as “Your sweet
-  spot”: Simple offers it next to the presets." or, for a preset, "Simple
-  marks Balanced with it."), and per
+  spot”: Simple offers it next to the presets." or, for a preset, "Saved as
+  “Your sweet spot”: Simple marks Balanced with it."), and per
   round which side was which with this photo's JPEG sizes and the answer
   ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You preferred
   A."). One line: "A judgement on one photo. Trying a few different ones
@@ -178,7 +183,7 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   result is announced (status line) and focus moves to its heading.
 - **Your sweet spot.** Reaching a result remembers the stop's quality in
   the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
-  a new comparison overwrites it, Reset keeps it (like the level). Simple
+  a new comparison overwrites it, "Reset to defaults" forgets it. Simple
   offers it as described above; in Photographer the hint's name line and
   the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
   on that stop.

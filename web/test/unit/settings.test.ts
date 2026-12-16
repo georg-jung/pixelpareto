@@ -466,12 +466,17 @@ describe('Your sweet spot', () => {
     }
   });
 
-  it('settings on the stop select it instead of Custom, whatever the speed; others do not', () => {
+  it('settings on the stop at Optimized speed select it instead of Custom, like a preset; others do not', () => {
     const d = defaultSettings();
     const on = applyStop(d, at(82));
     expect(detectPreset(on)).toBe('custom');
     expect(simpleSweetSpot(on, 82)?.selected).toBe(true);
-    expect(simpleSweetSpot({ ...on, effort: 'fast', progressive: 'search' }, 82)?.selected).toBe(true);
+    // Other speeds are Custom, as they are for the presets.
+    expect(simpleSweetSpot({ ...on, effort: 'fast' }, 82)?.selected).toBe(false);
+    expect(simpleSweetSpot({ ...on, progressive: 'search' }, 82)?.selected).toBe(false);
+    // Choosing it in Simple (stop, then Optimized) selects it from any speed.
+    const fast = { ...d, effort: 'fast' as const, progressive: 'search' as const };
+    expect(simpleSweetSpot(applySpeed(applyStop(fast, at(82)), 'optimized'), 82)?.selected).toBe(true);
     // Chroma resolved as the stop would: Q82 4:2:0 is the stop, Q82 4:4:4 is not.
     expect(simpleSweetSpot({ ...on, chroma: '420' }, 82)?.selected).toBe(true);
     expect(simpleSweetSpot({ ...on, chroma: '444' }, 82)?.selected).toBe(false);

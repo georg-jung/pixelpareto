@@ -176,9 +176,10 @@ export function sweetSpotStop(quality: number | null): number {
 /**
  * How Simple shows the remembered sweet spot (a stop's quality, or null):
  * as a choice of its own (`preset` null) or as a mark on the preset it
- * equals; `selected` when the settings are on that stop (quality and
- * effective chroma, target off) and match no preset, so they show as it
- * rather than as Custom. Null when nothing (valid) is remembered.
+ * equals. Like a preset, its own choice is `selected` only at Optimized
+ * speed (balanced effort, standard progressive) on that stop (quality and
+ * effective chroma, target off); other settings show as Custom. Null when
+ * nothing (valid) is remembered.
  */
 export function simpleSweetSpot(
   s: Settings,
@@ -188,7 +189,7 @@ export function simpleSweetSpot(
   const d = DETAIL_STOPS[stop];
   if (!d) return null;
   const preset = d.preset ?? null;
-  return { stop, preset, selected: preset === null && detectPreset(s) === 'custom' && detectStop(s) === stop };
+  return { stop, preset, selected: preset === null && detectStop(s) === stop && detectSpeed(s) === 'optimized' };
 }
 
 /** "Quality 87 · 4:4:4". */

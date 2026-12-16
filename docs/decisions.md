@@ -564,12 +564,12 @@ there. The 4:4:4 sweep (up to Q98) reaches 82 on all 12. That is about
 which photos can be compared, not a score every photo reaches at Balanced:
 Q87 4:4:4 itself scores a median of 82.3 (P10 80.5), and it is a measured
 point on every photo. A 1.2 % gain on two thirds of the set does not
-justify a different default, so Q87 4:4:4 stays. Fast would encode ~4× faster natively, but making it the
-Simple default would mean a different quality number per level for the
-same "Balanced", and file size ranks above speed here; revisit when zenjpeg's
-faster trellis (the fork's SIMD work) is available, which narrows the gap.
-The smaller stops stay 4:2:0 (4–5 % smaller than 4:4:4 below SSIMULACRA2
-≈ 79).
+justify a different default, so Q87 4:4:4 stays. Fast would encode ~4×
+faster natively, but making it the Simple default would mean a different
+quality number per level for the same "Balanced", and file size ranks
+above speed here; revisit when zenjpeg's faster trellis (the fork's SIMD
+work) is available, which narrows the gap. The smaller stops stay 4:2:0
+(4–5 % smaller than 4:4:4 below SSIMULACRA2 ≈ 79).
 
 ## 19. Find your sweet spot: blind A/B over the size & detail stops
 
@@ -609,18 +609,23 @@ photos instead of explaining quality numbers (docs/ux.md).
   Fast user then compared JPEGs they would never get.) No SSIMULACRA2:
   the point is the photographer's own judgement.
 - **Both seen, at the usual size.** The answers unlock only after B has
-  been shown once per round (A shows first), and every round starts at
+  been shown once per round (A shows first; the status line says so, the
+  dialog's one polite live region), and every round starts at
   Fit with the advice to view at the usual size and zoom in only when
   unsure: the question is what the photographer would notice, not what
   pixel peeping at 200 % finds.
 - **"Your sweet spot" is remembered** as one preference, the stop's
   quality (`prefs.sweetSpot` in the same storage document, version 2:
   absent in older documents means none, values that are not a stop are
-  ignored). Simple offers it as a fourth choice, or marks the preset it
-  equals; settings on that stop (quality and effective chroma) show as
-  it rather than Custom, and Photographer names it on the slider. A new
-  comparison overwrites it; there is no separate forget, and Reset keeps
-  it like the level (it is a finding, not a setting).
+  ignored). Simple offers it as a fourth choice, or tags the preset it
+  equals; Photographer names it on the slider. In Simple it behaves like
+  a preset: choosing it applies the stop at Optimized speed (balanced
+  effort, standard progressive), and only settings on that stop at that
+  speed show as it rather than Custom, since the presets match only at
+  their speed too. "Use my sweet spot" in the dialog applies just the
+  stop, keeping the speed that was compared. A new comparison overwrites
+  it and "Reset to defaults" forgets it, like the other preferences;
+  there is no separate forget.
 - **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
   renders in the comparison worker) is shared with the comparison view
   (`compare-stage.ts`). To flip without re-encoding the worker keeps two

@@ -1448,6 +1448,11 @@ fieldset {
   color: var(--accent);
 }
 
+/* The sweet-spot mark is empty on the other presets. */
+.choice-tag:empty {
+  display: none;
+}
+
 /* Size, then the comparison with Balanced in parentheses. */
 .choice-size {
   font-size: 12.5px;
