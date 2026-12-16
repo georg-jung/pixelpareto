@@ -124,6 +124,8 @@ export interface Stage {
   refresh(): void;
   /** Drop everything drawn (the next refresh renders again). */
   forgetAll(): void;
+  /** Back to Fit, centred. */
+  resetView(): void;
   destroy(): void;
 }
 
@@ -521,6 +523,11 @@ export function createStage<L extends RenderLayer>(deps: StageDeps<L>): Stage {
     },
     refresh,
     forgetAll,
+    resetView() {
+      if (!img) return;
+      view = clampView(centered(img), img, vp);
+      zoomGroup.sync();
+    },
     destroy() {
       destroyed = true;
       ro?.disconnect();

@@ -278,9 +278,13 @@ photo's own ratio.
   −0.2 %). Q82 4:4:4 (80.6, 3.13 MB) is a 4:4:4 sweet spot but not a
   "smaller" point: Q82 4:2:0 reaches 78.2 about 5 % cheaper.
 - **Around Balanced** (SSIMULACRA2 ≈ 82) all families are within ≈2 %:
-  balanced 4:2:0 needs Q≈89 (−1.2 % size, but only 8 of 12 photos reach
-  82), balanced 4:4:4 Q≈86.2, fast 4:4:4 Q≈88 (+2 %). Q87 4:4:4 covers all
-  photos.
+  balanced 4:2:0 needs Q≈89 (−1.2 % size), balanced 4:4:4 Q≈86.2, fast
+  4:4:4 Q≈88 (+2 %). Sizes at a score are interpolated per photo along
+  each family's quality sweep. The 4:2:0 sweep ends at Q90, and on 4 of
+  the 12 photos even Q90 4:2:0 stays below 82, so the 4:2:0 figure covers
+  only 8 photos; the 4:4:4 sweep (up to Q98) reaches 82 on all 12. This
+  says which photos can be compared, not that every photo scores ≥ 82 at
+  Balanced: Q87 4:4:4 has a median of 82.3 and a P10 of 80.5.
 - **Fast vs balanced** at equal score: +1.5 % size at Q87 4:4:4 (P10..P90
   +0.7..+3.0 %), +2.6..+5.2 % at 4:2:0. Fast needs Q≈88.3 to match
   balanced Q87. Natively fast encodes in about 0.24× the time at Q85–87

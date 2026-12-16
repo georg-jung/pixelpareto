@@ -7,7 +7,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { gotoApp, openFolder, writeFolder } from './helpers';
+import { gotoApp, openFolder, setLevel, writeFolder } from './helpers';
 
 /** RGBA of a layer's overview canvas (null while not drawn). */
 function overview(page: Page, layer: 'kept' | 'jpeg'): Promise<number[] | null> {
@@ -32,7 +32,7 @@ const shownLayer = (page: Page) =>
       .map((l) => l.dataset.layer),
   );
 
-test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ page }) => {
+test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple then offers', async ({ page }) => {
   await gotoApp(page);
   await writeFolder(page, 'ss', [{ path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } }]);
   await openFolder(page, 'ss');
@@ -44,12 +44,21 @@ test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ 
   await expect(dlg).toHaveAttribute('data-round', '1');
   // Nothing tells which side is which.
   await expect(dlg.getByText(/Q8\d|Balanced|KB|MB/)).toHaveCount(0);
+  // The answers wait until both were seen (A shows first).
+  const answers = dlg.getByRole('group', { name: 'Your answer' }).getByRole('button');
+  await expect(answers).toHaveCount(3);
+  for (const b of await answers.all()) await expect(b).toBeDisabled();
+  await expect(dlg.locator('[data-hint="lock"]')).toHaveText('Look at both A and B to answer.');
 
   // A and B are two different encodes, flipped with the keys at the same view.
   const stage = dlg.getByRole('group', { name: /^A and B/ });
   await expect.poll(() => overview(page, 'kept').then((p) => p !== null)).toBe(true);
   await stage.focus();
+  await page.keyboard.press('1');
+  await expect(dlg.getByRole('radio', { name: '100%' })).toBeChecked();
   await page.keyboard.press('b');
+  for (const b of await answers.all()) await expect(b).toBeEnabled();
+  await expect(dlg.locator('[data-hint="lock"]')).toHaveText('');
   await expect(stage).toHaveAttribute('data-show', 'b');
   await expect(dlg.getByRole('radio', { name: 'B' })).toBeChecked();
   expect(await shownLayer(page)).toEqual(['jpeg']);
@@ -67,10 +76,13 @@ test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ 
   const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
 
-  // Round 1: B (Balanced) preferred → Balanced vs. Extra detail; B (Q95) preferred → Extra detail.
-  await dlg.getByRole('button', { name: 'Prefer B' }).click();
+  // Round 1: A (Q82) preferred → Smaller files vs. Q82; B (Q82) preferred → Q82.
+  await dlg.getByRole('button', { name: 'Prefer A' }).click();
   await expect(dlg).toHaveAttribute('data-round', '2');
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  // Each round starts at Fit, locked again until B is seen.
+  await expect(dlg.getByRole('radio', { name: 'Fit' })).toBeChecked();
+  await expect(dlg.getByRole('button', { name: 'Prefer B' })).toBeDisabled();
   // Focus left the disabled answer for the stage: the keys still work.
   await page.keyboard.press('b');
   await expect(stage).toHaveAttribute('data-show', 'b');
@@ -80,26 +92,45 @@ test('@layout two blind rounds, the reveal, and Use applies the stop', async ({ 
   const rounds = dlg.locator('.ss-rounds li');
   await expect(rounds).toHaveCount(2);
   await expect(rounds.nth(0)).toHaveText(
-    /^Round 1: A was Q82 \([\d.]+ KB\), B was Balanced \([\d.]+ KB\)\. You preferred B\.$/,
+    /^Round 1: A was Q82 \([\d.]+ KB\), B was Balanced \([\d.]+ KB\)\. You preferred A\.$/,
   );
   await expect(rounds.nth(1)).toHaveText(
-    /^Round 2: A was Balanced \([\d.]+ KB\), B was Extra detail \([\d.]+ KB\)\. You preferred B\.$/,
+    /^Round 2: A was Smaller files \([\d.]+ KB\), B was Q82 \([\d.]+ KB\)\. You preferred B\.$/,
   );
-  await expect(dlg.locator('[data-result="name"]')).toHaveText('Extra detail · Quality 95');
+  await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
   await expect(dlg.locator('[data-result="size"]')).toHaveText(
-    /^≈6\.8 MB per 24 MP photo · 78\s%\slarger\sthan\sBalanced$/,
+    /^≈2\.6 MB per 24 MP photo · 31\s%\ssmaller\sthan\sBalanced$/,
   );
-  await expect(dlg.locator('.cmp-status')).toHaveText(/^Your sweet spot: Extra detail, ≈6\.8 MB per 24 MP photo\.$/);
+  await expect(dlg.locator('.cmp-status')).toHaveText(/^Your sweet spot: Q82, ≈2\.6 MB per 24 MP photo\.$/);
+  await expect(dlg.locator('.ss-saved')).toContainText('Your sweet spot');
 
-  await dlg.getByRole('button', { name: 'Use Extra detail' }).click();
+  // Remembered as soon as the result is shown; "Use my sweet spot" applies it.
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
+  expect((await stored()).prefs.sweetSpot).toBe(82);
+  await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
   await expect(dlg).toBeHidden();
-  const s = await page.evaluate(() =>
-    (
-      window as unknown as { __pixelparetoTest: { getSettings(): Record<string, unknown> } }
-    ).__pixelparetoTest.getSettings(),
+  expect((await stored()).settings).toMatchObject({ quality: 82, chroma: 'auto', targetSsimulacra2: null });
+
+  // Simple offers it as a fourth choice, selected, and after a reload too.
+  for (const reload of [false, true]) {
+    if (reload) {
+      await page.reload();
+      await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
+    }
+    const choice = page.getByRole('radio', { name: 'Your sweet spot' });
+    await expect(choice).toBeChecked();
+    await expect(choice).toHaveAccessibleDescription(
+      /^≈2\.6 MB \(31\s%\ssmaller\sthan\sBalanced\) Based on your visual preference\.$/,
+    );
+    await expect(page.getByRole('radio', { name: 'Custom' })).toBeHidden();
+  }
+  // Photographer names the stop after it.
+  await setLevel(page, 'Photographer');
+  await expect(page.getByRole('slider', { name: 'File size & detail' })).toHaveAttribute(
+    'aria-valuetext',
+    /^Your sweet spot · Q82, quality 82, 4:2:0, about 2\.6 MB per 24 MP photo/,
   );
-  expect(s).toMatchObject({ quality: 95, chroma: 'auto', targetSsimulacra2: null });
-  await expect(page.getByRole('radio', { name: 'Extra detail' })).toBeChecked();
+  await expect(page.locator('.detail-hint .hint-line').first()).toHaveText('Your sweet spot · Q82');
 });
 
 test('switching photos while a round is prepared restarts it; Start over after the reveal', async ({ page }) => {
@@ -131,8 +162,11 @@ test('switching photos while a round is prepared restarts it; Start over after t
       .toBe(3);
   }
 
+  await stage.focus();
+  await page.keyboard.press('b');
   await dlg.getByRole('button', { name: 'No visible difference' }).click();
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await page.keyboard.press('b');
   await dlg.getByRole('button', { name: 'No visible difference' }).click();
   await expect(dlg).toHaveAttribute('data-state', 'result');
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Smaller files · Quality 78');

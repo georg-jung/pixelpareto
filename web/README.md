@@ -102,7 +102,8 @@ test/
    again" makes a new plan that has to be started explicitly.
 
 Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
-`{version: 2, settings, prefs}` (`prefs.level` is the sidebar level) and
+`{version: 2, settings, prefs}` (`prefs.level` is the sidebar level,
+`prefs.sweetSpot` the quality "Find your sweet spot" last chose, or null) and
 validated field by field on load (a newer version too, best effort);
 version-1 documents are migrated with their settings unchanged, missing
 fields taking the defaults of that time (`settings/store.ts`,
@@ -157,8 +158,11 @@ comparison button) runs two blind A/B rounds over the detail stops on one
 photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
 Per round the worker encodes the smaller stop, sets its decode aside
 (`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
-flipping only draws; which of them is A is random. Nothing is
-measured. The browser test chooses the sides by stubbing `Math.random`
+flipping only draws; which of them is A is random. The candidates use the
+panel's settings with only the stop's quality and chroma (what "Use my
+sweet spot" then writes). Nothing is measured. The answers unlock once B
+was shown. The result is remembered as "Your sweet spot" (Simple's fourth
+choice). The browser test chooses the sides by stubbing `Math.random`
 (0: the smaller stop is A).
 
 ## File safety

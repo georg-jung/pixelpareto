@@ -42,6 +42,13 @@ Shows only:
   purpose are its description. Size and comparison share a line, the
   comparison in parentheses ("≈2.4 MB (38 % smaller than Balanced)"); it
   wraps only as a whole.
+  After "Find your sweet spot" (below) remembered a stop that is not one of
+  the presets, a further choice *Your sweet spot* appears in order of size,
+  with its size line and "Based on your visual preference."; choosing it
+  applies the stop (quality, chroma auto, target off). Settings on that stop
+  (same quality and effective chroma, whatever the speed) select it instead
+  of Custom. A remembered stop that equals a preset adds "Your sweet spot."
+  to that preset's purpose instead.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no
@@ -135,13 +142,19 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   Balanced leads to round 2 with Balanced and Extra detail (Q95); anything
   else to Smaller files (Q78) and Q82, again in random order. Round 2's
   result is the larger stop only if it was preferred, otherwise the smaller.
-  All encodes use Optimized speed (balanced effort), standard progressive,
-  chroma auto, and the panel's color and photo information.
+  Each candidate is encoded exactly as a batch would after choosing it:
+  the panel's settings (speed, progressive mode, color, photo information)
+  with the stop's quality and chroma auto, target mode and measurement off.
+  What is compared is what "Use my sweet spot" then writes.
 - **Blind.** During the rounds nothing shows quality, chroma, sizes or
-  scores; the side panel shows "Round N of 2", what to do ("Zoom to 100% on
-  a part that matters to you … switch between A and B. Which would you
-  keep?") and the three answers, disabled until both encodes are ready. A
-  and B keep the same zoom and position.
+  scores; the side panel shows "Round N of 2", what to do ("Start at the
+  size you normally view your photos. Switch between A and B. If you're
+  unsure, zoom in on faces, textures or fine details.") and the three
+  answers. Each round starts at Fit; A and B keep the same zoom and
+  position.
+- **Both seen.** The answers stay disabled until both encodes are ready and
+  B has been shown once in this round (A shows first); meanwhile "Look at
+  both A and B to answer." is shown and announced politely.
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
   stage and the dialog's background (form controls keep their own Space).
@@ -151,16 +164,24 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   keep working.
 - **Reveal.** "Your sweet spot", the stop ("Extra detail · Quality 95";
   unnamed stops "Q82 · Between Smaller files and Balanced"), its typical
-  size per 24 MP photo and "N % smaller/larger than Balanced", and per
+  size per 24 MP photo and "N % smaller/larger than Balanced" (only with
+  the speed and progressive mode those sizes were measured with; otherwise
+  just this photo's sizes below), where it is saved ("Saved as “Your sweet
+  spot”: Simple offers it next to the presets." or, for a preset, "Simple
+  marks Balanced with it."), and per
   round which side was which with this photo's JPEG sizes and the answer
   ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You preferred
   A."). One line: "A judgement on one photo. Trying a few different ones
-  (portraits, foliage, night scenes, fine text) helps." Buttons: "Use
-  <stop>" (the slider's applyStop: quality and chroma auto, target mode
-  off; speed and everything else stay), "Start over", "Close". From Simple
-  a stop that is not a preset shows as Custom there (and as that stop in
-  Photographer). The result is announced (status line) and focus moves to
-  its heading.
+  (portraits, foliage, night scenes, fine text) helps." Buttons: "Use my
+  sweet spot" (the slider's applyStop: quality and chroma auto, target
+  mode off; speed and everything else stay), "Start over", "Close". The
+  result is announced (status line) and focus moves to its heading.
+- **Your sweet spot.** Reaching a result remembers the stop's quality in
+  the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
+  a new comparison overwrites it, Reset keeps it (like the level). Simple
+  offers it as described above; in Photographer the hint's name line and
+  the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
+  on that stop.
 - Not in Expert, which has the comparison with all encoder controls.
 
 ## Expert

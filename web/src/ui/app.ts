@@ -19,7 +19,7 @@ import {
   type Prefs,
   type Settings,
 } from '../settings/model';
-import { applyStop, presetName } from '../settings/presets';
+import { applyStop, DETAIL_STOPS, presetName } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
 import { batchView } from './batch-view';
@@ -271,6 +271,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openSweetSpot({
       ...p,
       settings,
+      remember(stop) {
+        // Only the stop's quality is stored (no file or folder names).
+        prefs = { ...prefs, sweetSpot: DETAIL_STOPS[stop]?.quality ?? null };
+        persist();
+        panel.sync();
+      },
       use(stop) {
         settings = applyStop(settings, stop);
         persist();
@@ -306,9 +312,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       }
     },
     reset() {
-      // The level is a view choice, not a setting: it stays.
+      // The level is a view choice and the sweet spot a finding, not settings: they stay.
       settings = defaultSettings();
-      prefs = { ...defaultPrefs(), level: prefs.level };
+      prefs = { ...defaultPrefs(), level: prefs.level, sweetSpot: prefs.sweetSpot };
       persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);

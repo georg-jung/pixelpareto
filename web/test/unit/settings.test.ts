@@ -29,8 +29,11 @@ import {
   PRESETS,
   presetMeta,
   SPEEDS,
+  simpleSweetSpot,
   sizeText,
+  stopLabel,
   stopMeta,
+  sweetSpotStop,
   typicalMb,
   vsBalanced,
 } from '../../src/settings/presets';
@@ -140,6 +143,7 @@ describe('settings model', () => {
       existingPolicy: 'replace',
       recursive: true,
       level: 'photographer',
+      sweetSpot: null,
     });
     expect(sanitizePrefs({ level: 'guru' }).level).toBe('simple');
     expect(sanitizePrefs({ workers: 0 }).workers).toBe('auto');
@@ -160,7 +164,7 @@ describe('settings model', () => {
 
 describe('settings store', () => {
   it.each(['replace', 'keepBoth', 'skip'] as const)('stores and restores %s', (existingPolicy) => {
-    const prefs = { workers: 3, existingPolicy, recursive: true, level: 'expert' as const };
+    const prefs = { workers: 3, existingPolicy, recursive: true, level: 'expert' as const, sweetSpot: null };
     const text = serialize({ settings: defaultSettings(), prefs });
     expect(JSON.parse(text).prefs).toEqual(prefs);
     expect(parseStored(text).prefs).toEqual(prefs);
@@ -169,10 +173,31 @@ describe('settings store', () => {
   it('round-trips through storage', () => {
     const st = new MemStorage();
     const settings = { ...defaultSettings(), quality: 77, metadata: { ...defaultSettings().metadata, location: true } };
-    const prefs = { workers: 3, existingPolicy: 'keepBoth' as const, recursive: true, level: 'photographer' as const };
+    const prefs = {
+      workers: 3,
+      existingPolicy: 'keepBoth' as const,
+      recursive: true,
+      level: 'photographer' as const,
+      sweetSpot: 82,
+    };
     save({ settings, prefs }, st);
     expect(JSON.parse(st.getItem(STORAGE_KEY) ?? '')).toMatchObject({ version: 2, prefs: { level: 'photographer' } });
     expect(load(st)).toEqual({ settings, prefs });
+  });
+
+  it('remembers the sweet spot as a stop quality only; anything else is ignored', () => {
+    const doc = (sweetSpot: unknown) => ({ version: 2, settings: {}, prefs: { level: 'simple', sweetSpot } });
+    for (const q of [78, 82, 87, 95, 70, 98]) expect(migrate(doc(q)).prefs.sweetSpot).toBe(q);
+    for (const junk of [83, 0, 101, 82.5, '82', null, true, { q: 82 }]) {
+      expect(migrate(doc(junk)).prefs.sweetSpot, JSON.stringify(junk)).toBeNull();
+    }
+    // Documents from before the sweet spot (same version) and version 1 have none.
+    expect(migrate({ version: 2, settings: {}, prefs: { level: 'expert' } }).prefs.sweetSpot).toBeNull();
+    expect(migrate({ version: 1, settings: {}, prefs: { sweetSpot: 82 } }).prefs.sweetSpot).toBeNull();
+    // Only the number is stored.
+    const text = serialize({ settings: defaultSettings(), prefs: { ...defaultPrefs(), sweetSpot: 82 } });
+    expect(JSON.parse(text).prefs).toEqual({ ...defaultPrefs(), sweetSpot: 82 });
+    expect(parseStored(text).prefs.sweetSpot).toBe(82);
   });
 
   it('invalid JSON, unknown versions and wrong shapes give defaults; newer versions are read field by field', () => {
@@ -289,7 +314,13 @@ describe('migration from version 1', () => {
     for (const settings of cases) {
       const doc = v1(settings, { existingPolicy: 'replace', workers: 3, recursive: true });
       const m = migrate(JSON.parse(JSON.stringify(doc)));
-      expect(m.prefs).toEqual({ workers: 3, existingPolicy: 'replace', recursive: true, level: 'expert' });
+      expect(m.prefs).toEqual({
+        workers: 3,
+        existingPolicy: 'replace',
+        recursive: true,
+        level: 'expert',
+        sweetSpot: null,
+      });
       expect(m.settings).toEqual(migrated(doc));
     }
   });
@@ -406,6 +437,47 @@ describe('presets', () => {
     expect(describeEncoder({ ...defaultSettings(), targetSsimulacra2: 80, progressive: 'search' })).toBe(
       'target SSIMULACRA2 80 · 4:4:4 · scan search',
     );
+  });
+});
+
+describe('Your sweet spot', () => {
+  const at = (q: number) => DETAIL_STOPS.findIndex((d) => d.quality === q);
+
+  it('is a stop by quality; anything else is none', () => {
+    expect(sweetSpotStop(82)).toBe(at(82));
+    expect(sweetSpotStop(83)).toBe(-1);
+    expect(sweetSpotStop(null)).toBe(-1);
+    expect(stopLabel(at(82))).toBe('Q82');
+    expect(stopLabel(at(87))).toBe('Balanced');
+  });
+
+  it('Simple: a choice of its own unless it equals a preset, which it marks', () => {
+    const d = defaultSettings();
+    expect(simpleSweetSpot(d, null)).toBeNull();
+    expect(simpleSweetSpot(d, 83)).toBeNull();
+    expect(simpleSweetSpot(d, 82)).toEqual({ stop: at(82), preset: null, selected: false });
+    for (const [q, id] of [
+      [78, 'smaller'],
+      [87, 'balanced'],
+      [95, 'extra'],
+    ] as const) {
+      // A preset is never "selected" as the sweet spot: the preset itself is.
+      expect(simpleSweetSpot(applyStop(d, at(q)), q)).toEqual({ stop: at(q), preset: id, selected: false });
+    }
+  });
+
+  it('settings on the stop select it instead of Custom, whatever the speed; others do not', () => {
+    const d = defaultSettings();
+    const on = applyStop(d, at(82));
+    expect(detectPreset(on)).toBe('custom');
+    expect(simpleSweetSpot(on, 82)?.selected).toBe(true);
+    expect(simpleSweetSpot({ ...on, effort: 'fast', progressive: 'search' }, 82)?.selected).toBe(true);
+    // Chroma resolved as the stop would: Q82 4:2:0 is the stop, Q82 4:4:4 is not.
+    expect(simpleSweetSpot({ ...on, chroma: '420' }, 82)?.selected).toBe(true);
+    expect(simpleSweetSpot({ ...on, chroma: '444' }, 82)?.selected).toBe(false);
+    expect(simpleSweetSpot({ ...on, quality: 83 }, 82)?.selected).toBe(false);
+    expect(simpleSweetSpot({ ...on, targetSsimulacra2: 80 }, 82)?.selected).toBe(false);
+    expect(simpleSweetSpot(d, 82)?.selected).toBe(false);
   });
 });
 

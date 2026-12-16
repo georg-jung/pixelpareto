@@ -11,7 +11,15 @@
  */
 
 import type { Settings } from '../settings/model';
-import { applyStop, DETAIL_STOPS, type DetailStop, sizeText, vsBalanced } from '../settings/presets';
+import {
+  applyStop,
+  DETAIL_STOPS,
+  type DetailStop,
+  sizeText,
+  stopLabel,
+  typicalMb,
+  vsBalanced,
+} from '../settings/presets';
 import * as fmt from './format';
 
 export type Answer = 'a' | 'same' | 'b';
@@ -79,24 +87,19 @@ export function answer(s: SweetSpot, a: Answer, random: Random): SweetSpot {
 }
 
 /**
- * What a stop is compared with: the panel's settings (metadata, color, AQ)
- * at the stop, with the effort and progressive mode the typical sizes were
- * measured with.
+ * What a stop is compared with: exactly what a batch writes after "Use …"
+ * (applyStop: the stop's quality, chroma auto, target off) with everything
+ * else from the panel (effort, progressive mode, color, metadata).
+ * Measurement is off: it never changes the JPEG.
  */
 export function stopSettings(panel: Settings, stop: number): Settings {
-  return { ...applyStop(panel, stop), effort: 'balanced', progressive: 'standard', measure: 'off' };
+  return { ...applyStop(panel, stop), measure: 'off' };
 }
 
 // ------------------------------------------------------------ reveal
 
 function stop(i: number): DetailStop {
   return DETAIL_STOPS[i] as DetailStop;
-}
-
-/** "Balanced" for the named stops, "Q82" for the others. */
-export function stopLabel(i: number): string {
-  const d = stop(i);
-  return d.preset ? d.name : `Q${d.quality}`;
 }
 
 const CHOICE: Record<Answer, string> = {
@@ -120,18 +123,20 @@ export interface ResultText {
   name: string;
   /** "Quality 87" for the named stops; where the others lie ("Between Smaller files and Balanced"). */
   detail: string;
-  /** "≈3.8 MB per 24 MP photo". */
+  /** "≈3.8 MB per 24 MP photo"; "" when the settings are not the ones the sizes were measured with. */
   size: string;
-  /** "38 % smaller than Balanced", "" for Balanced. */
+  /** "38 % smaller than Balanced"; "" for Balanced and without a typical size. */
   vs: string;
 }
 
-export function resultText(i: number): ResultText {
+/** The result `i` as compared with `settings` (stopSettings): typical sizes only where typicalMb has them. */
+export function resultText(i: number, settings: Settings): ResultText {
   const d = stop(i);
+  const mb = typicalMb(settings);
   return {
     name: stopLabel(i),
     detail: d.preset ? `Quality ${d.quality}` : d.name,
-    size: `${sizeText(d.mb)} per 24 MP photo`,
-    vs: vsBalanced(d.mb),
+    size: mb === null ? '' : `${sizeText(mb)} per 24 MP photo`,
+    vs: mb === null ? '' : vsBalanced(mb),
   };
 }

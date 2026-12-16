@@ -556,9 +556,15 @@ switch) and a wizard (configures once, hides what is active afterwards).
 Re-checked with a quality × chroma × speed sweep on 12 real 24 MP exports
 (docs/benchmarks.md, "Size & detail scale"). Around Balanced's fidelity
 (SSIMULACRA2 ≈ 82) every candidate is within ≈2 % in size: balanced 4:2:0
-at Q≈89 is 1.2 % smaller but only 8 of 12 photos reach that score; fast
-needs Q≈88 to match and is 1.5 % larger. Q87 4:4:4 covers all photos, so it
-stays the default. Fast would encode ~4× faster natively, but making it the
+at Q≈89 is 1.2 % smaller; fast needs Q≈88 to match and is 1.5 % larger.
+The 4:2:0 figure rests on 8 of the 12 photos: sizes at equal score are
+interpolated per photo along each sweep, the 4:2:0 sweep ends at Q90, and
+on 4 photos even Q90 4:2:0 scores below 82, so they cannot be compared
+there. The 4:4:4 sweep (up to Q98) reaches 82 on all 12. That is about
+which photos can be compared, not a score every photo reaches at Balanced:
+Q87 4:4:4 itself scores a median of 82.3 (P10 80.5), and it is a measured
+point on every photo. A 1.2 % gain on two thirds of the set does not
+justify a different default, so Q87 4:4:4 stays. Fast would encode ~4× faster natively, but making it the
 Simple default would mean a different quality number per level for the
 same "Balanced", and file size ranks above speed here; revisit when zenjpeg's
 faster trellis (the fork's SIMD work) is available, which narrows the gap.
@@ -581,18 +587,40 @@ photos instead of explaining quality numbers (docs/ux.md).
   rounds reach four of the seven stops (Q78, Q82, Q87, Q95); Minimum and
   Maximum stay a slider choice. More rounds, or repeating a pair to check
   consistency, would make it a test the user has to sit through.
+- **Q82 4:4:4 is not a stop.** It scores 80.6 at 3.13 MB (−18 % against
+  Balanced), between Q82 4:2:0 and Balanced. But at equal SSIMULACRA2
+  (≈80–82) 4:2:0 and 4:4:4 are within noise (docs/benchmarks.md, "Size &
+  detail scale"), so it is a point on the same size/score curve as the
+  automatic chroma, not a better one; Expert can set it.
 - **Blind.** Which stop is A is random per round (`Math.random`, injected
   in tests); nothing about the stops, not even sizes, shows until the
   reveal. The pair is always encoded smaller stop first, so the progress
-  bar's timing does not hint at which side is which. The reveal then shows which was which, this photo's JPEG sizes,
-  the answers and the result with its typical size and the comparison with
-  Balanced from `DETAIL_STOPS`.
-- **Encoded like the stops were measured**: balanced effort, standard
-  progressive, chroma auto, with the panel's color handling and metadata
-  (so this photo's sizes are those a batch would write at that stop with
-  Optimized speed). "Use …" applies only the stop (`applyStop`, the
-  slider's path); speed stays the user's choice, as on the slider. No
-  SSIMULACRA2: the point is the photographer's own judgement.
+  bar's timing does not hint at which side is which. The reveal then
+  shows which was which, this photo's JPEG sizes, the answers and the
+  result with its typical size and the comparison with Balanced from
+  `DETAIL_STOPS` (only where `typicalMb` has one: balanced effort,
+  standard progressive).
+- **The preview is the output.** Each candidate is the panel's settings
+  with `applyStop` (quality, chroma auto, target off) and measurement off:
+  exactly what a batch writes after "Use my sweet spot", which applies
+  the same stop the same way. Speed, progressive mode, color and metadata
+  are the user's. (The first version always encoded at balanced effort
+  and standard progressive, where the typical sizes were measured; a
+  Fast user then compared JPEGs they would never get.) No SSIMULACRA2:
+  the point is the photographer's own judgement.
+- **Both seen, at the usual size.** The answers unlock only after B has
+  been shown once per round (A shows first), and every round starts at
+  Fit with the advice to view at the usual size and zoom in only when
+  unsure: the question is what the photographer would notice, not what
+  pixel peeping at 200 % finds.
+- **"Your sweet spot" is remembered** as one preference, the stop's
+  quality (`prefs.sweetSpot` in the same storage document, version 2:
+  absent in older documents means none, values that are not a stop are
+  ignored). Simple offers it as a fourth choice, or marks the preset it
+  equals; settings on that stop (quality and effective chroma) show as
+  it rather than Custom, and Photographer names it on the slider. A new
+  comparison overwrites it; there is no separate forget, and Reset keeps
+  it like the level (it is a finding, not a setting).
 - **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
   renders in the comparison worker) is shared with the comparison view
   (`compare-stage.ts`). To flip without re-encoding the worker keeps two
@@ -607,9 +635,10 @@ photos instead of explaining quality numbers (docs/ux.md).
   rises by 36 MiB, not 69, because repeated encodes fragment the heap:
   without keep it already grows by about one decode between the first and
   second encode (363 → 432 MiB) and holds that space free during the
-  next encode; the kept decode fills part of it. Like the comparison it runs only while no batch runs,
-  and it starts no measuring worker, so its peak stays below the
-  comparison's while that measures (a second prepared copy).
+  next encode; the kept decode fills part of it. Like the comparison it
+  runs only while no batch runs, and it starts no measuring worker, so its
+  peak stays below the comparison's while that measures (a second
+  prepared copy).
 
 ## 20. Things deliberately not done
 

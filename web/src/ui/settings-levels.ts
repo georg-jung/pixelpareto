@@ -27,8 +27,11 @@ import {
   presetMeta,
   SPEEDS,
   type SpeedId,
+  simpleSweetSpot,
   sizeText,
+  stopLabel,
   stopMeta,
+  sweetSpotStop,
   typicalMb,
   vsBalanced,
 } from '../settings/presets';
@@ -118,40 +121,73 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
   const presets = PRESETS.map((p) => {
     // Presets are stops measured with their own effort and progressive mode.
     const mb = typicalMb(p.values) as number;
-    const vs = vsBalanced(mb);
+    const sum = h('span', { class: 'choice-sum' }, p.summary);
     const details =
       variant === 'list'
-        ? [
-            // The comparison is joined with no-break spaces: it wraps only as a whole.
-            h('span', { class: 'choice-size' }, vs ? `${sizeText(mb)} (${vs})` : sizeText(mb)),
-            h('span', { class: 'choice-sum' }, p.summary),
-          ]
+        ? [h('span', { class: 'choice-size' }, sizeLine(mb)), sum]
         : [
             h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
             h('span', { class: 'preset-sum' }, sizeText(mb)),
           ];
     const tag = variant === 'list' && p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
-    return { p, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
+    return { p, sum, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
   });
-  // Settings that match no preset: a fourth, checked entry; choosing it changes nothing.
+  // The stop "Find your sweet spot" remembered (Simple only): a choice of its
+  // own unless it is one of the presets, which then say so.
+  const sweetSize = h('span', { class: 'choice-size' });
+  const sweet =
+    variant === 'list'
+      ? entry(
+          'Your sweet spot',
+          null,
+          [sweetSize, h('span', { class: 'choice-sum' }, 'Based on your visual preference.')],
+          () => {
+            const i = sweetSpotStop(k.pf().sweetSpot);
+            if (i >= 0) k.setS(applyStop(k.st(), i));
+          },
+        )
+      : null;
+  // Settings that match no choice: a further, checked entry; choosing it changes nothing.
   const customSum = h('span', { class: 'choice-sum' });
   const custom = variant === 'list' ? entry('Custom', null, [customSum]) : null;
-  k.onSync(() => {
-    const s = k.st();
-    const id = detectPreset(s);
-    for (const { p, input } of presets) input.checked = p.id === id;
-    if (custom) {
-      custom.label.hidden = id !== 'custom';
-      custom.input.checked = id === 'custom';
-      setText(customSum, describeEncoder(s));
-    }
-  });
-  return h(
+  const group = h(
     'div',
     { class: variant === 'list' ? 'choices' : 'presets', role: 'radiogroup', 'aria-labelledby': labelledBy },
     ...presets.map((x) => x.label),
+    sweet?.label ?? null,
     custom?.label ?? null,
   );
+  k.onSync(() => {
+    const s = k.st();
+    const id = detectPreset(s);
+    const ss = simpleSweetSpot(s, k.pf().sweetSpot);
+    for (const { p, input, sum } of presets) {
+      input.checked = p.id === id;
+      if (variant === 'list') setText(sum, ss?.preset === p.id ? `${p.summary} Your sweet spot.` : p.summary);
+    }
+    if (!sweet || !custom) return;
+    const own = ss !== null && ss.preset === null;
+    const onSweet = ss?.selected ?? false;
+    sweet.label.hidden = !own;
+    sweet.input.checked = onSweet;
+    const sweetStop = ss && DETAIL_STOPS[ss.stop];
+    if (own && sweetStop) {
+      setText(sweetSize, sizeLine(sweetStop.mb));
+      // In order of size among the presets (moved only when it changed, which keeps focus).
+      const next = presets.find((x) => x.p.values.quality > sweetStop.quality)?.label ?? custom.label;
+      if (sweet.label.nextSibling !== next) group.insertBefore(sweet.label, next);
+    }
+    custom.label.hidden = id !== 'custom' || onSweet;
+    custom.input.checked = id === 'custom' && !onSweet;
+    setText(customSum, describeEncoder(s));
+  });
+  return group;
+}
+
+/** "≈2.6 MB (31 % smaller than Balanced)"; the comparison (no-break spaces) wraps only as a whole. */
+function sizeLine(mb: number): string {
+  const vs = vsBalanced(mb);
+  return vs ? `${sizeText(mb)} (${vs})` : sizeText(mb);
 }
 
 /** One line about active settings this level hides that slow conversion down, with a way to turn them off. */
@@ -321,7 +357,12 @@ function detailSection(k: Kit): HTMLElement {
       // Typical sizes were measured with balanced effort and standard progressive.
       const mb = typicalMb(s);
       const vs = mb === null ? '' : vsBalanced(mb);
-      const name = stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name;
+      const name =
+        at === sweetSpotStop(k.pf().sweetSpot)
+          ? `Your sweet spot · ${stopLabel(at)}`
+          : stop.preset === 'balanced'
+            ? 'Balanced (recommended)'
+            : stop.name;
       rangeWrap.title = stopMeta(stop);
       range.setAttribute(
         'aria-valuetext',

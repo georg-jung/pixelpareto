@@ -52,6 +52,11 @@ export interface Prefs {
   existingPolicy: ExistingPolicy;
   recursive: boolean;
   level: Level;
+  /**
+   * Quality of the detail stop "Find your sweet spot" last chose (offered as
+   * "Your sweet spot" in Simple), or null. Only this number is stored.
+   */
+  sweetSpot: number | null;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -124,7 +129,7 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultPrefs(): Prefs {
-  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple' };
+  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple', sweetSpot: null };
 }
 
 /** The chroma subsampling `auto` resolves to (mirrors `Chroma::resolve`). */
@@ -211,6 +216,14 @@ export function sanitizePrefs(raw: unknown): Prefs {
     existingPolicy: oneOf(POLICY_VALUES, raw.existingPolicy, d.existingPolicy),
     recursive: bool(raw.recursive, d.recursive),
     level: oneOf(LEVEL_VALUES, raw.level, d.level),
+    // A quality here; store.ts keeps it only if it is a detail stop.
+    sweetSpot:
+      typeof raw.sweetSpot === 'number' &&
+      Number.isInteger(raw.sweetSpot) &&
+      raw.sweetSpot >= MIN_QUALITY &&
+      raw.sweetSpot <= MAX_QUALITY
+        ? raw.sweetSpot
+        : d.sweetSpot,
   };
 }
 
