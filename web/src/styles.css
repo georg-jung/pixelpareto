@@ -560,8 +560,46 @@ code {
   gap: 24px;
 }
 
-.guide h2 {
-  margin-bottom: 14px;
+.drop-privacy {
+  max-width: 56ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.drop-privacy strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.lr {
+  display: grid;
+  gap: 4px;
+  padding: 18px 22px;
+  font-size: 14.5px;
+}
+
+.lr-title {
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.lr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 620px) {
+  /* Stacked: a separator would dangle at the end of the first line. */
+  .lr-actions {
+    flex-direction: column;
+    align-items: start;
+  }
+  .lr-sep {
+    display: none;
+  }
 }
 
 .steps {

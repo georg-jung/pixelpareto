@@ -31,7 +31,7 @@ import { h, nextId } from './dom';
 import { fileTable } from './file-table';
 import { footer } from './footer';
 import * as fmt from './format';
-import { lightroomNote, lightroomSteps } from './lightroom';
+import { openLightroomGuide } from './lightroom';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
@@ -338,7 +338,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const engine = h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
   const guideBtn = h(
     'button',
-    { type: 'button', class: 'btn btn-quiet btn-small' },
+    { type: 'button', class: 'btn btn-quiet btn-small', 'aria-haspopup': 'dialog' },
     h(
       'span',
       null,
@@ -347,9 +347,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       'guide',
     ),
   );
-  guideBtn.addEventListener('click', () =>
-    openDialog({ title: 'Exporting from Lightroom Classic', body: [lightroomSteps(), lightroomNote()] }),
-  );
+  guideBtn.addEventListener('click', openLightroomGuide);
 
   const banners = h('div', { class: 'banners' });
   if (!caps.wasm || !caps.simd || !caps.workers) {
