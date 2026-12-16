@@ -1,7 +1,8 @@
 /**
  * Persistence of settings and preferences in localStorage.
  *
- * Only encoder settings and UI preferences are stored. Never file names,
+ * Only encoder settings and UI preferences (including the chosen photo
+ * editor, one short value) are stored. Never file names,
  * folder names, thumbnails or image data. A restored Replace is
  * confirmed in the UI before it overwrites anything (see app.ts).
  */

@@ -603,7 +603,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         ? h(
             'p',
             { class: 'small' },
-            'Look through a few JPEGs at 100% before deleting anything. Keep your RAW files and catalog.',
+            'Look through a few JPEGs at 100% before deleting anything. Keep your raw files and edits.',
           )
         : null;
 

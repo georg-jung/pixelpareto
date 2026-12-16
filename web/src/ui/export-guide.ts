@@ -77,8 +77,10 @@ export function editorSelect(
 }
 
 const step = (title: string, ...body: Child[]) => h('li', null, h('p', null, h('strong', null, title), ' ', ...body));
-/** A label as the editor shows it. */
+/** A UI label as shown (only labels recorded in docs/editors.md). */
 const k = (t: string) => h('span', { class: 'mono kbd' }, t);
+/** darktable's module menu: named in words, the ☰ glyph only for the eye. */
+const moduleMenu = (): Child[] => ['module menu ', h('span', { 'aria-hidden': 'true' }, '☰'), ' > '];
 const METADATA = 'PixelPareto decides what goes into the JPEG and removes GPS by default.';
 
 function steps(editor: Editor): Child[] {
@@ -119,8 +121,7 @@ function steps(editor: Editor): Child[] {
         step('Image Sizing:', 'off, full resolution. Output Sharpening and Watermark: off.'),
         step(
           'Metadata:',
-          k('All Metadata'),
-          `. ${METADATA} Use Lightroom’s Remove Person Info if the JPEGs should not name people.`,
+          `All Metadata. ${METADATA} Use Lightroom’s Remove Person Info if the JPEGs should not name people.`,
         ),
         step('Open the folder here and convert,', 'then look through the JPEGs.'),
       ];
@@ -159,8 +160,7 @@ function steps(editor: Editor): Child[] {
         step('Format', k('TIFF'), ', ', k('16 bit'), ', Compression ', k('None'), ' or ', k('ZIP'), '.'),
         step(
           'ICC Profile',
-          k('sRGB IEC61966-2.1'),
-          ', not “Embed camera profile” (many viewers do not show its camera colors correctly). Scale ',
+          'sRGB (e.g. sRGB IEC61966-2.1), not “Embed camera profile” (many viewers do not show its camera colors correctly). Scale ',
           k('Fixed 100%'),
           ' for full resolution.',
         ),
@@ -198,17 +198,22 @@ function steps(editor: Editor): Child[] {
         ),
         step(
           'Metadata',
-          '(☰ > ',
+          '(',
+          ...moduleMenu(),
           k('preferences…'),
-          '): exif data, metadata and tags on. PixelPareto removes develop history and GPS by default. Save it all with ☰ > ',
-          k('store new preset…'),
-          '.',
+          '): exif data, metadata and tags on. PixelPareto removes develop history and GPS by default.',
         ),
-        step('Export,', 'then open the folder here.'),
+        step(
+          'Save the export settings as a preset',
+          '(',
+          ...moduleMenu(),
+          k('store new preset…'),
+          '), export, then open the folder here.',
+        ),
       ];
     case 'other':
       return [
-        step('Flatten layers', 'and finish your edits.'),
+        step('Finish your edits', 'and flatten layers.'),
         step(
           'Export or save as TIFF:',
           'RGB, 16 bits per channel, integer (not 32-bit or floating point; HDR output off).',
@@ -259,7 +264,7 @@ function extras(editor: Editor, level: Level): Child[] {
         ),
         li(
           'DxO PhotoLab',
-          'Export to disk as TIFF 16-bit (always uncompressed) with ICC profile sRGB. A file without a profile is read as sRGB, so an untagged Adobe RGB export would look dull.',
+          'Export to disk as TIFF 16-bit with ICC profile sRGB. A file without a profile is read as sRGB, so an untagged Adobe RGB export would look dull.',
         ),
       ),
     ];
@@ -279,12 +284,12 @@ function notes(level: Level): Child[] {
     h(
       'p',
       { class: 'muted small' },
-      'Names of people and face areas tagged in your editor are kept; remove them in your editor if the JPEGs should not name people.',
+      'Names of people and face areas tagged in your editor are kept by default; remove them in your editor if the JPEGs should not name people.',
     ),
     h(
       'p',
       { class: 'muted small' },
-      'Keep your raw files and edits as the archive and export again when needed; never re-encode the JPEGs, as each lossy generation adds loss. Google Photos and most libraries order photos by EXIF DateTimeOriginal, which PixelPareto preserves.',
+      'Keep your raw files and edits as the archive and export again when needed; never re-encode the JPEGs, as each lossy generation adds loss. Google Photos and most libraries order photos by capture date and time (EXIF DateTimeOriginal), which PixelPareto preserves.',
     ),
   ];
 }

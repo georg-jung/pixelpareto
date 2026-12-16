@@ -100,8 +100,8 @@ shipped preset: `.dtpreset` files exist
 ([manual](https://docs.darktable.org/usermanual/stable/en/preferences-settings/presets/)),
 but the export module's `op_params` is an undocumented, version-specific
 binary blob ([presets.c](https://github.com/darktable-org/darktable/blob/master/src/common/presets.c))
-that only darktable can validate. The guide's last setup step saves a
-preset in darktable instead.
+that only darktable can validate. The guide's last step saves the export
+settings as a preset in darktable instead.
 
 | Claim | Source |
 |---|---|
@@ -111,7 +111,9 @@ preset in darktable instead.
 | Compression uncompressed / deflate / deflate with predictor (default, level 6) | official (tiff.c, config) |
 | Size 0 × 0 = full resolution (default); allow upscaling | official (manual) |
 | Profiles incl. sRGB (web-safe), Adobe RGB (compatible), Display P3, linear Rec709/Rec2020/ProPhoto, PQ/HLG variants | official: [colorspaces.c](https://github.com/darktable-org/darktable/blob/master/src/common/colorspaces.c) |
-| Metadata preferences (☰ > preferences…): exif, metadata, geo tags, tags, develop history; all on by default | official: [exif.cc](https://github.com/darktable-org/darktable/blob/master/src/common/exif.cc), [metadata_export.c](https://github.com/darktable-org/darktable/blob/master/src/common/metadata_export.c) |
+| Style: optional, applied at export (append/replace); *none* applies nothing | official: [export module](https://docs.darktable.org/usermanual/stable/en/module-reference/utility-modules/shared/export/) |
+| Module menu (☰) > *store new preset…* saves the module's current settings as a preset | official (darktable manual on presets: [presets](https://docs.darktable.org/usermanual/stable/en/preferences-settings/presets/)); exact menu label taken from the research notes, not re-verified in the UI |
+| Metadata preferences (module menu ☰ > preferences…): exif, metadata, geo tags, tags, develop history; all on by default | official: [exif.cc](https://github.com/darktable-org/darktable/blob/master/src/common/exif.cc), [metadata_export.c](https://github.com/darktable-org/darktable/blob/master/src/common/metadata_export.c) |
 | Develop history is XMP under `http://darktable.sf.net/` | official (exif.cc); PixelPareto removes it with edit history (docs/metadata.md) |
 | "B&W as grayscale" writes a gray TIFF with the RGB output profile | official (tiff.c); PixelPareto drops the mismatched profile with a warning |
 | `DocumentName` holds the full output path | official (tiff.c); PixelPareto never copies TIFF storage tags |
@@ -125,7 +127,22 @@ one-liners shown under "Other":
 |---|---|---|
 | Photoshop | 16 Bits/Channel, flatten, Save a Copy as TIFF, image compression ZIP or None (not JPEG) | not re-verified (long-standing UI) |
 | Affinity Photo 2 | Export > TIFF, pixel format incl. 16-bit RGB, compression ZIP (default) / LZW / None, embed ICC profile, embed metadata, *Save Affinity layers* | official: [export settings](https://affinity.help/photo2/en-US.lproj/pages/ExportPersona/exportSettings.html) |
-| DxO PhotoLab | TIFF 8-bit, 8-bit compressed, 16-bit (uncompressed only); ICC sRGB / Adobe RGB / original / custom; profile sometimes not embedded | forum, 2019–2023 ([1](https://forum.dxo.com/t/why-you-dt-use-zip-compression-for-tiff-16bit/8643), [2](https://feedback.dxo.com/t/why-does-photolab-not-embed-icc-profiles-in-output/29849)) |
+| DxO PhotoLab | TIFF 8-bit, 8-bit compressed, 16-bit (uncompressed only per a 2019 forum post; not claimed in the app); ICC sRGB / Adobe RGB / original / custom; profile sometimes not embedded | forum, 2019–2023 ([1](https://forum.dxo.com/t/why-you-dt-use-zip-compression-for-tiff-16bit/8643), [2](https://feedback.dxo.com/t/why-does-photolab-not-embed-icc-profiles-in-output/29849)) |
 
 Not listed in the app: Camera Raw *Save Image…* and ON1 Photo RAW (nothing
 re-verified beyond "TIFF, 8/16 bit, color space").
+
+## Labels shown as exact UI labels
+
+The guides box a term (monospace) only when it is the exact label from a
+source above; anything else is plain text (e.g. Lightroom Classic's *All
+Metadata*, forum only; Capture One's profile name, which varies by system,
+is written "sRGB (e.g. sRGB IEC61966-2.1)").
+
+| Editor | Boxed labels |
+|---|---|
+| Lightroom Classic | File > Export…, Hard Drive, User Presets, Import…, TIFF, None, ZIP, sRGB, 16 bits/component |
+| Lightroom | File > Export…, Custom Settings, TIF, 16-bit, All metadata |
+| Capture One | Export Recipes, +, TIFF, 16 bit, None, ZIP, Fixed 100% |
+| darktable | file on disk, `$(FILE_FOLDER)/pixelpareto/$(FILE_NAME)`, unsigned integer, uncompressed, deflate with predictor, 0 × 0, no, sRGB (web-safe), none, preferences…, store new preset… |
+| PixelPareto | Convert to sRGB (Simple names it under Photographer), Wide gamut → sRGB (Expert) |

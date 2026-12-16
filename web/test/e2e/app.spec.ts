@@ -120,14 +120,22 @@ test('@layout export guide: every editor has its own steps; switching inside upd
   await editor.selectOption('captureOne');
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
+  const guideBtn = page.getByRole('button', { name: 'Export guide' });
+  await expect(guideBtn).toBeFocused();
   await expect(page.getByRole('combobox', { name: 'Your photo editor' })).toHaveValue('captureOne');
   await expect(page.getByRole('link', { name: 'Download export preset' })).toBeHidden();
 
-  await setLevel(page, 'Expert');
-  await page.getByRole('button', { name: 'Export guide' }).click();
+  await setLevel(page, 'Photographer');
+  await guideBtn.click();
   await expect(dlg).toHaveAccessibleName('Exporting from Capture One');
-  await expect(dlg).toContainText('Wide gamut → sRGB under Color');
+  await expect(dlg).toContainText('Convert to sRGB under Color');
   await expect(dlg).not.toContainText('in Photographer');
+  await page.keyboard.press('Escape');
+
+  await setLevel(page, 'Expert');
+  await guideBtn.click();
+  await expect(dlg).toContainText('Wide gamut → sRGB under Color');
+  await expect(dlg).not.toContainText('Convert to sRGB');
 });
 
 test('@layout keyboard: Tab walks the file rows in order across the virtualized window', async ({ page }) => {

@@ -238,7 +238,7 @@ Before a folder is open (the same at every level):
   segmented control: five names do not fit a row at 390 px.
 - The choice is remembered as `prefs.editor` (one of five short values,
   validated on load; default Lightroom Classic, so there is always a
-  choice). Reset to defaults keeps it, like the level.
+  choice). Reset to defaults keeps the level and the editor.
 
 Both stay while the folder is read, so they don't disappear and reappear.
 
@@ -252,8 +252,11 @@ P3, Adobe RGB and ProPhoto RGB keep their profile or are converted to
 sRGB, named where the current level shows it: "Convert to sRGB under Color
 in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
 "Wide gamut → sRGB under Color" in Expert; names of people and face areas
-tagged in the editor are kept, remove them there; keep raw files and edits as the archive, never
-re-encode JPEGs; capture dates are preserved). The title names the editor
+tagged in the editor are kept by default, remove them there; keep raw
+files and edits as the archive, never re-encode JPEGs; capture date and
+time (EXIF DateTimeOriginal) are preserved). The module menu of darktable
+is named in words (the ☰ glyph is `aria-hidden`); boxed UI labels are only
+those recorded in docs/editors.md. The title names the editor
 ("Exporting from darktable"; "Exporting from another editor").
 
 What every guide says: TIFF, 16-bit (integer, not floating point; HDR
@@ -269,10 +272,13 @@ JPEG), a dedicated folder. Per editor:
   saved export presets", reuse the previous settings; a note on TIFs reported as tagged Adobe RGB whatever was chosen, with
   Convert to sRGB as the fix.
 - **Capture One**: a new export recipe; TIFF 16 bit, None or ZIP;
-  sRGB IEC61966-2.1, not "Embed camera profile"; Scale Fixed 100%.
+  sRGB (e.g. sRGB IEC61966-2.1), not "Embed camera profile"; Scale Fixed
+  100%.
 - **darktable**: bit depth 16 bit (the default is 8), pixel type unsigned
   integer, size 0 × 0, sRGB (not linear, PQ or HLG: PixelPareto warns),
-  save it all as a darktable preset.
+  style none; metadata preferences; the last step saves the export
+  settings as a preset (module menu > store new preset…), exports and
+  opens the folder.
 - **Other**: the generic checklist plus one line each for Photoshop,
   Affinity Photo and DxO PhotoLab.
 
