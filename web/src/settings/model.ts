@@ -47,6 +47,9 @@ export type WorkerCount = 'auto' | number;
 /** Which controls and result details are shown (docs/ux.md). Never changes settings. */
 export type Level = 'simple' | 'photographer' | 'expert';
 
+/** The photo editor whose export guide the landing page and the header show (docs/ux.md). */
+export type Editor = 'lightroomClassic' | 'lightroom' | 'captureOne' | 'darktable' | 'other';
+
 export interface Prefs {
   workers: WorkerCount;
   existingPolicy: ExistingPolicy;
@@ -57,6 +60,8 @@ export interface Prefs {
    * "Your sweet spot" in Simple), or null. Only this number is stored.
    */
   sweetSpot: number | null;
+  /** Only this short choice is stored, never anything about the user's files. */
+  editor: Editor;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -66,6 +71,7 @@ export const COLOR_VALUES: readonly ColorHandling[] = ['preserve', 'convertToSrg
 export const MEASURE_VALUES: readonly Measure[] = ['off', 'full'];
 export const POLICY_VALUES: readonly ExistingPolicy[] = ['skip', 'keepBoth', 'replace'];
 export const LEVEL_VALUES: readonly Level[] = ['simple', 'photographer', 'expert'];
+export const EDITOR_VALUES: readonly Editor[] = ['lightroomClassic', 'lightroom', 'captureOne', 'darktable', 'other'];
 
 export const MIN_WORKERS = 1;
 export const MAX_WORKERS = 16;
@@ -129,7 +135,14 @@ export function defaultSettings(): Settings {
 }
 
 export function defaultPrefs(): Prefs {
-  return { workers: 'auto', existingPolicy: 'skip', recursive: false, level: 'simple', sweetSpot: null };
+  return {
+    workers: 'auto',
+    existingPolicy: 'skip',
+    recursive: false,
+    level: 'simple',
+    sweetSpot: null,
+    editor: 'lightroomClassic',
+  };
 }
 
 /** The chroma subsampling `auto` resolves to (mirrors `Chroma::resolve`). */
@@ -224,6 +237,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
       raw.sweetSpot <= MAX_QUALITY
         ? raw.sweetSpot
         : d.sweetSpot,
+    editor: oneOf(EDITOR_VALUES, raw.editor, d.editor),
   };
 }
 

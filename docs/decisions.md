@@ -696,3 +696,18 @@ per-image table search (slow, metric-optimized), decoder-side deblocking (we
 don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
 low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
 benchmark.
+
+## 22. Editor-neutral export guidance, one preset
+
+PixelPareto is the final JPEG stage for any editor that exports 16-bit
+integer TIFF; the landing page names no single editor. The guides cover
+Lightroom Classic, Lightroom, Capture One, darktable and "Other"
+(docs/ux.md, Export guides). Only Lightroom Classic gets a preset file:
+Lightroom has no export presets, Capture One recipes have no import/export
+and an unknown format, and darktable's `.dtpreset` holds a version-specific
+binary blob we cannot generate or check without darktable. A wrong preset
+is worse than six written steps. Every claim in the guides is recorded with
+its source and date in docs/editors.md; claims we could only find in
+forums are worded generically or left out. The chosen editor is a stored
+UI preference (`prefs.editor`), defaulting to Lightroom Classic so the
+landing page always shows a concrete choice.

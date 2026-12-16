@@ -3,6 +3,7 @@ import sharedDefaults from '../../../testdata/default-settings.json';
 import {
   defaultPrefs,
   defaultSettings,
+  EDITOR_VALUES,
   effectiveChroma,
   resolveChroma,
   type Settings,
@@ -144,6 +145,7 @@ describe('settings model', () => {
       recursive: true,
       level: 'photographer',
       sweetSpot: null,
+      editor: 'lightroomClassic',
     });
     expect(sanitizePrefs({ level: 'guru' }).level).toBe('simple');
     expect(sanitizePrefs({ workers: 0 }).workers).toBe('auto');
@@ -157,6 +159,13 @@ describe('settings model', () => {
     expect(sanitizePrefs('nope')).toEqual(defaultPrefs());
   });
 
+  it('editor validation: one of the known editors, else Lightroom Classic', () => {
+    for (const editor of EDITOR_VALUES) expect(sanitizePrefs({ editor }).editor).toBe(editor);
+    for (const junk of ['Lightroom Classic', 'photoshop', '', 0, null, true, ['darktable'], { v: 'darktable' }])
+      expect(sanitizePrefs({ editor: junk }).editor, JSON.stringify(junk)).toBe('lightroomClassic');
+    expect(defaultPrefs().editor).toBe('lightroomClassic');
+  });
+
   it('auto chroma follows quality, or the target in target mode', () => {
     expect(resolveChroma('auto', 85)).toBe('444');
     expect(resolveChroma('auto', 84)).toBe('420');
@@ -168,7 +177,14 @@ describe('settings model', () => {
 
 describe('settings store', () => {
   it.each(['replace', 'keepBoth', 'skip'] as const)('stores and restores %s', (existingPolicy) => {
-    const prefs = { workers: 3, existingPolicy, recursive: true, level: 'expert' as const, sweetSpot: null };
+    const prefs = {
+      workers: 3,
+      existingPolicy,
+      recursive: true,
+      level: 'expert' as const,
+      sweetSpot: null,
+      editor: 'darktable' as const,
+    };
     const text = serialize({ settings: defaultSettings(), prefs });
     expect(JSON.parse(text).prefs).toEqual(prefs);
     expect(parseStored(text).prefs).toEqual(prefs);
@@ -183,6 +199,7 @@ describe('settings store', () => {
       recursive: true,
       level: 'photographer' as const,
       sweetSpot: 82,
+      editor: 'captureOne' as const,
     };
     save({ settings, prefs }, st);
     expect(JSON.parse(st.getItem(STORAGE_KEY) ?? '')).toMatchObject({ version: 2, prefs: { level: 'photographer' } });
@@ -324,6 +341,7 @@ describe('migration from version 1', () => {
         recursive: true,
         level: 'expert',
         sweetSpot: null,
+        editor: 'lightroomClassic',
       });
       expect(m.settings).toEqual(migrated(doc));
     }
