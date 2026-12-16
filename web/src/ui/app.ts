@@ -369,7 +369,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         'div',
         { class: 'banner', role: 'note' },
         h('strong', null, 'Download mode. '),
-        'This browser cannot write into folders, so JPEGs are offered for download one by one. Your browser decides where to save them and may ask you to allow multiple downloads. It may call choosing a folder an "upload". Nothing leaves this computer. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
+        'This browser cannot write into folders, so JPEGs are offered for download one by one. Your browser decides where to save them and may ask you to allow multiple downloads. It may call choosing a folder an "upload". Nothing leaves this device. To write JPEGs directly next to the originals, use Chrome or Edge on a desktop computer.',
       ),
     );
   }
