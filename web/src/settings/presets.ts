@@ -1,7 +1,7 @@
 /**
  * Named choices over the one Settings model (docs/ux.md): quality presets,
- * the Photographer level's detail stops, speeds and photo-information
- * presets. Each `apply*` changes only the fields it names; each `detect*`
+ * the Photographer level's detail stops (with the typical sizes), speeds and
+ * photo-information presets. Each `apply*` changes only the fields it names; each `detect*`
  * compares effective values and returns `'custom'` when nothing matches.
  * Nothing here is stored: the settings are.
  */
@@ -23,7 +23,7 @@ import {
 
 // ------------------------------------------------------------ quality presets
 
-export type PresetId = 'smaller' | 'balanced' | 'higher';
+export type PresetId = 'smaller' | 'balanced' | 'extra';
 
 export interface PresetValues {
   quality: number;
@@ -37,37 +37,32 @@ export interface Preset {
   name: string;
   /** One line: what it is for. */
   summary: string;
-  /** Typical JPEG size of a 24 MP photo (static text). */
-  typicalSize: string;
   values: PresetValues;
 }
 
 /**
- * Values and typical sizes from the preset benchmark on 12 real 24 MP
- * exports (docs/benchmarks.md, "Presets"; docs/decisions.md #17). Chroma is
- * `auto` everywhere (Q78 → 4:2:0, Q87/Q95 → 4:4:4). Balanced is the
- * default, so its values come from model.ts.
+ * Values from the preset benchmark on 12 real 24 MP exports
+ * (docs/benchmarks.md, "Presets"; docs/decisions.md #17). Chroma is `auto`
+ * everywhere (Q78 → 4:2:0, Q87/Q95 → 4:4:4). Balanced is the default, so
+ * its values come from model.ts. Typical sizes are in DETAIL_STOPS.
  */
 export const PRESETS: readonly Preset[] = [
   {
     id: 'smaller',
     name: 'Smaller files',
     summary: 'For sharing and the web.',
-    typicalSize: '≈2.4 MB',
     values: { quality: 78, chroma: 'auto', progressive: 'standard', effort: 'balanced' },
   },
   {
     id: 'balanced',
     name: 'Balanced',
     summary: 'Hard to tell from the original. For everyday use.',
-    typicalSize: '≈3.8 MB',
     values: { ...DEFAULT_ENCODER },
   },
   {
-    id: 'higher',
-    name: 'Higher quality',
-    summary: 'For printing and close inspection.',
-    typicalSize: '≈6.8 MB',
+    id: 'extra',
+    name: 'Extra detail',
+    summary: 'For very close inspection and fine textures.',
     values: { quality: 95, chroma: 'auto', progressive: 'standard', effort: 'balanced' },
   },
 ];
@@ -127,22 +122,43 @@ export function isLegacyDefault(s: Settings): boolean {
   );
 }
 
-// ------------------------------------------------------------ detail stops (Photographer)
+// ------------------------------------------------------------ detail stops and typical sizes
 
 /** A stop is a quality with automatic chroma (4:4:4 from Q85, so from Balanced up). */
 export interface DetailStop {
-  label: string;
+  /** The preset's name, "Between … and …", or Minimum/Maximum. */
+  name: string;
+  /** Set on the three stops that equal a preset (the only labelled ticks). */
+  preset?: PresetId;
   quality: number;
+  /** Typical JPEG size of a 24 MP photo in MB (balanced effort, standard progressive). */
+  mb: number;
 }
 
-/** The detail slider, smallest first. The stops equal to the three presets carry their names. */
+const atPreset = (id: PresetId, mb: number): DetailStop => {
+  const p = presetById(id);
+  return { name: p.name, preset: id, quality: p.values.quality, mb };
+};
+const between = (a: PresetId, b: PresetId) => `Between ${presetById(a).name} and ${presetById(b).name}`;
+
+/**
+ * The Photographer slider, smallest first: seven equally spaced stops with
+ * Balanced in the middle. Also the one table of typical sizes (by quality
+ * and the chroma `auto` resolves to: 4:2:0 up to Q82, 4:4:4 from Q87);
+ * Simple, Expert and the help take theirs from here.
+ *
+ * Sizes: medians on 12 real 24 MP exports, balanced effort, standard
+ * progressive (docs/benchmarks.md); shown rounded, percentages from these
+ * values.
+ */
 export const DETAIL_STOPS: readonly DetailStop[] = [
-  { label: 'Smallest', quality: 70 },
-  { label: presetById('smaller').name, quality: presetById('smaller').values.quality },
-  { label: 'Balanced', quality: presetById('balanced').values.quality },
-  { label: 'High', quality: 90 },
-  { label: presetById('higher').name, quality: presetById('higher').values.quality },
-  { label: 'Maximum', quality: 98 },
+  { name: 'Minimum', quality: 70, mb: 1.98 },
+  atPreset('smaller', 2.37),
+  { name: between('smaller', 'balanced'), quality: 82, mb: 2.64 },
+  atPreset('balanced', 3.81),
+  { name: between('balanced', 'extra'), quality: 90, mb: 4.48 },
+  atPreset('extra', 6.79),
+  { name: 'Maximum', quality: 98, mb: 10.5 },
 ];
 
 /** "Quality 87 · 4:4:4". */
@@ -150,11 +166,15 @@ export function stopMeta(d: DetailStop): string {
   return `Quality ${d.quality} · ${chromaLabel(resolveChroma('auto', d.quality))}`;
 }
 
+/** Index of the stop with this quality and effective chroma (target mode not considered), or -1. */
+function stopIndex(v: PresetValues): number {
+  const chroma = resolveChroma(v.chroma, v.quality);
+  return DETAIL_STOPS.findIndex((d) => d.quality === v.quality && resolveChroma('auto', d.quality) === chroma);
+}
+
 /** Index of the stop the settings are on (effective chroma), or -1 (target mode counts as off the scale). */
 export function detectStop(s: Settings): number {
-  if (s.targetSsimulacra2 !== null) return -1;
-  const chroma = resolveChroma(s.chroma, s.quality);
-  return DETAIL_STOPS.findIndex((d) => d.quality === s.quality && resolveChroma('auto', d.quality) === chroma);
+  return s.targetSsimulacra2 === null ? stopIndex(s) : -1;
 }
 
 /** The stop closest in quality, where the slider rests while the settings are custom. */
@@ -170,6 +190,29 @@ export function applyStop(s: Settings, index: number): Settings {
   const d = DETAIL_STOPS[index];
   if (!d) return s;
   return { ...s, quality: d.quality, chroma: 'auto', targetSsimulacra2: null };
+}
+
+/**
+ * Typical size (MB) of a 24 MP photo with these encoder values, or null: only
+ * the stops were measured, with balanced effort, standard progressive and no
+ * target mode (presets have none).
+ */
+export function typicalMb(v: PresetValues & { targetSsimulacra2?: number | null }): number | null {
+  if (v.effort !== 'balanced' || v.progressive !== 'standard' || (v.targetSsimulacra2 ?? null) !== null) return null;
+  return DETAIL_STOPS[stopIndex(v)]?.mb ?? null;
+}
+
+/** "≈3.8 MB". */
+export function sizeText(mb: number): string {
+  return `≈${mb.toFixed(1)} MB`;
+}
+
+/** "38 % smaller than Balanced" / "78 % larger than Balanced", or "" when the same. */
+export function vsBalanced(mb: number): string {
+  const balanced = (DETAIL_STOPS.find((d) => d.preset === 'balanced') as DetailStop).mb;
+  const pct = Math.round((mb / balanced - 1) * 100);
+  // No-break spaces: the comparison wraps as a whole, never inside.
+  return pct === 0 ? '' : `${Math.abs(pct)}\u00a0%\u00a0${pct < 0 ? 'smaller' : 'larger'}\u00a0than\u00a0Balanced`;
 }
 
 // ------------------------------------------------------------ speed (Photographer)

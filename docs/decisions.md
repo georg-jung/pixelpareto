@@ -479,18 +479,30 @@ switch) and a wizard (configures once, hides what is active afterwards).
   mode never matches a preset or stop.
 - **Presets come from the benchmark** (12 real 24 MP exports; median
   SSIMULACRA2 / typical size): Smaller files Q78 4:2:0 76.6 / 2.4 MB,
-  Balanced Q87 4:4:4 82.3 / 3.8 MB, Higher quality Q95 4:4:4 87.4 / 6.8 MB,
-  all balanced effort and standard progressive. 4:2:0 is more efficient
-  below SSIMULACRA2 ≈ 81.5 (Q84 4:2:0 → Q85 4:4:4: +2.7 for +24 % bytes),
-  so only the small preset uses it. Every preset (and every detail stop)
+  Balanced Q87 4:4:4 82.3 / 3.8 MB, Extra detail Q95 4:4:4 87.4 / 6.8 MB,
+  all balanced effort and standard progressive. At equal score 4:2:0 is
+  4–5 % smaller below SSIMULACRA2 ≈ 79 and within noise from 79 to 82
+  (Q84 4:2:0 → Q85 4:4:4: +2.7 for +24 % bytes), so only the small preset
+  uses it. Every preset (and every detail stop)
   stores chroma `auto`, whose rule (4:4:4 from Q85) gives exactly these
   subsamplings, so a user who lowers the quality later still gets the
   automatic choice. They live in one table (`presets.ts`) with a one-line
-  purpose and the typical size; Balanced's values are the defaults in
-  model.ts. Balanced is the default everywhere: `Settings::default()` in
+  purpose; Balanced's values are the defaults in model.ts. Balanced is the
+  default everywhere: `Settings::default()` in
   the core (and so the CLI) is Q87 with `auto` too, the old default changes
   only in quality (90 → 87). testdata/default-settings.json is the shared
   vector that both the Rust and the web tests compare against.
+- **Photographer's scale: seven equal stops, Balanced in the middle.**
+  Minimum Q70, Smaller files Q78, Q82, Balanced Q87, Q90, Extra detail
+  Q95, Maximum Q98, all chroma `auto`. Only the three presets are
+  labelled, with Simple's names, so the levels speak one language; the
+  track has ticks but no fill, which read like a progress bar. The cost of
+  moving right is shown, not described: every stop has a typical size per
+  24 MP photo and the hint compares it with Balanced ("78 % larger than
+  Balanced"); Simple shows the same comparison. All sizes come from one
+  table of stops (`DETAIL_STOPS`), the percentages are derived from it,
+  and both are hidden unless effort and progressive mode are the ones
+  measured. Quality numbers and chroma stay in the tooltip and value text.
 - **Speed is effort only.** Balanced vs. fast at equal score saves just
   1–3 % at 24 MP 4:4:4 (zenjpeg's legacy trellis above its size cap; 4–6 %
   on small images); Fast Q87 scores like balanced Q85 at +2.6 % bytes and
@@ -528,8 +540,10 @@ switch) and a wizard (configures once, hides what is active afterwards).
   `dc:rights` when XMP was off), including creator contact information
   (IPTC 2:118 Contact, `Iptc4xmpCore:CreatorContactInfo`), which is the
   point of the switch.
-- **Hidden but active**: Simple and Photographer do not show the quality
-  check or target mode, so when either is on they say so in one line with a
+- **Hidden but active**: Simple and Photographer do not show fidelity
+  measurement ("Measure fidelity", the UI's name for the SSIMULACRA2 and
+  PSNR measurement; the fields keep their names) or target mode, so when
+  either is on they say so in one line with a
   "Turn off" button. Simple does not show color either: its output line
   says "converted to sRGB" when that is on, and such users migrate to
   Expert. Results are shown by level too: Simple and
@@ -537,7 +551,21 @@ switch) and a wizard (configures once, hides what is active afterwards).
   percentage, and the file table hides columns with a level attribute (CSS)
   rather than being rebuilt.
 
-## 18. Things deliberately not done
+## 18. Balanced stays Q87 4:4:4 at Optimized speed
+
+Re-checked with a quality × chroma × speed sweep on 12 real 24 MP exports
+(docs/benchmarks.md, "Size & detail scale"). Around Balanced's fidelity
+(SSIMULACRA2 ≈ 82) every candidate is within ≈2 % in size: balanced 4:2:0
+at Q≈89 is 1.2 % smaller but only 8 of 12 photos reach that score; fast
+needs Q≈88 to match and is 1.5 % larger. Q87 4:4:4 covers all photos, so it
+stays the default. Fast would encode ~4× faster natively, but making it the
+Simple default would mean a different quality number per level for the
+same "Balanced", and file size ranks above speed here; revisit when zenjpeg's
+faster trellis (the fork's SIMD work) is available, which narrows the gap.
+The smaller stops stay 4:2:0 (4–5 % smaller than 4:4:4 below SSIMULACRA2
+≈ 79).
+
+## 19. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

@@ -2,7 +2,7 @@
  * Explanations behind the "?" buttons. Concise and accurate; no marketing.
  */
 
-import { DETAIL_STOPS, PRESETS, presetMeta, stopMeta } from '../settings/presets';
+import { DETAIL_STOPS, PRESETS, presetMeta, sizeText, stopMeta, typicalMb } from '../settings/presets';
 import { type Child, h } from './dom';
 
 export interface HelpTopic {
@@ -19,7 +19,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Quality presets',
     body: () => [
       p(
-        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort, and turns off target quality. It leaves photo information (metadata), color and the quality check alone. Settings that match no preset show as "Custom"; switching between Simple, Photographer and Expert never changes them.',
+        'A preset sets a fixed quality, chroma subsampling, progressive mode and effort, and turns off target quality. It leaves photo information (metadata), color and fidelity measurement alone. Settings that match no preset show as "Custom"; switching between Simple, Photographer and Expert never changes them.',
       ),
       h(
         'ul',
@@ -27,7 +27,7 @@ export const HELP: Record<string, HelpTopic> = {
         ...PRESETS.map((x) =>
           li(
             b(x.name),
-            ` — ${presetMeta(x.values)} (automatic chroma), ${x.values.progressive} progressive, ${x.values.effort} effort; typically ${x.typicalSize} for a 24 MP photo. ${x.summary}`,
+            ` — ${presetMeta(x.values)} (automatic chroma), ${x.values.progressive} progressive, ${x.values.effort} effort; typically ${sizeText(typicalMb(x.values) as number)} for a 24 MP photo. ${x.summary}`,
           ),
         ),
       ),
@@ -37,14 +37,21 @@ export const HELP: Record<string, HelpTopic> = {
     ],
   },
   detail: {
-    title: 'How much detail?',
+    title: 'File size & detail',
     body: () => [
       p(
-        'Each stop is a quality value with automatic chroma subsampling. More detail means larger files. From Balanced up, color is kept at full resolution (4:4:4).',
+        'Moving right keeps more fine detail and makes every file larger. The three labelled stops are the presets of Simple; Balanced, in the middle, is the default. Each stop is a quality value with automatic chroma subsampling: from Balanced up, color is kept at full resolution (4:4:4).',
       ),
-      h('ul', null, ...DETAIL_STOPS.map((d) => li(b(d.label), ` — ${stopMeta(d)}`))),
+      h(
+        'ul',
+        null,
+        ...DETAIL_STOPS.map((d) => li(b(d.name), ` — ${stopMeta(d)}; typically ${sizeText(d.mb)} for a 24 MP photo`)),
+      ),
       p(
-        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you choose a stop: move the slider, or click it or press Enter to take the stop it rests on.',
+        'Sizes are typical for 24-megapixel exports with Optimized speed; fine texture and noise need more bytes. With Fast speed (or Expert encoder choices) no size is shown.',
+      ),
+      p(
+        'Settings that are not on a stop (chosen under Expert, or by the comparison) show as "Custom" and stay as they are until you choose a stop: move the slider, or click it or press Enter or Space to take the stop it rests on.',
       ),
     ],
   },
@@ -82,7 +89,7 @@ export const HELP: Record<string, HelpTopic> = {
           b('~87–90'),
           ' — high quality: on real 24 MP exports, quality 87 with 4:4:4 scores a median SSIMULACRA2 of 82; differences show only on close inspection.',
         ),
-        li(b('95 and above'), ' — for close scrutiny and printing.'),
+        li(b('95 and above'), ' — for very close inspection and fine textures.'),
         li(b('Below ~75'), ' — artifacts start to appear in smooth areas such as skies and skin.'),
       ),
     ],
@@ -200,22 +207,25 @@ export const HELP: Record<string, HelpTopic> = {
     ],
   },
   measure: {
-    title: 'Quality measurement',
+    title: 'Measure fidelity',
     body: () => [
       p(
-        'Compares each JPEG with the exact pixels handed to the encoder and reports PSNR and SSIMULACRA2. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Browsers without the instructions it needs (relaxed SIMD; Safari as of 2026) measure about five times slower, which then takes most of the batch time, and their scores for 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
+        'Measures how closely each JPEG matches the exported pixels (the exact pixels handed to the encoder) and reports SSIMULACRA2 and PSNR. Off by default. In Chrome, Edge and Firefox it roughly triples conversion time and normally gives the same scores as the command-line tool. Browsers without the instructions it needs (relaxed SIMD; Safari as of 2026) measure about five times slower, which then takes most of the batch time, and their scores for 16-bit photos can differ by a few hundredths. In target mode the scores are always measured.',
       ),
       h(
         'ul',
         null,
         li(
           b('SSIMULACRA2'),
-          ' — a perceptual score: 90+ is very hard to tell from the original at normal viewing, 70–90 high quality, below 50 visibly degraded.',
+          ' — a perceptual score, not a percentage: 90+ is very hard to tell from the original at normal viewing, 70–90 high quality, below 50 visibly degraded.',
         ),
         li(
           b('PSNR'),
           ' — classic signal-to-noise ratio in dB. Higher is better but it correlates poorly with what you see.',
         ),
+      ),
+      p(
+        'Grain and noise lower the score even when the JPEG looks as good as the original, or better: compression smooths some noise away, which can look pleasing, but it is a difference all the same. Use the scores to compare settings on the same photo, not to judge a photo or to compare different photos.',
       ),
       p(
         'Note on file sizes: a reduction of around 97% compared to an uncompressed 16-bit TIFF is expected and says little about JPEG efficiency: most of it comes from 16 → 8 bits and from any lossy compression at all.',

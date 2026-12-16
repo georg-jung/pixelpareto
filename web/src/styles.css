@@ -1412,8 +1412,7 @@ fieldset {
 
 .choice-face {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 10px;
+  gap: 2px;
   padding: 9px 12px 10px;
   border: 2px solid var(--line-2);
   background: var(--surface-2);
@@ -1449,14 +1448,14 @@ fieldset {
   color: var(--accent);
 }
 
+/* Size, then the comparison with Balanced in parentheses. */
 .choice-size {
   font-size: 12.5px;
+  font-weight: 650;
   color: var(--muted);
-  text-align: right;
 }
 
 .choice-sum {
-  grid-column: 1 / -1;
   font-size: 12.5px;
   line-height: 1.35;
   color: var(--muted);
@@ -1492,15 +1491,24 @@ fieldset {
   font-weight: 650;
 }
 
-/* Detail slider: labels centred under the thumb positions (thumb 16px wide). */
+/* Detail slider: a plain track (no fill: it is a scale, not progress), with
+   ticks and labels centred under the thumb positions (thumb 16px wide). */
 .detail-range {
   width: 100%;
 }
 
+.range.detail-range::-webkit-slider-runnable-track {
+  background: var(--bg);
+}
+
+.range.detail-range::-moz-range-progress {
+  background: transparent;
+}
+
 .stops {
   position: relative;
-  height: 1.3em;
-  font-size: 10.5px;
+  height: calc(7px + 1.3em);
+  font-size: 11px;
   line-height: 1.3;
   color: var(--muted);
 }
@@ -1509,20 +1517,40 @@ fieldset {
   position: absolute;
   top: 0;
   left: calc(8px + (100% - 16px) * var(--at));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
   transform: translateX(-50%);
   white-space: nowrap;
 }
 
-/* The ends are anchored inside the track instead of centred under it. */
-.stop:first-child {
-  left: 0;
-  transform: none;
+.stop::before {
+  content: "";
+  width: 2px;
+  height: 6px;
+  background: var(--edge);
 }
 
-.stop:last-child {
-  left: auto;
-  right: 0;
-  transform: none;
+/* Stop, size, comparison, purpose: the hint keeps its height. */
+.detail-hint {
+  min-height: 4lh;
+}
+
+/* Narrow phones: the purpose may wrap once. */
+@media (max-width: 420px) {
+  .detail-hint {
+    min-height: 5lh;
+  }
+}
+
+.hint-line {
+  display: block;
+}
+
+.hint-line:first-child {
+  color: var(--text);
+  font-weight: 650;
 }
 
 /* Custom settings: the thumb rests on the nearest stop, hollow. */
@@ -1570,11 +1598,6 @@ fieldset {
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
-}
-
-/* The detail slider rests on Balanced (stop 2 of 0–5) until the script sets it. */
-.range.detail-range {
-  --fill: 40%;
 }
 
 .range::-webkit-slider-runnable-track {

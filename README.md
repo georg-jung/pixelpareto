@@ -50,7 +50,7 @@ make dev     # builds the WebAssembly modules and starts the app
 
 Open the printed URL, drop your export folder (or click **Choose folder…**),
 check the plan, and press **Start**. The settings start in **Simple**: pick
-*Smaller files*, *Balanced* (default) or *Higher quality*, and whether GPS
+*Smaller files*, *Balanced* (default) or *Extra detail*, and whether GPS
 location is kept. **Photographer** and **Expert** show more controls over the
 same settings.
 
@@ -93,14 +93,14 @@ levels never changes them ([docs/ux.md](docs/ux.md)).
 | Level | Shows |
 |---|---|
 | Simple | Quality preset, GPS location on/off, a comparison on one of your photos |
-| Photographer | Detail (six stops), speed (Fast/Optimized), color, photo information, existing JPEGs, subfolders |
-| Expert | Every control below, all metadata switches, quality check, workers |
+| Photographer | File size & detail (seven stops, Balanced in the middle, typical size per stop), speed (Fast/Optimized), color, photo information, existing JPEGs, subfolders |
+| Expert | Every control below, all metadata switches, Measure fidelity, workers |
 
 | Preset | Settings | Median SSIMULACRA2 | Typical 24 MP JPEG |
 |---|---|---:|---:|
 | Smaller files | Q78 · 4:2:0 | 76.6 | ≈2.4 MB |
 | Balanced (default) | Q87 · 4:4:4 | 82.3 | ≈3.8 MB |
-| Higher quality | Q95 · 4:4:4 | 87.4 | ≈6.8 MB |
+| Extra detail | Q95 · 4:4:4 | 87.4 | ≈6.8 MB |
 
 Measured on 12 real 24 MP exports (docs/benchmarks.md). The presets store
 automatic chroma, which gives the subsampling shown.

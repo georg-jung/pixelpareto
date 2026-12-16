@@ -7,7 +7,7 @@
  */
 
 import type { ExistingPolicy } from '../batch/naming';
-import type { ColorHandling, Prefs, Settings } from '../settings/model';
+import { type ColorHandling, chromaLabel, type Prefs, resolveChroma, type Settings } from '../settings/model';
 import {
   applyMetadataPreset,
   applyPreset,
@@ -27,9 +27,11 @@ import {
   presetMeta,
   SPEEDS,
   type SpeedId,
+  sizeText,
   stopMeta,
+  typicalMb,
+  vsBalanced,
 } from '../settings/presets';
-import { helpButton } from './dialog';
 import { type Child, h, nextId, setText } from './dom';
 import type { Option } from './settings-panel';
 
@@ -82,8 +84,10 @@ export function slot(name: 'files' | 'note'): HTMLElement {
  */
 export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: string): HTMLElement {
   const name = nextId('preset');
-  const entry = (title: string, extra: Child, details: HTMLElement[], onPick?: () => void) => {
+  // `extra` (the "Recommended" tag) is part of the description too.
+  const entry = (title: string, extra: HTMLElement | null, details: HTMLElement[], onPick?: () => void) => {
     const id = nextId('preset-o');
+    details = extra ? [extra, ...details] : details;
     details.forEach((d, i) => {
       d.id = `${id}-d${i}`;
     });
@@ -104,17 +108,24 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
       'span',
       { class: `${cls}-face` },
       h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), extra),
-      ...details,
+      ...details.filter((d) => d !== extra),
     );
     return { input, label: h('label', { class: cls }, input, face) };
   };
   const presets = PRESETS.map((p) => {
+    // Presets are stops measured with their own effort and progressive mode.
+    const mb = typicalMb(p.values) as number;
+    const vs = vsBalanced(mb);
     const details =
       variant === 'list'
-        ? [h('span', { class: 'choice-size mono' }, p.typicalSize), h('span', { class: 'choice-sum' }, p.summary)]
+        ? [
+            // The comparison is joined with no-break spaces: it wraps only as a whole.
+            h('span', { class: 'choice-size' }, vs ? `${sizeText(mb)} (${vs})` : sizeText(mb)),
+            h('span', { class: 'choice-sum' }, p.summary),
+          ]
         : [
             h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
-            h('span', { class: 'preset-sum' }, p.typicalSize),
+            h('span', { class: 'preset-sum' }, sizeText(mb)),
           ];
     const tag = variant === 'list' && p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
     return { p, ...entry(p.name, tag, details, () => k.setS(applyPreset(k.st(), p.id))) };
@@ -158,7 +169,7 @@ export function hiddenNote(k: Kit): HTMLElement {
       text,
       t !== null
         ? `Target quality is on (SSIMULACRA2 ${t}): 5–10× slower.`
-        : 'Quality check (SSIMULACRA2 & PSNR) is on: it roughly triples conversion time (much more in Safari).',
+        : 'Measure fidelity (SSIMULACRA2 & PSNR) is on: it roughly triples conversion time (much more in Safari).',
     );
   });
   return el;
@@ -255,15 +266,20 @@ export function simpleView(k: Kit): HTMLElement {
 function detailSection(k: Kit): HTMLElement {
   const dId = nextId('detail');
   const last = DETAIL_STOPS.length - 1;
+  // Named by a heading, not a <label>: a click on a label would click the
+  // range and choose the resting stop.
   const range = h('input', {
     type: 'range',
-    id: dId,
     min: 0,
     max: last,
     step: 1,
     class: 'range detail-range',
-    'aria-describedby': `${dId}-hint`,
+    // Not labelled by the heading: its text-transform would make it read in capitals.
+    'aria-label': 'File size & detail',
   });
+  // The tooltip sits on a wrapper: on the input it would become the slider's
+  // description wherever aria-describedby is absent.
+  const rangeWrap = h('div', null, range);
   // Moving the slider chooses a stop. While the settings are Custom it rests
   // on the nearest stop; clicking it or pressing Enter/Space takes that one.
   const choose = () => {
@@ -279,50 +295,68 @@ function detailSection(k: Kit): HTMLElement {
       choose();
     }
   });
-  const hint = h('p', { class: 'hint hint-steady', id: `${dId}-hint` });
+  // Four lines: the stop, its typical size, the comparison with Balanced, the
+  // preset's purpose. Quality and chroma only in the tooltip and the value text.
+  const lines = [0, 1, 2, 3].map((i) => h('span', { class: 'hint-line', id: `${dId}-l${i}` }));
+  const hint = h('p', { class: 'hint detail-hint', id: `${dId}-hint` }, ...lines.flatMap((l) => [l, ' ']));
+  const show = (describedBy: string | null, ...texts: string[]) => {
+    lines.forEach((l, i) => {
+      setText(l, texts[i] ?? '');
+    });
+    // The value text has the rest; the description adds only what it lacks.
+    if (describedBy) range.setAttribute('aria-describedby', describedBy);
+    else range.removeAttribute('aria-describedby');
+  };
   k.onSync(() => {
     const s = k.st();
     const at = detectStop(s);
     const i = at >= 0 ? at : nearestStop(s);
     if (range.value !== String(i)) range.value = String(i);
-    range.style.setProperty('--fill', `${(i / last) * 100}%`);
     range.classList.toggle('is-custom', at < 0);
     const stop = DETAIL_STOPS[at];
     if (stop) {
-      const preset = PRESETS.find((p) => p.values.quality === stop.quality);
       // Typical sizes were measured with balanced effort and standard progressive.
-      const size =
-        preset && s.effort === 'balanced' && s.progressive === 'standard'
-          ? ` · ${preset.typicalSize} per 24 MP photo`
-          : '';
-      range.title = stopMeta(stop);
-      range.setAttribute('aria-valuetext', `${stop.label}, ${stopMeta(stop)}`);
-      setText(hint, `${stop.label} · ${stopMeta(stop)}${size}`);
+      const mb = typicalMb(s);
+      const vs = mb === null ? '' : vsBalanced(mb);
+      const name = stop.preset === 'balanced' ? 'Balanced (recommended)' : stop.name;
+      rangeWrap.title = stopMeta(stop);
+      range.setAttribute(
+        'aria-valuetext',
+        [
+          name,
+          `quality ${stop.quality}`,
+          chromaLabel(resolveChroma('auto', stop.quality)),
+          mb === null ? '' : `about ${mb.toFixed(1)} MB per 24 MP photo`,
+          vs,
+        ]
+          .filter(Boolean)
+          .join(', '),
+      );
+      const preset = PRESETS.find((p) => p.id === stop.preset);
+      show(
+        preset ? `${dId}-l3` : null,
+        name,
+        mb === null ? '' : `${sizeText(mb)} per 24 MP photo`,
+        vs,
+        preset?.summary ?? '',
+      );
     } else {
       const custom = `Custom (${describeEncoder({ ...s, effort: 'balanced', progressive: 'standard' })})`;
-      range.title = custom;
+      rangeWrap.title = custom;
       range.setAttribute('aria-valuetext', custom);
-      setText(hint, `${custom}. Move the slider to choose a stop.`);
+      show(hint.id, 'Custom (see Expert)', 'Move the slider to choose a stop.');
     }
   });
-  // Labels for the ends and Balanced; the hint names the current stop.
-  const labelled = new Set([0, DETAIL_STOPS.findIndex((d) => d.label === 'Balanced'), last]);
   return h(
     'section',
     { class: 'sec' },
-    h(
-      'div',
-      { class: 'sec-head' },
-      h('label', { class: 'label', for: dId }, 'How much detail?'),
-      helpButton('detail', 'Detail'),
-    ),
-    range,
+    k.sectionHead('File size & detail', 'detail', null, `${dId}-head`),
+    rangeWrap,
+    // Seven ticks under the stops; only the three presets are labelled.
     h(
       'div',
       { class: 'stops', 'aria-hidden': 'true' },
-      ...DETAIL_STOPS.flatMap((d, i) =>
-        labelled.has(i) ? [h('span', { class: 'stop', style: `--at:${i / last}` }, d.label)] : [],
-      ),
+      ...DETAIL_STOPS.map((d, i) => h('span', { class: 'stop', style: `--at:${i / last}` }, d.preset ? d.name : '')),
     ),
     hint,
   );
