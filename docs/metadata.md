@@ -164,7 +164,7 @@ of untouched properties, formatting and comments. The output has a fresh
 | `location = false` | Remove properties containing GPS, Latitude, Longitude or Altitude in any namespace, ignoring ASCII case. Remove `photoshop:City/State/Country`, `Iptc4xmpCore:Location/CountryCode`, `Iptc4xmpExt:LocationCreated/LocationShown`, `dc:coverage` (a place or coordinates), and any property whose name contains "Location" in any namespace (vendor fields such as `MicrosoftPhoto:LocationName`), except Exif's `SubjectLocation` (a pixel position). |
 | `serial_numbers = false` | Remove any property whose name contains SerialNumber, OwnerName or ImageUniqueID in any namespace (ignoring ASCII case), plus `aux:ImageNumber`. |
 | `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID`, `PreservedFileName` (identifiers and the original file name linking the JPEG to the source's history). |
-| `edit_history = false` | Remove all `crs:*` and `crss:*`, `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
+| `edit_history = false` | Remove all `crs:*` and `crss:*` (Lightroom, Camera Raw), all `darktable:*` (`http://darktable.sf.net/`: darktable's develop history, masks and module order, written by default into its TIFF exports), `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
 | `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |
 | `copyright = false` | Remove the creator and copyright properties (see above). |
@@ -243,7 +243,10 @@ direction or altitude alone does not count.
   exiftool, including `exiftool -validate`. A copy of `lr-le.tif` with
   every creator and rights field (added by exiftool in the test) checks
   the Minimal combination (ICC + copyright: nothing else is written) and
-  `copyright = false` (removed from all containers). It is skipped without exiftool
+  `copyright = false` (removed from all containers). A copy of `bare-le.tif`
+  with a darktable-style XMP packet (written with `-XMP<=`) checks that
+  darktable's develop history follows the edit-history switch, also when it
+  is too large for one APP1 segment. It is skipped without exiftool
   unless `PIXELPARETO_REQUIRE_EXIFTOOL=1`.
 
 ## Known limitations
@@ -258,6 +261,9 @@ direction or altitude alone does not count.
   guarantee that no place is mentioned anywhere.
 - XMP that is too large is dropped rather than shortened property by
   property (beyond edit history).
+- People are not a category of their own: face regions (`mwg-rs:Regions`,
+  written by Lightroom and darktable) and `Iptc4xmpExt:PersonInImage`
+  follow the `xmp` switch. Remove them in the editor if needed.
 - `exif = false` does not remove `xmp:CreateDate` or
   `photoshop:DateCreated`: these are descriptive dates also used by
   IPTC/XMP workflows, not camera data.

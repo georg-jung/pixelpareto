@@ -853,6 +853,130 @@ fn lightroom_style_source_without_jpeg_only_tags_validates() {
     assert_eq!(s(&m, "ExifIFD:ComponentsConfiguration"), "1 2 3 0");
 }
 
+/// A copy of bare-le.tif with an XMP packet shaped like darktable's TIFF
+/// export with "develop history" on (its default): `darktable:*` history
+/// next to descriptive metadata (fictional values). ExifTool has no
+/// writable darktable table, so the whole packet is written with `-XMP<=`.
+fn darktable_fixture(et: &str, name: &str, params_bytes: usize) -> PathBuf {
+    let dir = scratch_dir();
+    let packet = format!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core 4.4.0-Exiv2">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:lr="http://ns.adobe.com/lightroom/1.0/"
+    xmlns:darktable="http://darktable.sf.net/"
+   xmp:Rating="3"
+   xmpMM:DerivedFrom="DSC_0001.NEF"
+   darktable:xmp_version="5"
+   darktable:raw_params="0"
+   darktable:auto_presets_applied="1"
+   darktable:history_end="2"
+   darktable:iop_order_version="4">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Lighthouse at dusk</rdf:li></rdf:Alt></dc:title>
+   <dc:subject><rdf:Bag><rdf:li>lighthouse</rdf:li><rdf:li>coast</rdf:li></rdf:Bag></dc:subject>
+   <lr:hierarchicalSubject><rdf:Bag><rdf:li>places|lighthouse</rdf:li></rdf:Bag></lr:hierarchicalSubject>
+   <darktable:masks_history><rdf:Seq/></darktable:masks_history>
+   <darktable:history>
+    <rdf:Seq>
+     <rdf:li darktable:num="0" darktable:operation="exposure" darktable:enabled="1"
+      darktable:modversion="6" darktable:params="{}" darktable:multi_name=""
+      darktable:multi_priority="0" darktable:blendop_version="14"
+      darktable:blendop_params="gz12eJxjYGBgkGAAgRNODESDBnsIHll8ANNSGQM="/>
+     <rdf:li darktable:num="1" darktable:operation="colorbalancergb" darktable:enabled="1"
+      darktable:modversion="5" darktable:params="0000803f" darktable:multi_name=""
+      darktable:multi_priority="0" darktable:blendop_version="14"
+      darktable:blendop_params="gz12eJxjYGBgkGAAgRNODESDBnsIHll8ANNSGQM="/>
+    </rdf:Seq>
+   </darktable:history>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#,
+        "0".repeat(params_bytes)
+    );
+    let xmp = dir.join(format!("darktable-{name}.xmp"));
+    std::fs::write(&xmp, packet).unwrap();
+    let path = dir.join(format!("darktable-{name}.tif"));
+    std::fs::copy(Path::new(FIXTURES).join("bare-le.tif"), &path).unwrap();
+    let st = Command::new(et)
+        .args(["-q", "-m", "-overwrite_original"])
+        .arg(format!("-XMP<={}", xmp.display()))
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    // The fixture really carries the history (as ExifTool reads it).
+    let m = read_json(et, &path, &[]);
+    assert!(
+        m.keys().any(|k| k.starts_with("XMP-darktable:")),
+        "{}",
+        keys(&m)
+    );
+    path
+}
+
+fn convert_darktable(
+    et: &str,
+    src: &Path,
+    edit_history: bool,
+) -> (Map<String, Value>, Vec<String>, Vec<String>) {
+    let settings = Settings {
+        metadata: MetadataSettings {
+            edit_history,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let out = pixelpareto_core::convert(&std::fs::read(src).unwrap(), &settings).unwrap();
+    let path = src.with_extension(format!("history-{edit_history}.jpg"));
+    std::fs::write(&path, &out.jpeg).unwrap();
+    let m = read_json(et, &path, &[]);
+    assert_no_exiftool_problems(et, &path, &m);
+    (m, out.report.metadata.removed, out.report.warnings)
+}
+
+#[test]
+fn darktable_develop_history_follows_the_edit_history_switch() {
+    let Some(et) = exiftool() else { return };
+    let src = darktable_fixture(&et, "small", 64);
+
+    // Default (edit history off): every darktable property is gone, the
+    // descriptive metadata stays.
+    let (m, removed, warnings) = convert_darktable(&et, &src, false);
+    assert_absent(&m, |k| k.starts_with("XMP-darktable:"), "darktable history");
+    assert!(!m.contains_key("XMP-xmpMM:DerivedFrom"), "{}", keys(&m));
+    assert_eq!(s(&m, "XMP-dc:Title"), "Lighthouse at dusk");
+    assert_eq!(s(&m, "XMP-dc:Subject"), "lighthouse, coast");
+    assert_eq!(s(&m, "XMP-lr:HierarchicalSubject"), "places|lighthouse");
+    assert_eq!(num(&m, "XMP-xmp:Rating"), 3.0);
+    assert!(removed.contains(&"Edit history".to_string()), "{removed:?}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    // Edit history on: kept.
+    let (m, removed, _) = convert_darktable(&et, &src, true);
+    assert!(
+        m.keys().any(|k| k.starts_with("XMP-darktable:History")),
+        "{}",
+        keys(&m)
+    );
+    assert!(!removed.contains(&"Edit history".to_string()));
+
+    // A history too large for one APP1 segment is dropped on its own; the
+    // title and keywords survive (before darktable counted as history, the
+    // whole packet was lost).
+    let big = darktable_fixture(&et, "big", 70_000);
+    let (m, removed, warnings) = convert_darktable(&et, &big, true);
+    assert_absent(&m, |k| k.starts_with("XMP-darktable:"), "darktable history");
+    assert_eq!(s(&m, "XMP-dc:Title"), "Lighthouse at dusk");
+    assert!(removed.contains(&"Edit history".to_string()), "{removed:?}");
+    assert!(
+        warnings.iter().any(|w| w.contains("edit history dropped")),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn iptc_previews_are_removed_from_both_tiff_carriers() {
     use tiff::encoder::{TiffEncoder, colortype};

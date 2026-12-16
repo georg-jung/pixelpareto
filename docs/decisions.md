@@ -645,7 +645,49 @@ photos instead of explaining quality numbers (docs/ux.md).
   peak stays below the comparison's while that measures (a second
   prepared copy).
 
-## 20. Things deliberately not done
+## 20. Linear and HDR output profiles: keep, warn, never tone-map
+
+darktable (and others) can export with a linear profile (linear Rec.709,
+Rec.2020, ProPhoto) or an HDR one (PQ or HLG Rec.2020/P3). Both are valid
+profiles, so the image decodes and, by the usual rule, the JPEG keeps its
+code values and the profile. That is wrong in practice: 8-bit linear code
+values leave a handful of levels for the shadows (banding), and an SDR
+viewer shows PQ/HLG with wrong brightness and contrast.
+
+**Decision.** Detect these curves (`color::unsuited_curve`): for RGB
+profiles by the `cicp` tag when it states a transfer (8 linear, 16 PQ,
+18 HLG; any other stated transfer is SDR, whatever the fallback curves
+say), else by the
+effective gamma of each tone curve at mid code,
+`ln(Y(0.5)) / ln(0.5)`: below 1.3 linear, above 3.0 HDR. SDR curves lie
+between (ProPhoto 1.8, Rec.709 1.9, sRGB 2.2, L* 2.4, DCI 2.6); HLG gives
+3.6 and PQ 6.8, so the thresholds have wide margins. LUT-based profiles
+are not judged. The report then warns and names the fix (an sRGB or other
+gamma-encoded/SDR output profile in the editor).
+
+- **Linear, 16-bit source:** Convert to sRGB fixes it, so no warning is
+  given then. A matrix/TRC profile with a gamma-1.0 curve converts exactly
+  (the f64 path of #3); one whose `cicp` tag says linear goes through
+  moxcms, like every `cicp`-tagged profile. With Preserve the warning also
+  suggests Convert to sRGB. Preserve is not overridden silently: a
+  wide-gamut linear source would lose gamut in sRGB, and the setting must
+  keep meaning what it says.
+- **Linear, 8-bit source** (darktable's TIFF default is 8 bit): the
+  source is banded already, so the warning is given with either setting
+  and never suggests the conversion. It suggests a gamma-encoded output
+  profile, and under Convert to sRGB also a 16-bit export (a 16-bit linear
+  export only helps when converted).
+- **PQ/HLG:** always a warning. Conversion maps the curve colorimetrically
+  without tone mapping (a too dark result; the warning says so), and
+  choosing a tone mapping is the editor's job, not ours.
+- Not done: re-encoding linear data to a gamma-encoded variant of the same
+  primaries (needs a profile per space; the editor export is the better fix).
+
+Tests: `color::tests::linear_and_hdr_tone_curves_are_recognized` (sampled
+PQ/HLG curves, `cicp` tags, gray, every standard profile stays clean),
+`decode_edge_cases.rs::linear_profile_is_kept_with_a_warning_unless_converted`.
+
+## 21. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

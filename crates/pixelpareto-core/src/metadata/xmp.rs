@@ -32,6 +32,8 @@ pub mod ns {
     pub const AUX: &[u8] = b"http://ns.adobe.com/exif/1.0/aux/";
     pub const CRS: &[u8] = b"http://ns.adobe.com/camera-raw-settings/1.0/";
     pub const CRSS: &[u8] = b"http://ns.adobe.com/camera-raw-saved-settings/1.0/";
+    /// darktable's develop history (`darktable:history`, `history_end`, masks, ...).
+    pub const DARKTABLE: &[u8] = b"http://darktable.sf.net/";
     pub const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/";
     pub const XMP_MM: &[u8] = b"http://ns.adobe.com/xap/1.0/mm/";
     pub const XMP_DM: &[u8] = b"http://ns.adobe.com/xmp/1.0/DynamicMedia/";
@@ -66,7 +68,8 @@ pub struct XmpPolicy {
     /// GPS coordinates and textual location.
     pub location: bool,
     pub serial_numbers: bool,
-    /// `crs:*`, `xmpMM:History/DerivedFrom/Ingredients`, `photoshop:DocumentAncestors`.
+    /// `crs:*`, `crss:*`, `darktable:*`, `xmpMM:History/DerivedFrom/Ingredients`,
+    /// `photoshop:DocumentAncestors`.
     pub edit_history: bool,
     /// `tiff:XResolution/YResolution/ResolutionUnit`.
     pub dpi: bool,
@@ -213,6 +216,7 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         ],
     ) || ns == ns::CRS
         || ns == ns::CRSS
+        || ns == ns::DARKTABLE
         || is(
             ns::XMP_MM,
             &[b"History", b"DerivedFrom", b"Ingredients", b"Pantry"],
@@ -1104,6 +1108,28 @@ mod tests {
             &DEFAULTS,
         );
         assert!(r.packet.is_none() && r.warnings.is_empty() && r.parsed);
+    }
+
+    #[test]
+    fn darktable_develop_history_is_edit_history() {
+        // The shape darktable writes into exported TIFFs (fictional values).
+        let x = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ xmlns:darktable="http://darktable.sf.net/" xmp:Rating="3" darktable:history_end="1" darktable:xmp_version="5">
+ <darktable:history><rdf:Seq><rdf:li darktable:operation="exposure" darktable:params="0000"/></rdf:Seq></darktable:history>
+ <dc:subject><rdf:Bag><rdf:li>lighthouse</rdf:li></rdf:Bag></dc:subject>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#;
+        let r = filter(x, &DEFAULTS);
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        assert!(!s.contains("darktable:"), "{s}");
+        assert!(
+            s.contains("xmp:Rating=\"3\"") && s.contains("lighthouse"),
+            "{s}"
+        );
+        assert!(r.found.history && r.removed.history);
+        let r = filter(x, &ALL_ON);
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        assert!(s.contains("darktable:history_end") && s.contains("darktable:operation"));
     }
 
     fn big_packet(history_bytes: usize, other_bytes: usize) -> String {

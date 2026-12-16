@@ -169,8 +169,9 @@ pub struct MetadataSettings {
     /// XMP packet: title, caption, keywords, rating. Creator and copyright
     /// properties follow `copyright` instead.
     pub xmp: bool,
-    /// Lightroom/Camera Raw develop settings and edit history inside XMP
-    /// (`crs:*`, `xmpMM:History`). Large and rarely useful in a delivery JPEG.
+    /// Develop settings and edit history inside XMP (Lightroom/Camera Raw
+    /// `crs:*`, darktable `darktable:*`, `xmpMM:History`). Large and rarely
+    /// useful in a delivery JPEG.
     pub edit_history: bool,
     /// IPTC-IIM block (legacy captions and keywords). Creator and copyright
     /// datasets follow `copyright` instead.

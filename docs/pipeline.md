@@ -17,9 +17,11 @@ file bytes ─► decode ─► orientation ─► color ─► encode ─► me
   space, at the file's bit depth. Nothing is converted to 8 bits and nothing
   is linearized here.
 - **Rejected with an explanation:** CMYK, Lab, YCbCr and palette TIFFs,
-  floating-point and signed samples, JPEG-in-TIFF, other bit depths,
-  multi-channel/layered files, PNGs that declare a non-sRGB space via cICP or
-  gAMA without an ICC profile.
+  floating-point (16-bit half and 32-bit float, any predictor) and signed
+  samples, JPEG-in-TIFF, other bit depths, multi-channel/layered files, PNGs
+  that declare a non-sRGB space via cICP or gAMA without an ICC profile.
+- **Multi-page TIFFs** (masks, reduced-resolution pages): only the first
+  page is read.
 - **Alpha:** an ExtraSamples channel declared as alpha (associated or
   unassociated) is dropped when fully opaque, otherwise composited onto
   white in the stored space (JPEG has no transparency) and reported. An
@@ -74,6 +76,14 @@ Profile recognition evaluates the profile's tone curves and primaries in
 f64 (tolerances in decisions.md #3); it does not trust names. Adobe's
 ProPhoto (pure gamma 1.8) is deliberately *not* matched to the ROMM compact
 profile (linear toe); its original profile is kept.
+
+**Tone curves unsuited to an 8-bit SDR JPEG** (decisions.md #20): a
+profile with a linear curve (darktable's linear Rec.709/Rec.2020/ProPhoto)
+is embedded as is with a warning that suggests a gamma-encoded output
+profile or Convert to sRGB; with Convert to sRGB a 16-bit source converts
+and there is no warning. An 8-bit linear source is banded already and is
+warned about either way. A PQ or HLG profile (by its `cicp` tag or the
+shape of its curves) always gets a warning: it is never tone-mapped.
 
 **Convert to sRGB** (optional): matrix/TRC profiles are converted exactly in
 f64/f32: source curve → linear → 3×3 matrix (both profiles' PCS-adapted

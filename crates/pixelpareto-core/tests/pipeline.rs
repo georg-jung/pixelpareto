@@ -363,19 +363,85 @@ fn absurd_dimensions_are_rejected_before_allocation() {
     assert_eq!(e.code(), "too-large", "{e}");
 }
 
+/// 16-bit half-float RGB samples (darktable's "16 bit, floating point"):
+/// the `tiff` crate has no such color type to write.
+struct Rgb16Half;
+impl tiff::encoder::colortype::ColorType for Rgb16Half {
+    type Inner = u16;
+    const TIFF_VALUE: tiff::tags::PhotometricInterpretation =
+        tiff::tags::PhotometricInterpretation::RGB;
+    const BITS_PER_SAMPLE: &'static [u16] = &[16, 16, 16];
+    const SAMPLE_FORMAT: &'static [tiff::tags::SampleFormat] =
+        &[tiff::tags::SampleFormat::IEEEFP; 3];
+    fn horizontal_predict(_: &[u16], _: &mut Vec<u16>) {
+        unreachable!("written without the horizontal predictor")
+    }
+}
+
+/// A Deflate float TIFF, optionally tagged with the floating-point
+/// predictor (3) as darktable writes it. The pixel data is not actually
+/// predicted (the `tiff` crate cannot write that); the decoder must reject
+/// the file from its tags before reading pixels.
+fn float_tiff<C: tiff::encoder::colortype::ColorType>(
+    data: &[C::Inner],
+    float_predictor: bool,
+) -> Vec<u8>
+where
+    [C::Inner]: tiff::encoder::TiffValue,
+{
+    use tiff::encoder::{Compression, TiffEncoder};
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut enc = TiffEncoder::new(&mut buf)
+            .unwrap()
+            .with_compression(Compression::Deflate(Default::default()));
+        let mut im = enc.new_image::<C>(2, 2).unwrap();
+        if float_predictor {
+            im.encoder()
+                .write_tag(tiff::tags::Tag::Predictor, 3u16)
+                .unwrap();
+        }
+        im.write_data(data).unwrap();
+    }
+    buf.into_inner()
+}
+
 #[test]
 fn unsupported_variants_explain_themselves() {
-    // 32-bit float TIFF.
+    // Floating-point TIFFs: 32-bit (HDR exports) and 16-bit half float,
+    // with and without the floating-point predictor.
+    use tiff::encoder::colortype::RGB32Float;
+    for (name, file) in [
+        ("f32", float_tiff::<RGB32Float>(&[0.5f32; 12], false)),
+        (
+            "f32 predictor 3",
+            float_tiff::<RGB32Float>(&[0.5f32; 12], true),
+        ),
+        ("f16", float_tiff::<Rgb16Half>(&[0x3800u16; 12], false)),
+        (
+            "f16 predictor 3",
+            float_tiff::<Rgb16Half>(&[0x3800u16; 12], true),
+        ),
+    ] {
+        let e = convert(&file, &Settings::default()).err().unwrap();
+        assert_eq!(e.code(), "unsupported-tiff", "{name}: {e}");
+        let msg = e.to_string();
+        assert!(
+            msg.contains("16- or 32-bit float") && msg.contains("16-bit unsigned integer"),
+            "{name}: {msg}"
+        );
+    }
+    // Signed integer samples.
     let mut buf = std::io::Cursor::new(Vec::new());
     tiff::encoder::TiffEncoder::new(&mut buf)
         .unwrap()
-        .write_image::<tiff::encoder::colortype::RGB32Float>(2, 2, &[0.5f32; 12])
+        .write_image::<tiff::encoder::colortype::GrayI8>(2, 2, &[0i8; 4])
         .unwrap();
     let e = convert(&buf.into_inner(), &Settings::default())
         .err()
         .unwrap();
     assert_eq!(e.code(), "unsupported-tiff");
-    assert!(e.to_string().contains("16 bits"), "{e}");
+    assert!(e.to_string().contains("signed integer"), "{e}");
     // CMYK TIFF.
     let mut buf = std::io::Cursor::new(Vec::new());
     tiff::encoder::TiffEncoder::new(&mut buf)
