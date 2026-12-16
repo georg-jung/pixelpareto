@@ -49,7 +49,7 @@ test('restarts offline, serves the manifest and preset, and converts a TIFF with
 
   // The real link: fetched through the worker and saved from a blob URL
   // (the plain-URL fallback cannot download while offline).
-  const preset = page.locator('a.preset-download');
+  const preset = page.getByRole('link', { name: 'Download export preset' });
   await expect(preset).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), preset.click()]);
   expect(download.url()).toMatch(/^blob:/);

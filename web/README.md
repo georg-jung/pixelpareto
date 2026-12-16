@@ -303,7 +303,7 @@ Run `npm run dev` (or serve `dist/`) and use Chrome or Edge on a desktop.
    space.
 7. **Firefox and Safari.** Expect the "Download mode" banner. "Choose
    folder…" opens a folder dialog the browser may call "upload" (nothing
-   leaves the computer); each JPEG is offered as a download as it finishes
+   leaves the device); each JPEG is offered as a download as it finishes
    (allow multiple downloads when asked). Equal names from different
    subfolders get the subfolder as a prefix.
 8. **Rename on picker-backed folders.** Convert into a folder on a local disk

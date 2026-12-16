@@ -263,6 +263,7 @@ code {
   text-decoration-thickness: 1px;
   cursor: pointer;
   font: inherit;
+  text-align: left;
 }
 
 .linkbtn:hover {
@@ -369,6 +370,11 @@ code {
   display: grid;
   gap: 24px;
   min-width: 0;
+}
+
+.main:focus {
+  /* A focus target only (skip link, closed dialog without opener). */
+  outline: none;
 }
 
 .footer {
@@ -560,8 +566,34 @@ code {
   gap: 24px;
 }
 
-.guide h2 {
-  margin-bottom: 14px;
+.drop-privacy {
+  max-width: 56ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.drop-privacy strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.lr {
+  display: grid;
+  gap: 4px;
+  padding: 18px 22px;
+  font-size: 14.5px;
+}
+
+.lr-title {
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.lr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin-top: 6px;
 }
 
 .steps {
