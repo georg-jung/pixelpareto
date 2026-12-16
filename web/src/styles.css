@@ -371,6 +371,11 @@ code {
   min-width: 0;
 }
 
+.main:focus {
+  /* A focus target only (skip link, closed dialog without opener). */
+  outline: none;
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -586,20 +591,8 @@ code {
 .lr-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
+  gap: 4px 20px;
   margin-top: 6px;
-}
-
-@media (max-width: 620px) {
-  /* Stacked: a separator would dangle at the end of the first line. */
-  .lr-actions {
-    flex-direction: column;
-    align-items: start;
-  }
-  .lr-sep {
-    display: none;
-  }
 }
 
 .steps {

@@ -374,7 +374,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     );
   }
 
-  const main = h('main', { class: 'main', id: 'main' }, batch.el, table.el);
+  const main = h('main', { class: 'main', id: 'main', tabindex: '-1' }, batch.el, table.el);
   const header = h(
     'header',
     { class: 'topbar' },

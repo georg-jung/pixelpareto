@@ -104,7 +104,7 @@ export function footer(engine: HTMLElement): HTMLElement {
   return h(
     'footer',
     { class: 'footer' },
-    h('p', { class: 'privacy' }, 'Everything happens on this computer. No image ever leaves it.'),
+    h('p', { class: 'privacy' }, 'Everything runs on this device. Your photos never leave it.'),
     h(
       'p',
       { class: 'footer-meta mono' },

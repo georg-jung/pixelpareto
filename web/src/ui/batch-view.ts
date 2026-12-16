@@ -109,7 +109,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
       h(
         'p',
         { class: 'drop-privacy' },
-        h('strong', null, 'Your photos never leave this computer:'),
+        h('strong', null, 'Your photos never leave this device:'),
         ' everything runs in your browser, nothing is uploaded.',
       ),
       frontierFigure(),
@@ -148,13 +148,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
       { class: 'panel lr', 'aria-labelledby': 'lr-h' },
       h('h2', { class: 'lr-title', id: 'lr-h' }, 'Coming from Lightroom Classic?'),
       h('p', { class: 'muted' }, 'Export full-resolution, 16-bit sRGB TIFFs.'),
-      h(
-        'p',
-        { class: 'lr-actions' },
-        presetLink('Download export preset'),
-        h('span', { class: 'lr-sep muted', 'aria-hidden': 'true' }, '·'),
-        instructions,
-      ),
+      h('p', { class: 'lr-actions' }, presetLink('Download export preset'), instructions),
     );
     const el = h('div', { class: 'phase phase-empty' }, zone, lightroom);
     return { el, update() {} };

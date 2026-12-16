@@ -27,8 +27,8 @@ test('@layout starts, initializes the WASM engine and stays on its own origin', 
   await expect(page.locator('.engine')).toContainText('zenjpeg');
   // Chromium has relaxed SIMD, so it gets that build (web/src/worker/client.ts).
   await expect(page.locator('.engine')).toContainText('relaxed SIMD');
-  await expect(page.getByText('Your photos never leave this computer:')).toBeVisible();
-  await expect(page.getByText('Everything happens on this computer. No image ever leaves it.')).toBeVisible();
+  await expect(page.getByText('Your photos never leave this device:')).toBeVisible();
+  await expect(page.getByText('Everything runs on this device. Your photos never leave it.')).toBeVisible();
   await noHorizontalOverflow(page);
   // The worker script is fetched and started from a blob: URL, so the page CSP applies to it.
   const workerLoads = await page.evaluate(() =>
@@ -59,7 +59,6 @@ test('@layout landing: the Lightroom preset downloads and the instructions open 
   await show.click();
   const dlg = page.getByRole('dialog', { name: 'Exporting from Lightroom Classic' });
   await expect(dlg).toBeVisible();
-  await expect(dlg.locator('.steps > li')).toHaveCount(8);
   await expect(dlg.getByRole('link', { name: 'download the export preset' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();

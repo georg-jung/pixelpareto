@@ -20,7 +20,7 @@ function saveAs(href: string, name: string): void {
  * when offline) and save it from memory instead.
  */
 export function presetLink(label: string): HTMLAnchorElement {
-  const link = h('a', { href: PRESET_URL, download: PRESET_FILE_NAME, class: 'preset-download' }, label);
+  const link = h('a', { href: PRESET_URL, download: PRESET_FILE_NAME }, label);
   link.addEventListener('click', (e) => {
     e.preventDefault();
     void fetch(PRESET_URL)
