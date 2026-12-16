@@ -263,7 +263,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(page.getByText('Custom photo information (see Photographer).')).toBeHidden();
   await setLevel(page, 'Expert');
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
-  await expect(page.getByRole('switch', { name: 'Edit history (Lightroom develop settings)' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: 'Edit history (develop settings)' })).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Camera & lens serial numbers' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeVisible();

@@ -100,7 +100,8 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedImage> {
         Some(Format::Tiff) => decode_tiff(bytes),
         Some(Format::Png) => decode_png(bytes),
         None => Err(Error::UnsupportedFormat(
-            "expected a TIFF or PNG file (16-bit TIFF exported from Lightroom works best)".into(),
+            "expected a TIFF or PNG file (a 16-bit TIFF export from your photo editor works best)"
+                .into(),
         )),
     }
 }
@@ -148,7 +149,7 @@ fn tiff_err(e: tiff::TiffError) -> Error {
     match e {
         E::FormatError(f) => Error::Malformed(format!("TIFF structure: {f}")),
         E::UnsupportedError(u) => Error::UnsupportedTiff(format!(
-            "{u}. Export from Lightroom as TIFF, 8 or 16 bits/component, RGB, compression None or ZIP."
+            "{u}. Export from your editor as TIFF, 8 or 16 bits/component, RGB, compression None or ZIP."
         )),
         E::IoError(io) => Error::Malformed(format!("unexpected end of file ({io})")),
         E::LimitsExceeded => Error::TooLarge("TIFF exceeds decoder limits".into()),
@@ -235,14 +236,22 @@ fn decode_tiff(bytes: &[u8]) -> Result<DecodedImage> {
         .find_tag_unsigned_vec(Tag::SampleFormat)
         .map_err(tiff_err)?
         .unwrap_or_default();
-    if sample_format.iter().any(|&f| f != 1) {
-        let what = if sample_format.contains(&3) {
-            "floating-point (32-bit HDR) samples"
-        } else {
-            "signed integer samples"
-        };
+    if sample_format.contains(&3) {
+        // 32-bit float (HDR exports) or 16-bit half float (darktable).
+        return Err(Error::UnsupportedTiff(
+            "floating-point samples (16- or 32-bit float) are not supported. Export 16-bit unsigned integer instead (8-bit works too)."
+                .into(),
+        ));
+    }
+    if sample_format.contains(&2) {
+        return Err(Error::UnsupportedTiff(
+            "signed integer samples are not supported. Export 16-bit unsigned integer instead (8-bit works too)."
+                .into(),
+        ));
+    }
+    if let Some(f) = sample_format.iter().find(|&&f| f != 1) {
         return Err(Error::UnsupportedTiff(format!(
-            "{what} are not supported. Export 8 or 16 bits/component instead."
+            "unsupported sample format {f}. Export 16-bit unsigned integer instead (8-bit works too)."
         )));
     }
 

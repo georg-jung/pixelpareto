@@ -188,6 +188,7 @@ impl Prepared {
         color::decide(
             self.image.metadata.icc.as_deref(),
             self.image.channels,
+            self.image.info.bits_per_sample,
             self.handling,
             &settings.metadata,
         )

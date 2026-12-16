@@ -413,7 +413,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       ),
       gpsNeedsExifHint(kit),
       md('xmp', 'XMP (title, keywords, rating)'),
-      md('editHistory', 'Edit history (Lightroom develop settings)'),
+      md('editHistory', 'Edit history (develop settings)'),
       md('iptc', 'IPTC'),
       md('dpi', 'Print resolution (DPI)'),
       md('serialNumbers', 'Camera & lens serial numbers'),

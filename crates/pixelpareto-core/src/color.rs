@@ -100,9 +100,82 @@ pub enum SourceProfile {
     /// Numerically equivalent to a standard space.
     Standard(Standard),
     /// Valid but not one we recognize (custom/camera/LUT profile).
-    Other { description: String },
+    Other {
+        description: String,
+        /// Set when its tone curve does not suit an 8-bit SDR JPEG.
+        curve: Option<UnsuitedCurve>,
+    },
     /// Present but unparseable, or not matching the pixel layout.
     Unusable { reason: String },
+}
+
+/// A tone curve that does not suit an 8-bit SDR JPEG (decisions.md #20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnsuitedCurve {
+    /// Linear (gamma ≈ 1): 8 bits leave too few levels for the shadows.
+    Linear,
+    /// PQ or HLG: SDR viewers show it with wrong brightness and contrast.
+    Hdr,
+}
+
+/// Effective gamma at mid code (`ln(Y(0.5)) / ln(0.5)`) below which a tone
+/// curve counts as linear and above which as HDR. Gamma-encoded SDR curves
+/// lie between: ProPhoto 1.8, Rec.709 1.9, sRGB 2.2, L* 2.4, DCI 2.6; HLG
+/// gives 3.6 and PQ 6.8.
+const LINEAR_MAX_GAMMA: f64 = 1.3;
+const HDR_MIN_GAMMA: f64 = 3.0;
+
+/// Classify a profile's transfer by its `cicp` tag, else by its tone curves.
+fn unsuited_curve(p: &ColorProfile) -> Option<UnsuitedCurve> {
+    use moxcms::TransferCharacteristics as T;
+    // `cicp` describes RGB data only (ICC v4.4); readers that understand it
+    // ignore the curves, so a stated transfer decides.
+    if p.color_space == DataColorSpace::Rgb {
+        match p.cicp.as_ref().map(|c| c.transfer_characteristics) {
+            Some(T::Linear) => return Some(UnsuitedCurve::Linear),
+            Some(T::Smpte2084 | T::Hlg) => return Some(UnsuitedCurve::Hdr),
+            None | Some(T::Unspecified | T::Reserved) => {}
+            Some(_) => return None,
+        }
+    }
+    // LUT-based profiles are converted through their LUTs; any curves
+    // next to them say little about the data.
+    if p.lut_a_to_b_perceptual.is_some() || p.lut_a_to_b_colorimetric.is_some() {
+        return None;
+    }
+    let trcs: &[&Option<ToneReprCurve>] = match p.color_space {
+        DataColorSpace::Gray => &[&p.gray_trc],
+        DataColorSpace::Rgb => &[&p.red_trc, &p.green_trc, &p.blue_trc],
+        _ => return None,
+    };
+    for curve in trcs
+        .iter()
+        .filter_map(|t| t.as_ref())
+        .filter_map(Curve::from_trc)
+    {
+        let mid = curve.eval(0.5);
+        if !(mid > 0.0 && mid < 1.0) {
+            continue;
+        }
+        let gamma = mid.ln() / 0.5f64.ln();
+        if gamma < LINEAR_MAX_GAMMA {
+            return Some(UnsuitedCurve::Linear);
+        }
+        if gamma > HDR_MIN_GAMMA {
+            return Some(UnsuitedCurve::Hdr);
+        }
+    }
+    None
+}
+
+fn color_space_name(c: DataColorSpace) -> String {
+    match c {
+        DataColorSpace::Rgb => "RGB".into(),
+        DataColorSpace::Gray => "grayscale".into(),
+        DataColorSpace::Cmyk => "CMYK".into(),
+        DataColorSpace::Xyz => "XYZ".into(),
+        other => format!("{other:?}"),
+    }
 }
 
 /// Maximum code-value deviation (0–1 units, ≈ 0.26/255) after converting
@@ -134,8 +207,8 @@ pub fn identify(icc: &[u8], channels: u8) -> SourceProfile {
     if (channels == 1 && !profile_gray) || (channels == 3 && !profile_rgb) {
         return SourceProfile::Unusable {
             reason: format!(
-                "ICC profile is for {:?} data but the image is {}",
-                profile.color_space,
+                "the embedded ICC profile is for {} data but the image is {}, so the profile was ignored",
+                color_space_name(profile.color_space),
                 if channels == 1 { "grayscale" } else { "RGB" }
             ),
         };
@@ -149,6 +222,7 @@ pub fn identify(icc: &[u8], channels: u8) -> SourceProfile {
     }
     SourceProfile::Other {
         description: describe(&profile),
+        curve: unsuited_curve(&profile),
     }
 }
 
@@ -506,6 +580,7 @@ pub fn apply(
     let outcome = decide(
         image.metadata.icc.as_deref(),
         image.channels,
+        image.info.bits_per_sample,
         handling,
         metadata,
     );
@@ -522,10 +597,12 @@ pub fn apply(
 
 /// The decisions of [`apply`] without touching pixels: what the source is,
 /// whether its pixels are converted to sRGB (`converted_to_srgb`), and which
-/// profile the JPEG carries.
+/// profile the JPEG carries. `source_bits` is the source's bit depth (8 or
+/// 16), before any conversion.
 pub fn decide(
     source_icc: Option<&[u8]>,
     channels: u8,
+    source_bits: u8,
     handling: ColorHandling,
     metadata: &MetadataSettings,
 ) -> ColorOutcome {
@@ -543,17 +620,59 @@ pub fn decide(
     let (source_label, is_srgb) = match &profile {
         SourceProfile::Untagged => ("no profile (treated as sRGB)".to_string(), true),
         SourceProfile::Standard(s) => (format!("{} (embedded profile)", s.name()), *s == srgb_like),
-        SourceProfile::Other { description } => {
+        SourceProfile::Other { description, .. } => {
             (format!("{description} (embedded profile)"), false)
         }
         SourceProfile::Unusable { reason } => {
-            warnings.push(format!("{reason}; the image is treated as sRGB"));
-            ("unusable profile (treated as sRGB)".to_string(), true)
+            warnings.push(format!(
+                "{reason}; the image is treated as {}",
+                if channels == 1 {
+                    "gray with the sRGB curve"
+                } else {
+                    "sRGB"
+                }
+            ));
+            let label = if channels == 1 {
+                "unusable profile (treated as gray with the sRGB curve)"
+            } else {
+                "unusable profile (treated as sRGB)"
+            };
+            (label.to_string(), true)
         }
     };
 
+    let convert = handling == ColorHandling::ConvertToSrgb && !is_srgb;
+    if let SourceProfile::Other {
+        curve: Some(curve), ..
+    } = &profile
+    {
+        let warning = match curve {
+            // 8-bit linear data is banded already; converting cannot help,
+            // and a 16-bit linear export helps only when converted.
+            UnsuitedCurve::Linear if source_bits < 16 && convert => Some(
+                "the color profile has a linear tone curve, and 8-bit linear data shows banding in the shadows; export 16-bit, or with sRGB or another gamma-encoded output profile",
+            ),
+            UnsuitedCurve::Linear if source_bits < 16 => Some(
+                "the color profile has a linear tone curve, and 8-bit linear data shows banding in the shadows; export with sRGB or another gamma-encoded output profile",
+            ),
+            UnsuitedCurve::Linear if !convert => Some(
+                "the color profile has a linear tone curve, which shows as banding in the shadows of an 8-bit JPEG; export with sRGB or another gamma-encoded output profile, or choose Convert to sRGB",
+            ),
+            // Converting a 16-bit source fixes it: sRGB is gamma-encoded.
+            UnsuitedCurve::Linear => None,
+            // Converting maps it like an SDR curve, without tone mapping.
+            UnsuitedCurve::Hdr if convert => Some(
+                "the color profile has an HDR tone curve (PQ or HLG); it was converted to sRGB without tone mapping, so it looks too dark; export with an SDR output profile (e.g. sRGB)",
+            ),
+            UnsuitedCurve::Hdr => Some(
+                "the color profile has an HDR tone curve (PQ or HLG), which most viewers show with wrong brightness and contrast in a JPEG; export with an SDR output profile (e.g. sRGB)",
+            ),
+        };
+        warnings.extend(warning.map(String::from));
+    }
+
     // Convert when asked and the source is not already sRGB.
-    if handling == ColorHandling::ConvertToSrgb && !is_srgb {
+    if convert {
         let icc = metadata.icc.then(|| srgb_like.compact_icc().to_vec());
         return ColorOutcome {
             source: source_label,
@@ -602,7 +721,7 @@ pub fn decide(
                 Some(format!("{} (compact)", s.name())),
             )
         }
-        SourceProfile::Other { description } => {
+        SourceProfile::Other { description, .. } => {
             if !metadata.icc {
                 warnings.push(
                     "the image is not sRGB and needs its color profile; it was embedded although profiles are switched off"
@@ -1008,6 +1127,187 @@ mod tests {
         );
     }
 
+    /// A profile with the given curve on all channels (gray or RGB) and no
+    /// `cicp` tag (moxcms' built-in profiles carry an SDR one, which would
+    /// decide over the curves).
+    fn with_curve(mut p: ColorProfile, trc: ToneReprCurve) -> ColorProfile {
+        p.cicp = None;
+        if p.color_space == DataColorSpace::Gray {
+            p.gray_trc = Some(trc);
+        } else {
+            p.red_trc = Some(trc.clone());
+            p.green_trc = Some(trc.clone());
+            p.blue_trc = Some(trc);
+        }
+        p
+    }
+
+    fn curve_of(p: &ColorProfile, channels: u8) -> Option<UnsuitedCurve> {
+        match identify(&p.encode().unwrap(), channels) {
+            SourceProfile::Other { curve, .. } => curve,
+            SourceProfile::Standard(_) => None,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn linear_and_hdr_tone_curves_are_recognized() {
+        let gamma = |g: f64| ToneReprCurve::Lut(vec![(g * 256.0).round() as u16]);
+        let table = |f: fn(f64) -> f64| {
+            ToneReprCurve::Lut(
+                (0..4096)
+                    .map(|i| (f(f64::from(i) / 4095.0) * 65535.0).round() as u16)
+                    .collect(),
+            )
+        };
+        // SMPTE ST 2084 (PQ) EOTF, normalized to 10 000 cd/m².
+        fn pq(e: f64) -> f64 {
+            let (m1, m2) = (0.1593017578125, 78.84375);
+            let (c1, c2, c3) = (0.8359375, 18.8515625, 18.6875);
+            let p = e.powf(1.0 / m2);
+            ((p - c1).max(0.0) / (c2 - c3 * p)).powf(1.0 / m1)
+        }
+        // HLG inverse OETF (scene light).
+        fn hlg(e: f64) -> f64 {
+            let (a, b, c) = (0.17883277, 0.28466892, 0.55991073);
+            if e <= 0.5 {
+                e * e / 3.0
+            } else {
+                (((e - c) / a).exp() + b) / 12.0
+            }
+        }
+        let rec2020 = ColorProfile::new_bt2020();
+        let linear = |p: ColorProfile| with_curve(p, gamma(1.0));
+        // darktable's linear Rec.2020 / Rec.709 / ProPhoto exports, gray too.
+        assert_eq!(
+            curve_of(&linear(rec2020.clone()), 3),
+            Some(UnsuitedCurve::Linear)
+        );
+        assert_eq!(
+            curve_of(&linear(ColorProfile::new_pro_photo_rgb()), 3),
+            Some(UnsuitedCurve::Linear)
+        );
+        assert_eq!(
+            curve_of(
+                &with_curve(ColorProfile::new_srgb(), ToneReprCurve::Lut(vec![])),
+                3
+            ),
+            Some(UnsuitedCurve::Linear)
+        );
+        let gray = ColorProfile::new_from_slice(compact::GRAY_SRGB).unwrap();
+        assert_eq!(curve_of(&linear(gray), 1), Some(UnsuitedCurve::Linear));
+        // PQ and HLG as sampled curves (no cicp tag) and as cicp tags.
+        assert_eq!(
+            curve_of(&with_curve(rec2020.clone(), table(pq)), 3),
+            Some(UnsuitedCurve::Hdr)
+        );
+        assert_eq!(
+            curve_of(&with_curve(rec2020.clone(), table(hlg)), 3),
+            Some(UnsuitedCurve::Hdr)
+        );
+        for (t, want) in [
+            (
+                moxcms::TransferCharacteristics::Smpte2084,
+                UnsuitedCurve::Hdr,
+            ),
+            (moxcms::TransferCharacteristics::Hlg, UnsuitedCurve::Hdr),
+            (
+                moxcms::TransferCharacteristics::Linear,
+                UnsuitedCurve::Linear,
+            ),
+        ] {
+            let mut p = ColorProfile::new_display_p3();
+            p.cicp = Some(moxcms::CicpProfile {
+                color_primaries: moxcms::CicpColorPrimaries::Smpte432,
+                transfer_characteristics: t,
+                matrix_coefficients: moxcms::MatrixCoefficients::Bt709,
+                full_range: true,
+            });
+            assert_eq!(curve_of(&p, 3), Some(want), "{t:?}");
+        }
+        // An SDR `cicp` transfer decides even over linear fallback curves.
+        for t in [
+            moxcms::TransferCharacteristics::Bt709,
+            moxcms::TransferCharacteristics::Srgb,
+        ] {
+            let mut p = linear(ColorProfile::new_srgb());
+            p.cicp = Some(moxcms::CicpProfile {
+                color_primaries: moxcms::CicpColorPrimaries::Bt709,
+                transfer_characteristics: t,
+                matrix_coefficients: moxcms::MatrixCoefficients::Bt709,
+                full_range: true,
+            });
+            assert_eq!(curve_of(&p, 3), None, "{t:?}");
+        }
+        // Gamma-encoded SDR curves are fine, recognized or not.
+        for g in [1.8, 2.2, 2.6] {
+            assert_eq!(
+                curve_of(&with_curve(rec2020.clone(), gamma(g)), 3),
+                None,
+                "{g}"
+            );
+        }
+        assert_eq!(curve_of(&rec2020, 3), None);
+        assert_eq!(curve_of(&ColorProfile::new_pro_photo_rgb(), 3), None);
+        for s in Standard::ALL {
+            let p = ColorProfile::new_from_slice(s.compact_icc()).unwrap();
+            assert_eq!(curve_of(&p, if s.is_gray() { 1 } else { 3 }), None, "{s:?}");
+        }
+    }
+
+    #[test]
+    fn unsuited_curves_are_reported_and_linear_converts_exactly() {
+        let linear_srgb = with_curve(ColorProfile::new_srgb(), ToneReprCurve::Lut(vec![256]))
+            .encode()
+            .unwrap();
+        let settings = MetadataSettings::default();
+        // Converting a 16-bit source to sRGB fixes it, and is exact: linear
+        // 0.5 is sRGB 0.7354.
+        let mut img = image(Samples::U16(vec![32768; 3]), 3, Some(&linear_srgb));
+        let out = apply(&mut img, ColorHandling::ConvertToSrgb, &settings).unwrap();
+        assert!(out.converted_to_srgb && out.warnings.is_empty(), "{out:?}");
+        let Samples::U16(v) = &img.samples else {
+            panic!()
+        };
+        let want = linear_to_srgb(32768.0 / 65535.0) * 65535.0;
+        assert!(
+            v.iter().all(|&x| (f64::from(x) - want).abs() <= 2.0),
+            "{v:?} vs {want}"
+        );
+        // An 8-bit linear source is banded already: warned even when
+        // converting, without suggesting the conversion.
+        let mut img = image(Samples::U8(vec![128; 3]), 3, Some(&linear_srgb));
+        let out = apply(&mut img, ColorHandling::ConvertToSrgb, &settings).unwrap();
+        assert!(out.converted_to_srgb);
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains("8-bit linear data") && !w.contains("Convert to sRGB")),
+            "{out:?}"
+        );
+        // HDR is reported either way.
+        let mut pq = ColorProfile::new_bt2020();
+        pq.cicp = Some(moxcms::CicpProfile {
+            color_primaries: moxcms::CicpColorPrimaries::Bt2020,
+            transfer_characteristics: moxcms::TransferCharacteristics::Smpte2084,
+            matrix_coefficients: moxcms::MatrixCoefficients::Bt709,
+            full_range: true,
+        });
+        let pq = pq.encode().unwrap();
+        for (handling, text) in [
+            (ColorHandling::Preserve, "wrong brightness and contrast"),
+            (ColorHandling::ConvertToSrgb, "without tone mapping"),
+        ] {
+            let out = decide(Some(&pq), 3, 16, handling, &settings);
+            assert!(
+                out.warnings
+                    .iter()
+                    .any(|w| w.contains("HDR tone curve") && w.contains(text)),
+                "{out:?}"
+            );
+        }
+    }
+
     #[test]
     fn vendor_style_srgb_with_1024_point_curve_is_recognized() {
         // Like the classic "sRGB IEC61966-2.1" profile Lightroom embeds:
@@ -1164,6 +1464,7 @@ mod tests {
             info: Default::default(),
         };
         img.metadata.icc = icc.map(<[u8]>::to_vec);
+        img.info.bits_per_sample = img.samples.bits();
         img
     }
 

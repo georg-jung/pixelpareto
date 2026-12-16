@@ -103,7 +103,7 @@ Change both sides together and extend the shared tests.
 
 The frontend in `web/` (TypeScript, HTML, CSS, no framework) is meant to be
 reused in a Tauri 2 desktop app that links `pixelpareto-core` natively
-(decisions.md #20). The native side does file access, processing,
+(decisions.md #21). The native side does file access, processing,
 scheduling and output (atomic publishing, cleanup); the frontend deals with
 settings, file references, progress, reports and bounded preview data.
 Full-resolution inputs and encoded outputs never pass through JavaScript or
@@ -125,7 +125,7 @@ Rule for new interfaces between the UI and the engine, starting now: pass
 references, slots or bounded data (sizes, screen-sized previews), never
 whole files or full-resolution pixels across a boundary that would become
 IPC. No abstraction layer for the native app before it exists (decisions.md
-#20).
+#21).
 
 ## Further reading
 
