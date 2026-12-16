@@ -36,7 +36,7 @@ export interface BatchViewDeps {
     /** Not dismissed, no sweet spot remembered yet. */
     show(): boolean;
     open(): void;
-    /** "Not now": never shown again. */
+    /** "No thanks": never shown again. */
     dismiss(): void;
   };
 }
@@ -282,7 +282,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
    */
   function inviteCard(
     startBtn: HTMLButtonElement,
-  ): { el: HTMLElement; update(ready: boolean, busy: boolean): void } | null {
+  ): { el: HTMLElement; update(ready: boolean, replanning: boolean): void } | null {
     const inv = deps.invite;
     if (!inv || ctrl.items.length === 0) return null;
     const textId = nextId('invite');
@@ -291,20 +291,24 @@ export function batchView(deps: BatchViewDeps): BatchView {
       { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog' },
       'Find your sweet spot…',
     );
-    open.addEventListener('click', () => inv.open());
-    const notNow = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'Not now');
+    // Unavailable while the plan is replaced: aria-disabled, like the sidebar's entries, so it keeps its focus.
+    let busy = false;
+    open.addEventListener('click', () => {
+      if (!busy) inv.open();
+    });
+    const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
     const el = h(
-      'section',
-      { class: 'invite', 'aria-labelledby': textId },
+      'div',
+      { class: 'invite', role: 'group', 'aria-labelledby': textId },
       h(
         'p',
         null,
         h('strong', { id: textId }, 'Not sure which quality?'),
         ' Find your sweet spot on one of these photos. It takes about two minutes.',
       ),
-      h('div', { class: 'btn-row' }, open, notNow),
+      h('div', { class: 'btn-row' }, open, noThanks),
     );
-    notNow.addEventListener('click', () => {
+    noThanks.addEventListener('click', () => {
       inv.dismiss();
       el.hidden = true;
       // The card is gone: keep keyboard users at the plan's main action.
@@ -313,9 +317,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
     });
     return {
       el,
-      update(ready, busy) {
+      update(ready, replanning) {
         el.hidden = !ready || !inv.show();
-        open.disabled = busy;
+        busy = replanning;
+        setAttr(open, 'aria-disabled', busy ? 'true' : null);
       },
     };
   }

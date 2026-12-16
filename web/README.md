@@ -154,8 +154,9 @@ entry then says why).
   which frees its memory.
 
 "Find your sweet spot…" (sidebar, under the quality choice at every level;
-also the invitation under a new plan) runs two blind A/B rounds over the detail stops on one
-photo in the same viewer and worker (docs/ux.md, docs/decisions.md #19).
+also the invitation under a new plan) runs two blind A/B rounds over the
+detail stops on one photo in the same viewer and worker (docs/ux.md,
+docs/decisions.md #19).
 Per round the worker encodes the smaller stop, sets its decode aside
 (`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
 flipping only draws; which of them is A is random. The candidates use the

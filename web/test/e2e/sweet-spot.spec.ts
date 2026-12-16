@@ -38,7 +38,7 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await writeFolder(page, 'ss', [{ path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } }]);
   await openFolder(page, 'ss');
   await fixRandom(page, 0);
-  const invite = page.getByRole('region', { name: 'Not sure which quality?' });
+  const invite = page.getByRole('group', { name: 'Not sure which quality?' });
   await expect(invite).toBeVisible();
 
   await sidebarButton(page, 'Find your sweet spot…').click();
@@ -157,14 +157,14 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   ).toHaveAccessibleDescription('Your sweet spot: Q82');
 });
 
-test('the invitation: under Start, which keeps the focus; Not now and a remembered sweet spot end it', async ({
+test('the invitation: under Start, which keeps the focus; No thanks and a remembered sweet spot end it', async ({
   page,
 }) => {
   await gotoApp(page);
   await writeFolder(page, 'inv', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
   await openFolder(page, 'inv');
   const start = page.getByRole('button', { name: 'Start', exact: true });
-  const invite = page.getByRole('region', { name: 'Not sure which quality?' });
+  const invite = page.getByRole('group', { name: 'Not sure which quality?' });
   await expect(invite).toContainText('Find your sweet spot on one of these photos. It takes about two minutes.');
   await expect(start).toBeFocused();
   const [s, i] = [await start.boundingBox(), await invite.boundingBox()];
@@ -179,8 +179,8 @@ test('the invitation: under Start, which keeps the focus; Not now and a remember
   await expect(dlg).toBeHidden();
   await expect(open).toBeFocused();
 
-  // Not now: gone, for good; focus moves to Start.
-  await invite.getByRole('button', { name: 'Not now' }).click();
+  // No thanks: gone, for good; focus moves to Start.
+  await invite.getByRole('button', { name: 'No thanks' }).click();
   await expect(invite).toBeHidden();
   await expect(start).toBeFocused();
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));

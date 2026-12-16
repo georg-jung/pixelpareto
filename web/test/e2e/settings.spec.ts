@@ -178,6 +178,13 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(sweet).toBeDisabled();
   await expect(sweet).toHaveAccessibleDescription('Open a folder to compare on your own photos.');
   await expect(sidebarButton(page, 'Compare side by side…')).toHaveCount(0);
+  // Unavailable, it stays focusable but does nothing: click, Enter or Space.
+  await sweet.click({ force: true });
+  await sweet.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(sweet).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const y = (await sweet.boundingBox())?.y;
 
   await writeFolder(page, 'lv', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
@@ -470,6 +477,11 @@ test('settings are locked while a batch runs', async ({ page }) => {
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 45_000 });
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toBeEnabled();
+  // Available again: the line describes the sweet spot, not the link.
+  await expect(sidebarButton(page, 'Compare side by side…')).toHaveAccessibleDescription('');
+  await expect(sidebarButton(page, 'Find your sweet spot…')).toHaveAccessibleDescription(
+    'Two blind A/B rounds on one of your photos.',
+  );
 });
 
 test('changing folder options re-plans in place, without flashing the folder picker', async ({ page }) => {

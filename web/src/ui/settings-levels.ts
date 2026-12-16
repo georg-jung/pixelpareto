@@ -409,8 +409,6 @@ function detailSection(k: Kit): HTMLElement {
     ticks.forEach((t, i) => {
       t.classList.toggle('is-sweet', i === sweet);
     });
-  });
-  k.onSync(() => {
     const s = k.st();
     const at = detectStop(s);
     const i = at >= 0 ? at : nearestStop(s);

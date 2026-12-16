@@ -30,7 +30,8 @@ async function noHorizontalOverflow(page: Page) {
  * What breaks "one page scroll": an element outside dialogs that scrolls on
  * its own (only the virtualized file list may), and a sidebar that is sticky
  * although it does not fit the viewport (16 px above and below), or not
- * sticky although it does (two columns only).
+ * sticky although it does (two columns only); and a segmented label that
+ * does not fit its segment (reflow).
  */
 function layoutProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -41,6 +42,9 @@ function layoutProblems(page: Page): Promise<string[]> {
       const y = /auto|scroll/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 1;
       const x = /auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 1;
       if (x || y) problems.push(`scrolls on its own: ${el.tagName}.${el.className}`);
+    }
+    for (const f of document.querySelectorAll<HTMLElement>('.seg-face')) {
+      if (f.scrollWidth > f.clientWidth) problems.push(`clipped: ${f.textContent} ${f.scrollWidth}/${f.clientWidth}`);
     }
     const side = document.querySelector('.sidebar') as HTMLElement;
     const sticky = getComputedStyle(side).position === 'sticky';
@@ -82,6 +86,16 @@ test('@layout one page scroll: only the file list scrolls on its own; the sideba
   for (const level of levels) {
     await setLevel(page, level);
     await check(`empty, ${level}`);
+  }
+  // Expert's seven-stop row is the widest: it fits small phones too.
+  if (info.project.name === 'narrow') {
+    for (const size of [
+      { width: 360, height: 740 },
+      { width: 320, height: 640 },
+    ]) {
+      await page.setViewportSize(size);
+      await expect.poll(() => layoutProblems(page), { message: `Expert at ${size.width}` }).toEqual([]);
+    }
   }
 
   await writeFolder(
@@ -137,6 +151,36 @@ test('@layout one page scroll: only the file list scrolls on its own; the sideba
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'finished', { timeout: 90_000 });
   await check('finished');
+});
+
+test('a sidebar coming loose stays in place: the clicked level switch is not moved away', async ({ page }) => {
+  await gotoApp(page);
+  await setStoredPrefs(page, { level: 'simple' });
+  await writeFolder(
+    page,
+    'thirty',
+    Array.from({ length: 30 }, (_, i) => ({ path: `p${i}.tif`, tiff: { width: 60, height: 40, seed: i } })),
+  );
+  await openFolder(page, 'thirty');
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  const sidebar = page.getByRole('complementary', { name: 'Settings' });
+  await expect(sidebar).toHaveClass(/is-sticky/);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+  // As Safari and Firefox on macOS click: no focus on the radio.
+  const levels = page.getByRole('group', { name: 'Settings level' });
+  const y = (await levels.boundingBox())?.y as number;
+  expect(y).toBeLessThan(900);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const radios = document.querySelectorAll<HTMLInputElement>('.level-switch input[type="radio"]');
+    (radios[1] as HTMLInputElement).click();
+  });
+  await expect(levels.getByRole('radio', { name: 'Photographer' })).toBeChecked();
+  await expect(sidebar).not.toHaveClass(/is-sticky/);
+  await expect(levels.getByRole('radio', { name: 'Photographer' })).not.toBeFocused();
+  await expect(levels).toBeInViewport({ ratio: 1 });
+  expect(Math.abs(((await levels.boundingBox())?.y as number) - y)).toBeLessThanOrEqual(1);
 });
 
 test('@layout starts, initializes the WASM engine and stays on its own origin', async ({ page, baseURL }) => {

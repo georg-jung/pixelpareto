@@ -52,7 +52,7 @@ Shows only:
   remembered stop that equals a preset adds a "Your sweet spot" tag to
   that preset instead (after "Recommended" on Balanced).
   Directly under the presets: **Find your sweet spot…** (see "Comparing on
-  your own photos"). Simple has only this guided comparison.
+  your own photos"). Simple's sidebar has only this guided comparison.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no
@@ -148,16 +148,19 @@ not under all the settings:
   ("Not available while a batch runs.", "Reading the folder…", "No photos
   to compare in this folder.", "The encoder could not be started." in the
   other cases); once it can start, the same line says "Two blind A/B rounds
-  on one of your photos." The buttons stay focusable (`aria-disabled`) and
-  are described by that line, so keyboard and screen-reader users hear the
-  reason; the line never disappears, so nothing moves when they become
+  on one of your photos." The buttons stay focusable (`aria-disabled`, and
+  do nothing on click, Enter or Space) and are described by that line, so
+  keyboard and screen-reader users hear the reason (*Compare side by side…*
+  only while the line gives a reason: the available text is about the
+  blind rounds); the line never disappears, so nothing moves when they become
   available. They are not settings: the batch lock leaves them to their
   own rule.
 - **The invitation.** When a folder is opened (the plan), a calm card under
   Start: "**Not sure which quality?** Find your sweet spot on one of these
   photos. It takes about two minutes." with *Find your sweet spot…* and
-  *Not now*. Start keeps the focus and is never delayed; the card is not
-  shown while a batch runs or afterwards. *Not now* hides it for good
+  *No thanks*. Start keeps the focus and is never delayed; the card is not
+  shown while a batch runs or afterwards, and its *Find your sweet spot…*
+  is `aria-disabled` while the folder is read again. *No thanks* hides it for good
   (`prefs.inviteDismissed`, a boolean; Reset keeps it, like the level) and
   moves focus to Start; once a sweet spot is remembered it is not shown
   either.
@@ -174,14 +177,19 @@ spare, and otherwise scrolls with the page (`app.ts` measures it with a
 ResizeObserver and on window resize and toggles `.is-sticky`; a pure-CSS
 sticky element taller than the viewport would hide its own end). Wheel and
 trackpad over it therefore always scroll the page, and no sticky element
-covers focused controls. When it comes loose while a control in it has
-focus (e.g. Expert's encoder details opened), that control is scrolled
-into view. Below 900 px it follows the main column.
+covers focused controls. When it comes loose (e.g. a level switch from
+Simple to Photographer, or Expert's encoder details opened), the page is
+scrolled by as much as the sidebar moved, so it stays where it was on
+screen and the control just used stays under the pointer, with or without
+focus (Safari and Firefox on macOS do not focus buttons and radios on
+click). Below 900 px it follows the main column.
 
 Measured (CSS px, a folder of 30 photos open): Simple ≈830 px tall,
 Photographer ≈1050, Expert ≈1460. So Simple is sticky from 1440×900 up;
-Photographer just fits 1920×1080 (4K at 200 % scaling; a remembered sweet
-spot's line tips it over) and fits 2560×1440 (4K at 150 %); Expert
+Photographer is on the edge at 1920×1080 (4K at 200 % scaling: about as
+tall as the viewport less the margins, so it may or may not be sticky; a
+remembered sweet spot's line tips it over) and fits 2560×1440 (4K at
+150 %); Expert
 scrolls with the page at all of these.
 
 Only two things scroll on their own, by design: the virtualized file list
@@ -247,7 +255,10 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
   a new comparison overwrites it, "Reset to defaults" forgets it. Simple
   offers it as described above (where Simple selects it, the plan's
-  settings line names it too); in Photographer the hint's name line and
+  settings line names it too; that line names a preset or Custom by
+Simple's rule at every level, so a stop at another speed, e.g. Balanced
+at Fast, reads "Custom · Q87 · …" there although Photographer and Expert
+check the stop); in Photographer the hint's name line and
   the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
   on that stop. Photographer and Expert mark its stop with a small accent
   square (the tick under the slider, the shortcut) explained by one line,
@@ -266,7 +277,10 @@ ICC, workers, existing-JPEG policy, subfolders.
 Quality is one section: above the continuous slider and number, compact
 shortcuts to all seven detail stops in one segmented row (radios named
 like Photographer's scale: "Q70", "Smaller files", "Q82", "Balanced",
-"Q90", "Extra detail", "Q98"; the named ones wrap to two lines; quality
+"Q90", "Extra detail", "Q98"; in the 348 px sidebar the named ones wrap
+to two lines, and below 420 px viewport width the row uses a smaller type
+and a word still too wide (Balanced at 320 px) is hyphenated or broken,
+so no label is clipped (an e2e check at 360 and 320 px); quality
 and chroma in the tooltip). Choosing one is Photographer's `applyStop`:
 quality and automatic chroma, target mode off; effort, progressive mode
 and everything else stay. One is checked only while the settings are on

@@ -164,6 +164,8 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   // entries stay focusable (aria-disabled), so the reason is announced too.
   const entryButtons: HTMLButtonElement[] = [];
   const entryHints: HTMLElement[] = [];
+  // Compare side by side is described by the line only while it gives the reason.
+  const sideEntries: { b: HTMLButtonElement; hintId: string }[] = [];
   let compareBlocked: string | null = 'Open a folder to compare on your own photos.';
   const kit: Kit = {
     st,
@@ -205,6 +207,10 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       // One entry for finding the quality, so a later multi-photo calibration can live behind it too.
       const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot());
       const side = manual ? button('linkbtn', 'Compare side by side…', () => deps.compare()) : null;
+      if (side) {
+        sideEntries.push({ b: side, hintId: hint.id });
+        setAttr(side, 'aria-describedby', compareBlocked ? hint.id : null);
+      }
       entryHints.push(hint);
       return h('div', { class: 'entry' }, sweet, hint, side);
     },
@@ -580,6 +586,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       // The line keeps its place either way: no jump when the entry becomes available.
       for (const b of entryButtons) setAttr(b, 'aria-disabled', reason ? 'true' : null);
       for (const p of entryHints) setText(p, reason ?? ENTRY_HINT);
+      for (const { b, hintId } of sideEntries) setAttr(b, 'aria-describedby', reason ? hintId : null);
     },
   };
 }

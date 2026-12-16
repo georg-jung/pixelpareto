@@ -58,7 +58,7 @@ export interface Prefs {
    */
   sweetSpot: number | null;
   /**
-   * "Not now" on the invitation to find the sweet spot (shown when a folder
+   * "No thanks" on the invitation to find the sweet spot (shown when a folder
    * is opened): it is not shown again. Only this boolean is stored.
    */
   inviteDismissed: boolean;

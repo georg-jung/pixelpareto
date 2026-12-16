@@ -115,7 +115,7 @@ Today's boundaries, and what changes at each:
 |---|---|---|
 | `DirectoryAdapter` (`web/src/fs/types.ts`) | `enumerate` lists names; `getFile` returns a `File` that the worker streams into WASM; `writeOutput` takes the JPEG bytes | A native batch backend: takes settings and file references (from the listing), emits progress events and the report JSON per file; reading and writing stay native |
 | Worker pool and batch orchestration (`batch/pool.ts`, `memory.ts`, `controller.ts`) | Memory-budgeted admission, a fresh worker per file, retries, cancel | Scheduling moves native (threads, the same admission idea); the controller keeps phases, plan and stats, fed by events |
-| `CompareBackend` (`worker/compare-client.ts`) | `open(Blob)`; `encode` returns the report and the JPEG bytes; `measure(jpeg bytes)` | `open(file reference)`; `encode` returns the report only; `measure` by slot (the JPEG stays native). `render` is already bounded (overview ≤ 2560 px, crops of the visible area) and `keep()` already slot-based: unchanged |
+| `CompareBackend` (`worker/compare-client.ts`) | `open(Blob, color)`; `encode` returns the report and the JPEG bytes; `measure(jpeg bytes)` | `open(file reference, color)`; `encode` returns the report only; `measure` of the last encode, by reference (the JPEG stays native). Unchanged: `render(key, request)`, whose key only lets a newer request replace a queued one, returns bounded pixels (the caller asks for an overview ≤ `MAX_OVERVIEW_SIDE`, 2560 px, in `ui/compare-geometry.ts`, or crops of the visible area); `keep()` sets the last encode aside as a render layer |
 
 Shared contracts that stay as they are: settings JSON, report JSON, error
 codes, naming rules (with their shared test vectors). The WASM ABI is the

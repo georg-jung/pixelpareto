@@ -345,7 +345,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     level: () => prefs.level,
     fallbackInput,
     invite: {
-      // Until "Not now" or a remembered sweet spot; the plan view shows it only while ready.
+      // Until "No thanks" or a remembered sweet spot; the plan view shows it only while ready.
       show: () => !prefs.inviteDismissed && prefs.sweetSpot === null && !engineFailed,
       open: () => sweetSpot(),
       dismiss() {
@@ -519,13 +519,21 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
  * scrolls with the page instead of scrolling on its own (docs/ux.md).
  */
 function stickWhenFits(el: HTMLElement, margin: number): void {
+  let height = el.offsetHeight;
   const update = () => {
-    const fits = el.offsetHeight <= window.innerHeight - 2 * margin;
+    const before = height;
+    height = el.offsetHeight;
+    const fits = height <= window.innerHeight - 2 * margin;
     if (fits === el.classList.contains('is-sticky')) return;
+    const stuck = getComputedStyle(el).position === 'sticky';
+    const bottom = el.getBoundingClientRect().bottom;
     el.classList.toggle('is-sticky', fits);
-    // Coming loose puts the sidebar back in the page flow: keep the focused control in view.
-    const focused = document.activeElement;
-    if (!fits && focused instanceof HTMLElement && el.contains(focused)) focused.scrollIntoView({ block: 'nearest' });
+    if (fits || !stuck) return;
+    // Coming loose puts the sidebar back in the page flow: keep it where it was on
+    // screen before it grew, so the control just used stays put (focused or not:
+    // Safari, Firefox). Stuck at the end of its column, growing pushed it up.
+    const flowTop = el.getBoundingClientRect().top;
+    window.scrollBy(0, flowTop - Math.min(Math.max(flowTop, margin), bottom - before));
   };
   if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(el);
   window.addEventListener('resize', update);
