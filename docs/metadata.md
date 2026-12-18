@@ -255,7 +255,8 @@ direction or altitude alone does not count.
   darktable's develop history follows the edit-history switch, also when it
   is too large for one APP1 segment. A copy with every kind of people
   field (`mwg-rs`, `acdsee-rs`, `MP` regions, IPTC Extension persons and
-  regions) checks the `people`
+  regions; ACDSee only by the absence of names, older ExifTool releases do
+  not read it) checks the `people`
   switch in both directions. They are skipped without exiftool
   unless `PIXELPARETO_REQUIRE_EXIFTOOL=1`.
 

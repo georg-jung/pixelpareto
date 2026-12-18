@@ -982,7 +982,9 @@ fn darktable_develop_history_follows_the_edit_history_switch() {
 /// A copy of bare-le.tif with people tags as photo editors write them
 /// (fictional names): Lightroom's face regions (`mwg-rs:Regions`) and
 /// IPTC Extension persons and regions, plus Windows Photo Gallery and
-/// ACDSee regions.
+/// ACDSee regions. Older ExifTool releases (CI's) do not read ACDSee
+/// regions, so only the "no name left" check covers them here; the XMP unit
+/// test checks them directly.
 fn people_fixture(et: &str) -> PathBuf {
     let dir = scratch_dir();
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -1045,7 +1047,6 @@ fn people_fixture(et: &str) -> PathBuf {
     assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-acdsee-rs:ACDSeeRegionName"), "Erika Muster");
     path
 }
 
@@ -1098,7 +1099,6 @@ fn people_tags_follow_the_people_switch() {
     assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-acdsee-rs:ACDSeeRegionName"), "Erika Muster");
     assert!(!removed.contains(&"People tags".to_string()), "{removed:?}");
 }
 
