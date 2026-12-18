@@ -148,4 +148,4 @@ is written "sRGB (e.g. sRGB IEC61966-2.1)").
 | Lightroom | File > Export…, Custom Settings, TIF, 16-bit, All metadata |
 | Capture One | Export Recipes, +, TIFF, 16 bit, None, ZIP, Fixed 100% |
 | darktable | file on disk, `$(FILE_FOLDER)/pixelpareto/$(FILE_NAME)`, unsigned integer, uncompressed, deflate with predictor, 0 × 0, no, sRGB (web-safe), none, preferences…, store new preset… |
-| PixelPareto | Convert to sRGB (Simple names it under Photographer), Wide gamut → sRGB (Expert) |
+| PixelPareto | Convert to sRGB (Simple names it under Photographer), Wide gamut → sRGB (Expert), People (names and face areas) (Expert; the other levels add "in Expert") |

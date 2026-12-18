@@ -1160,7 +1160,7 @@ mod tests {
     /// Lightroom-style people tags and face regions, IPTC Extension
     /// persons and regions, Windows Photo Gallery and ACDSee regions
     /// (fictional names).
-    /// `{history}` is a Camera Raw attribute of the given size.
+    /// `history_bytes` is the size of a Camera Raw attribute.
     fn people_packet(history_bytes: usize) -> String {
         format!(
             r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -1214,7 +1214,7 @@ mod tests {
         assert_eq!(s.matches("Erika Muster").count(), 6, "{s}");
         assert!(s.contains("mwg-rs:Regions") && s.contains("MP:RegionInfo"));
         assert!(r.found.people && !r.removed.people);
-        // People inside the always-dropped Pantry are not reported as removed by the switch.
+        // People inside the always-dropped Pantry count as removed only when the switch is off.
         let pantry = br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:ext="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>t</dc:title><xmpMM:Pantry><rdf:Bag><rdf:li ext:PersonInImage="X"/></rdf:Bag></xmpMM:Pantry></rdf:Description></rdf:RDF>"#;
         assert!(!filter(pantry, &ALL_ON).removed.people);
         assert!(filter(pantry, &DEFAULTS).removed.people);
