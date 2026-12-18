@@ -185,13 +185,17 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await page.keyboard.press('Space');
   await expect(sweet).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const y = (await sweet.boundingBox())?.y;
+  // Below the reason line: it keeps its height when the text changes.
+  const below = page
+    .getByRole('complementary', { name: 'Settings' })
+    .getByRole('heading', { name: 'Photo information' });
+  const y = (await below.boundingBox())?.y;
 
   await writeFolder(page, 'lv', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
   await openFolder(page, 'lv');
   await expect(sweet).toBeEnabled();
   await expect(sweet).toHaveAccessibleDescription('Two blind A/B rounds on one of your photos.');
-  expect((await sweet.boundingBox())?.y).toBe(y);
+  expect((await below.boundingBox())?.y).toBe(y);
   const line = page.locator('.settings-line');
   await expect(line).toContainText('Balanced · Q87 · 4:4:4');
   await page.locator('.choice').filter({ hasText: 'Extra detail' }).click();

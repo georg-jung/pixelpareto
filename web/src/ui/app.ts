@@ -52,7 +52,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   // how many of those slots can run at once (see batch/pool.ts).
   const poolSize = () => (prefs.workers === 'auto' ? autoWorkers : prefs.workers);
   // No engine without these (banner below); the probe at the end can fail too.
-  let engineFailed = !caps.wasm || !caps.simd || !caps.workers;
+  const unsupported = !caps.wasm || !caps.simd || !caps.workers;
+  let engineFailed = unsupported;
 
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
@@ -136,7 +137,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   function start(): void {
     if (engineFailed) {
       controller.setNotice(
-        'The encoder could not be started, so nothing can be converted. Reload the page to try again.',
+        unsupported
+          ? 'This browser cannot run PixelPareto, so nothing can be converted.'
+          : 'The encoder could not be started, so nothing can be converted. Reload the page to try again.',
       );
       return;
     }
@@ -226,6 +229,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
 
   /** Why the comparisons cannot start now (shown under their entry), or null. */
   function compareBlocked(): string | null {
+    if (unsupported) return 'This browser cannot run PixelPareto.';
     if (engineFailed) return 'The encoder could not be started.';
     if (controller.isBusy) return 'Not available while a batch runs.';
     // Not while re-planning: the items may belong to the previous plan.
@@ -333,6 +337,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     compare: () => compare(),
     sweetSpot: () => sweetSpot(),
   });
+  panel.setCompareBlocked(compareBlocked());
 
   const batch = batchView({
     ctrl: controller,
@@ -372,7 +377,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   guideBtn.addEventListener('click', openLightroomGuide);
 
   const banners = h('div', { class: 'banners' });
-  if (!caps.wasm || !caps.simd || !caps.workers) {
+  if (unsupported) {
     banners.append(
       h(
         'div',
@@ -420,7 +425,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   );
   void registerPwa(controller, banners, foot);
   panel.sync();
-  stickWhenFits(panel.el, 16);
+  stickWhenFits(panel.el, main, 16);
 
   // ------------------------------------------------------------ render loop
   let scheduled = false;
@@ -521,7 +526,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
  * while it fits the viewport with that margin above and below; a taller one
  * scrolls with the page instead of scrolling on its own (docs/ux.md).
  */
-function stickWhenFits(el: HTMLElement, margin: number): void {
+function stickWhenFits(el: HTMLElement, mainColumn: HTMLElement, margin: number): void {
   let height = el.offsetHeight;
   const update = () => {
     const before = height;
@@ -536,8 +541,8 @@ function stickWhenFits(el: HTMLElement, margin: number): void {
     // Safari, Firefox). Stuck, it was at most `margin` from the top and could move
     // down only as far as the main column (its grid row) reached below it.
     const flowTop = el.getBoundingClientRect().top;
-    const col = (el.previousElementSibling as HTMLElement | null)?.offsetHeight ?? 0;
-    window.scrollBy(0, flowTop - Math.min(Math.max(flowTop, margin), flowTop + Math.max(0, col - before)));
+    const room = Math.max(0, mainColumn.offsetHeight - before);
+    window.scrollBy(0, flowTop - Math.min(Math.max(flowTop, margin), flowTop + room));
   };
   if (typeof ResizeObserver === 'function') new ResizeObserver(update).observe(el);
   window.addEventListener('resize', update);

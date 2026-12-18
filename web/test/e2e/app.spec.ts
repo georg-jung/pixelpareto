@@ -166,9 +166,12 @@ test('a sidebar coming loose stays in place: the clicked level switch is not mov
   );
   await openFolder(page, 'thirty');
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  // About 100 px of room either way (macOS fonts: Simple 830, Photographer 1050 px tall),
+  // so other fonts cannot flip it: Simple sticks, Photographer and Expert do not fit,
+  // and Expert is also taller than the main column.
+  await page.setViewportSize({ width: 1440, height: 960 });
   const sidebar = page.getByRole('complementary', { name: 'Settings' });
   const levels = page.getByRole('group', { name: 'Settings level' });
-  // Photographer is taller than the viewport; Expert also taller than the main column.
   for (const [index, level] of [
     [1, 'Photographer'],
     [2, 'Expert'],
@@ -178,7 +181,7 @@ test('a sidebar coming loose stays in place: the clicked level switch is not mov
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
     const y = (await levels.boundingBox())?.y as number;
-    expect(y).toBeLessThan(900);
+    expect(y).toBeLessThan(960);
     // As Safari and Firefox on macOS click: no focus on the radio.
     await page.evaluate((i) => {
       (document.activeElement as HTMLElement | null)?.blur();

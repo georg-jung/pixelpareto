@@ -62,8 +62,9 @@ Shows only:
   itself.
 - **Output** line: "Full resolution · next to the originals · existing
   JPEGs: Skip" (the policy and subfolder controls live in Photographer),
-  then Customize settings → Photographer (focus moves to its level radio;
-  usable during a batch, like the level switch).
+  then Customize settings → Photographer (focus moves to its level radio
+  without scrolling the page, which scrolls only if the radio is out of
+  view; usable during a batch, like the level switch).
 - Messages that point to the existing-JPEGs choice say "under Photographer
   → Existing JPEGs" while the level is Simple.
 
@@ -146,7 +147,8 @@ not under all the settings:
 - **Unavailable, with the reason.** Until a folder with photos is open, the
   line under the entry says "Open a folder to compare on your own photos."
   ("Not available while a batch runs.", "Reading the folder…", "No photos
-  to compare in this folder.", "The encoder could not be started." in the
+  to compare in this folder.", "This browser cannot run PixelPareto.", "The
+  encoder could not be started." in the
   other cases); once it can start, the same line says "Two blind A/B rounds
   on one of your photos." The buttons stay focusable (`aria-disabled`, and
   do nothing on click, Enter or Space) and are described by that line, so
@@ -184,13 +186,8 @@ screen and the control just used stays under the pointer, with or without
 focus (Safari and Firefox on macOS do not focus buttons and radios on
 click). Below 900 px it follows the main column.
 
-Measured (CSS px, a folder of 30 photos open): Simple ≈830 px tall,
-Photographer ≈1050, Expert ≈1460. So Simple is sticky from 1440×900 up;
-Photographer is on the edge at 1920×1080 (4K at 200 % scaling: about as
-tall as the viewport less the margins, so it may or may not be sticky; a
-remembered sweet spot's line tips it over) and fits 2560×1440 (4K at
-150 %); Expert
-scrolls with the page at all of these.
+With a folder open, Simple usually sticks from about 1440×900 up;
+Expert never does.
 
 Only two things scroll on their own, by design: the virtualized file list
 (a fixed-height window over thousands of rows) and the comparison dialogs

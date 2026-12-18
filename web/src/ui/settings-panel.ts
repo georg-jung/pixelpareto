@@ -162,11 +162,21 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   // ---------------------------------------------------------- levels kit
   // The comparison entries of all levels and their reason lines. Unavailable
   // entries stay focusable (aria-disabled), so the reason is announced too.
-  const entryButtons: HTMLButtonElement[] = [];
-  const entryHints: HTMLElement[] = [];
-  // Compare side by side is described by the line only while it gives the reason.
-  const sideEntries: { b: HTMLButtonElement; hintId: string }[] = [];
-  let compareBlocked: string | null = 'Open a folder to compare on your own photos.';
+  // The app sets the reason (setCompareBlocked) right after building the panel.
+  interface Entry {
+    hint: HTMLElement;
+    sweet: HTMLButtonElement;
+    side: HTMLButtonElement | null;
+  }
+  const entries: Entry[] = [];
+  let compareBlocked: string | null = null;
+  function applyBlocked({ hint, sweet, side }: Entry): void {
+    // The line keeps its place either way: no jump when the entry becomes available.
+    setText(hint, compareBlocked ?? ENTRY_HINT);
+    for (const b of [sweet, side]) if (b) setAttr(b, 'aria-disabled', compareBlocked ? 'true' : null);
+    // Compare side by side is described by the line only while it gives the reason.
+    if (side) setAttr(side, 'aria-describedby', compareBlocked ? hint.id : null);
+  }
   const kit: Kit = {
     st,
     pf,
@@ -176,23 +186,30 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       updP({ level });
       kit.focusLevel();
     },
-    focusLevel: () => levelSwitch.querySelector<HTMLInputElement>('input:checked')?.focus(),
+    focusLevel: () => {
+      const radio = levelSwitch.querySelector<HTMLInputElement>('input:checked');
+      // No jump to the top: the page stays, and the switch is scrolled to
+      // only if out of view, once the new level is laid out.
+      radio?.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        const r = radio?.getBoundingClientRect();
+        if (r && (r.top < 0 || r.bottom > window.innerHeight)) radio?.scrollIntoView({ block: 'nearest' });
+      });
+    },
     onSync: (f) => syncers.push(f),
     downloads: deps.downloads,
     sectionHead,
     segmented,
     toggle,
     compareEntry(manual) {
-      const hint = h('p', { class: 'entry-hint', id: nextId('entry') }, compareBlocked ?? ENTRY_HINT);
-      const button = (cls: string, label: string, open: () => void, describedBy: string | null) => {
+      const hint = h('p', { class: 'entry-hint', id: nextId('entry') });
+      const button = (cls: string, label: string, open: () => void) => {
         const b = h(
           'button',
           {
             type: 'button',
             class: cls,
             'aria-haspopup': 'dialog',
-            'aria-describedby': describedBy,
-            'aria-disabled': compareBlocked ? 'true' : null,
             // Not a setting: available or not by its own rule (setCompareBlocked), not locked.
             dataset: { unlocked: '' },
           },
@@ -201,16 +218,15 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         b.addEventListener('click', () => {
           if (!compareBlocked) open();
         });
-        entryButtons.push(b);
         return b;
       };
       // One entry for finding the quality, so a later multi-photo calibration can live behind it too.
-      const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot(), hint.id);
-      const side = manual
-        ? button('linkbtn', 'Compare side by side…', () => deps.compare(), compareBlocked ? hint.id : null)
-        : null;
-      if (side) sideEntries.push({ b: side, hintId: hint.id });
-      entryHints.push(hint);
+      const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot());
+      sweet.setAttribute('aria-describedby', hint.id);
+      const side = manual ? button('linkbtn', 'Compare side by side…', () => deps.compare()) : null;
+      const entry = { hint, sweet, side };
+      entries.push(entry);
+      applyBlocked(entry);
       return h('div', { class: 'entry' }, sweet, hint, side);
     },
   };
@@ -582,10 +598,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     setCompareBlocked(reason: string | null) {
       if (compareBlocked === reason) return;
       compareBlocked = reason;
-      // The line keeps its place either way: no jump when the entry becomes available.
-      for (const b of entryButtons) setAttr(b, 'aria-disabled', reason ? 'true' : null);
-      for (const p of entryHints) setText(p, reason ?? ENTRY_HINT);
-      for (const { b, hintId } of sideEntries) setAttr(b, 'aria-describedby', reason ? hintId : null);
+      for (const e of entries) applyBlocked(e);
     },
   };
 }

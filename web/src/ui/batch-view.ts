@@ -32,7 +32,7 @@ export interface BatchViewDeps {
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
   /** The invitation to find the sweet spot, under the plan while it is ready. */
-  invite?: {
+  invite: {
     /** Not dismissed, no sweet spot remembered yet. */
     show(): boolean;
     open(): void;
@@ -284,18 +284,16 @@ export function batchView(deps: BatchViewDeps): BatchView {
     startBtn: HTMLButtonElement,
   ): { el: HTMLElement; update(ready: boolean, replanning: boolean): void } | null {
     const inv = deps.invite;
-    if (!inv || ctrl.items.length === 0) return null;
+    if (ctrl.items.length === 0) return null;
     const textId = nextId('invite');
     const open = h(
       'button',
       { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog' },
       'Find your sweet spot…',
     );
-    // Unavailable while the plan is replaced: aria-disabled, like the sidebar's entries, so it keeps its focus.
-    let busy = false;
-    open.addEventListener('click', () => {
-      if (!busy) inv.open();
-    });
+    // While the plan is replaced it shows as unavailable (aria-disabled, like the
+    // sidebar's entries, so it keeps its focus); opening checks that itself.
+    open.addEventListener('click', () => inv.open());
     const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
     const el = h(
       'div',
@@ -319,8 +317,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
       el,
       update(ready, replanning) {
         el.hidden = !ready || !inv.show();
-        busy = replanning;
-        setAttr(open, 'aria-disabled', busy ? 'true' : null);
+        setAttr(open, 'aria-disabled', replanning ? 'true' : null);
       },
     };
   }
