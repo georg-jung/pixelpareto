@@ -6,12 +6,12 @@
 import type { BatchController, Phase, Stats } from '../batch/controller';
 import { itemProgress } from '../batch/controller';
 import type { Capabilities } from '../capabilities';
-import type { Level } from '../settings/model';
+import type { Editor, Level } from '../settings/model';
 import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { type Child, h, nextId, replace, setAttr, setText } from './dom';
+import { editorSelect, openExportGuide, presetLink, UNIVERSAL_ADVICE } from './export-guide';
 import * as fmt from './format';
-import { openLightroomGuide, presetLink } from './lightroom';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 
@@ -29,6 +29,9 @@ export interface BatchViewDeps {
   settingsSummary(): string;
   /** The settings level, which also decides how much of the result is shown. */
   level(): Level;
+  /** The editor whose export guide the landing page offers. */
+  editor(): Editor;
+  setEditor(e: Editor): void;
   /** For the hidden fallback folder input. */
   fallbackInput: HTMLInputElement | null;
   /** The invitation to find the sweet spot, under the plan while it is ready. */
@@ -108,8 +111,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
         'p',
         { class: 'drop-sub' },
         deps.caps.directoryPicker
-          ? '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
-          : '16-bit TIFF exports from Lightroom Classic (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
+          ? '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
+          : '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       h(
@@ -143,21 +146,41 @@ export function batchView(deps: BatchViewDeps): BatchView {
       if (e.dataTransfer && !scanning) deps.handleDrop(e.dataTransfer);
     });
 
+    const editor = editorSection();
+    const el = h('div', { class: 'phase phase-empty' }, zone, editor.el);
+    return { el, update: editor.sync };
+  }
+
+  /** The landing's editor choice; the preset only exists for Lightroom Classic. */
+  function editorSection(): { el: HTMLElement; sync(): void } {
+    // setEditor re-renders, and update() then syncs this section.
+    const field = editorSelect(deps.editor, deps.setEditor, 'Your photo editor', false);
     const instructions = h(
       'button',
       { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
       'Show detailed instructions',
     );
-    instructions.addEventListener('click', openLightroomGuide);
-    const lightroom = h(
+    instructions.addEventListener('click', () => openExportGuide(deps.editor(), deps.level(), deps.setEditor));
+    // Hidden by visibility, not removed: switching editors never moves the page.
+    const preset = presetLink('Download export preset');
+    function sync(): void {
+      field.sync();
+      preset.classList.toggle('is-off', deps.editor() !== 'lightroomClassic');
+    }
+    sync();
+    const el = h(
       'section',
-      { class: 'panel lr', 'aria-labelledby': 'lr-h' },
-      h('h2', { class: 'lr-title', id: 'lr-h' }, 'Coming from Lightroom Classic?'),
-      h('p', { class: 'muted' }, 'Export full-resolution, 16-bit sRGB TIFFs.'),
-      h('p', { class: 'lr-actions' }, presetLink('Download export preset'), instructions),
+      { class: 'panel editors', 'aria-labelledby': 'editors-h' },
+      h(
+        'div',
+        { class: 'editors-head' },
+        h('h2', { class: 'editors-title', id: 'editors-h' }, 'Exporting from your editor'),
+        field.el,
+      ),
+      h('p', { class: 'muted' }, UNIVERSAL_ADVICE),
+      h('p', { class: 'editors-actions' }, instructions, preset),
     );
-    const el = h('div', { class: 'phase phase-empty' }, zone, lightroom);
-    return { el, update() {} };
+    return { el, sync };
   }
 
   // ------------------------------------------------------------ plan
@@ -248,7 +271,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
             { class: 'plan-empty' },
             allSkipped
               ? emptyText
-              : 'No TIFF or PNG files in this folder. Choose the folder you exported to from Lightroom.',
+              : 'No TIFF or PNG files in this folder. Choose the folder you exported to from your photo editor.',
           )
         : null,
       h('div', { class: 'plan-actions' }, nothing && !allSkipped ? null : startBtn, settingsLine),
@@ -622,7 +645,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
         ? h(
             'p',
             { class: 'small' },
-            'Look through a few JPEGs at 100% before deleting anything. Keep your RAW files and catalog.',
+            'Look through a few JPEGs at 100% before deleting anything. Keep your raw files and edits.',
           )
         : null;
 

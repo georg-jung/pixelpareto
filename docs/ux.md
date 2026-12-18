@@ -304,22 +304,76 @@ photo. It stays off by default.
 Before a folder is open (the same at every level):
 
 - **Drop zone**: "Drop a folder of photos here", one sentence on what the
-  app does (16-bit TIFF exports from Lightroom Classic, 8-bit TIFF and PNG
+  app does (16-bit TIFF exports from your photo editor, 8-bit TIFF and PNG
   → perceptually optimized JPEGs, written next to the originals or, in
-  download mode, downloaded one by one), the Choose folder… button, and
-  directly below it the privacy guarantee in one sentence: "Your photos
-  never leave this device: everything runs in your browser, nothing is
-  uploaded." (no network at runtime, docs/architecture.md). The footer says
-  the same, shorter: "Everything runs on this device. Your photos never
-  leave it."
-- **Coming from Lightroom Classic?** A compact section under the drop
-  zone: "Export full-resolution, 16-bit sRGB TIFFs." and two actions,
-  *Download export preset* (a real link to the `.lrtemplate`, saved from a
-  blob so it also works offline) and *Show detailed instructions*, which
-  opens the same dialog as the header's "Lightroom export guide" button
-  (eight steps; the preset link is repeated in step 3).
+  download mode, downloaded one by one; no editor is named), the Choose
+  folder… button, and directly below it the privacy guarantee in one
+  sentence: "Your photos never leave this device: everything runs in your
+  browser, nothing is uploaded." (no network at runtime,
+  docs/architecture.md). The footer says the same, shorter: "Everything
+  runs on this device. Your photos never leave it."
+- **Exporting from your editor**: a compact section under the drop zone.
+  The heading with an editor `<select>` beside it (Lightroom Classic,
+  Lightroom, Capture One, darktable, Other; accessible name "Your photo
+  editor"), the universal line "Export full-resolution, 16-bit RGB TIFF,
+  preferably sRGB, with all metadata; PixelPareto removes GPS, serial
+  numbers and edit history itself." (what the default settings do) and the
+  actions *Show detailed instructions* (opens the export
+  guide for that editor) and, for Lightroom Classic only, *Download export
+  preset* (a real link to the `.lrtemplate`, saved from a blob so it also
+  works offline). For other editors the preset link keeps its place but is
+  hidden (`visibility`), so switching never moves the page. A select, not a
+  segmented control: five names do not fit a row at 390 px.
+- The choice is remembered as `prefs.editor` (one of five short values,
+  validated on load; default Lightroom Classic, so there is always a
+  choice). Reset to defaults keeps the level and the editor.
 
 Both stay while the folder is read, so they don't disappear and reappear.
+
+## Export guides
+
+The header's **Export guide** button and *Show detailed instructions*
+open one dialog: an *Editor* select at the top (changing it switches the
+steps and the remembered choice, also on the landing page) and at most six
+steps for that editor, then shared notes (sRGB is the safe choice; Display
+P3, Adobe RGB and ProPhoto RGB keep their profile or are converted to
+sRGB, named where the current level shows it: "Convert to sRGB under Color
+in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
+"Wide gamut → sRGB under Color" in Expert; names of people and face areas
+tagged in the editor are kept by default, remove them there; keep raw
+files and edits as the archive, never re-encode JPEGs; capture date and
+time (EXIF DateTimeOriginal) are preserved). The module menu of darktable
+is named in words (the ☰ glyph is `aria-hidden`); boxed UI labels are only
+those recorded in docs/editors.md. The title names the editor
+("Exporting from darktable"; "Exporting from another editor").
+
+What every guide says: TIFF, 16-bit (integer, not floating point; HDR
+output off), sRGB, compression None or ZIP (LZW and PackBits work too, JPEG
+inside TIFF does not), full resolution without output sharpening or
+watermark, all metadata (PixelPareto's switches decide what reaches the
+JPEG), a dedicated folder. Per editor:
+
+- **Lightroom Classic**: the preset download is step 2 (import via *User
+  Presets > Import…*); no LZW at 16 bit; Remove Person Info if the JPEGs
+  should not name people.
+- **Lightroom**: *Custom Settings* → TIF, 16-bit; "if your Lightroom has no
+  saved export presets", reuse the previous settings; a note on TIFs reported as tagged Adobe RGB whatever was chosen, with
+  Convert to sRGB as the fix.
+- **Capture One**: a new export recipe; TIFF 16 bit, None or ZIP;
+  sRGB (e.g. sRGB IEC61966-2.1), not "Embed camera profile"; Scale Fixed
+  100%.
+- **darktable**: bit depth 16 bit (the default is 8), pixel type unsigned
+  integer, size 0 × 0, sRGB (not linear, PQ or HLG: PixelPareto warns),
+  style none; metadata preferences; the last step saves the export
+  settings as a preset (module menu > store new preset…), exports and
+  opens the folder.
+- **Other**: the generic checklist plus one line each for Photoshop,
+  Affinity Photo and DxO PhotoLab.
+
+No preset files for Lightroom (none found as of 8.3.1), Capture One (recipes cannot be
+exported or imported) or darktable (export presets are an undocumented
+binary blob only darktable can check). Sources, dates and what to
+re-verify: docs/editors.md.
 
 ## Results by level
 

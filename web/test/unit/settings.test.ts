@@ -3,6 +3,7 @@ import sharedDefaults from '../../../testdata/default-settings.json';
 import {
   defaultPrefs,
   defaultSettings,
+  EDITOR_VALUES,
   effectiveChroma,
   resolveChroma,
   type Settings,
@@ -145,6 +146,7 @@ describe('settings model', () => {
       level: 'photographer',
       sweetSpot: null,
       inviteDismissed: false,
+      editor: 'lightroomClassic',
     });
     expect(sanitizePrefs({ level: 'guru' }).level).toBe('simple');
     expect(sanitizePrefs({ inviteDismissed: true }).inviteDismissed).toBe(true);
@@ -158,6 +160,13 @@ describe('settings model', () => {
     for (const junk of [0, 101, 82.5, '82', Number.NaN])
       expect(sanitizePrefs({ sweetSpot: junk }).sweetSpot).toBeNull();
     expect(sanitizePrefs('nope')).toEqual(defaultPrefs());
+  });
+
+  it('editor validation: one of the known editors, else Lightroom Classic', () => {
+    for (const editor of EDITOR_VALUES) expect(sanitizePrefs({ editor }).editor).toBe(editor);
+    for (const junk of ['Lightroom Classic', 'photoshop', '', 0, null, true, ['darktable'], { v: 'darktable' }])
+      expect(sanitizePrefs({ editor: junk }).editor, JSON.stringify(junk)).toBe('lightroomClassic');
+    expect(defaultPrefs().editor).toBe('lightroomClassic');
   });
 
   it('auto chroma follows quality, or the target in target mode', () => {
@@ -178,6 +187,7 @@ describe('settings store', () => {
       level: 'expert' as const,
       sweetSpot: null,
       inviteDismissed: true,
+      editor: 'darktable' as const,
     };
     const text = serialize({ settings: defaultSettings(), prefs });
     expect(JSON.parse(text).prefs).toEqual(prefs);
@@ -194,6 +204,7 @@ describe('settings store', () => {
       level: 'photographer' as const,
       sweetSpot: 82,
       inviteDismissed: false,
+      editor: 'captureOne' as const,
     };
     save({ settings, prefs }, st);
     expect(JSON.parse(st.getItem(STORAGE_KEY) ?? '')).toMatchObject({ version: 2, prefs: { level: 'photographer' } });
@@ -336,6 +347,7 @@ describe('migration from version 1', () => {
         level: 'expert',
         sweetSpot: null,
         inviteDismissed: false,
+        editor: 'lightroomClassic',
       });
       expect(m.settings).toEqual(migrated(doc));
     }

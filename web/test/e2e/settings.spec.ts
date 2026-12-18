@@ -10,6 +10,7 @@ const stops = (page: Page) => page.getByRole('radiogroup', { name: 'File size & 
 
 test('settings persist across reloads, never include file names, and reset', async ({ page }) => {
   await gotoApp(page);
+  await page.getByRole('combobox', { name: 'Your photo editor' }).selectOption('captureOne');
   await setLevel(page, 'Expert');
   const quality = page.getByRole('spinbutton', { name: 'Quality value' });
   await expect(quality).toHaveValue('87');
@@ -53,16 +54,17 @@ test('settings persist across reloads, never include file names, and reset', asy
   expect(await storedDoc(page)).toMatchObject({
     version: 2,
     settings: { quality: 80, chroma: '422', metadata: { location: true } },
-    prefs: { existingPolicy: 'keepBoth', workers: 3, level: 'expert' },
+    prefs: { existingPolicy: 'keepBoth', workers: 3, level: 'expert', editor: 'captureOne' },
   });
 
-  // Reset restores settings and preferences, but stays in the chosen level.
+  // Reset restores settings and preferences, but keeps the chosen level and editor.
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
   await expect(quality).toHaveValue('87');
   await expect(page.getByRole('radio', { name: 'Expert' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'GPS location' })).not.toBeChecked();
   await expect(stops(page).getByRole('radio', { name: 'Balanced' })).toBeChecked();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toHaveValue('auto');
+  expect(await storedDoc(page)).toMatchObject({ prefs: { workers: 'auto', level: 'expert', editor: 'captureOne' } });
 });
 
 test('corrupt or unknown stored settings fall back to defaults per field', async ({ page }) => {
@@ -385,6 +387,7 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
       level: 'expert',
       sweetSpot: null,
       inviteDismissed: false,
+      editor: 'lightroomClassic',
     },
   });
 });

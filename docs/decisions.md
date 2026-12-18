@@ -689,7 +689,23 @@ Tests: `color::tests::linear_and_hdr_tone_curves_are_recognized` (sampled
 PQ/HLG curves, `cicp` tags, gray, every standard profile stays clean),
 `decode_edge_cases.rs::linear_profile_is_kept_with_a_warning_unless_converted`.
 
-## 21. Web first, native later
+## 21. Editor-neutral export guidance, one preset
+
+PixelPareto is the final JPEG stage for any editor that exports 16-bit
+integer TIFF; the landing page names no single editor. The guides cover
+Lightroom Classic, Lightroom, Capture One, darktable and "Other"
+(docs/ux.md, Export guides). Only Lightroom Classic gets a preset file:
+Lightroom (cloud) had no user-defined export presets as of 8.3.1 (forum;
+the guide words this conditionally), Capture One recipes have no import/export
+and an unknown format, and darktable's `.dtpreset` holds a version-specific
+binary blob we cannot generate or check without darktable. A wrong preset
+is worse than six written steps. Every claim in the guides is recorded with
+its source and date in docs/editors.md; claims we could only find in
+forums are worded generically or left out. The chosen editor is a stored
+UI preference (`prefs.editor`), defaulting to Lightroom Classic so the
+landing page always shows a concrete choice.
+
+## 22. Web first, native later
 
 A paid native macOS app around the same engine is possible later: a Tauri 2
 shell that reuses this TypeScript/HTML/CSS frontend and links
@@ -712,7 +728,7 @@ taking anything away from the web app.
   docs/architecture.md are where it would plug in; they change then, with
   a real second implementation to shape them.
 
-## 22. Things deliberately not done
+## 23. Things deliberately not done
 
 From a literature review (2026-12): learned pre-filters and denoising
 (change the photograph), arithmetic coding and 12-bit JPEG (not decodable by

@@ -15,6 +15,7 @@ import {
   chromaLabel,
   defaultPrefs,
   defaultSettings,
+  type Editor,
   effectiveChroma,
   type Prefs,
   type Settings,
@@ -28,10 +29,10 @@ import type { ComparePhoto } from './compare-stage';
 import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h, nextId } from './dom';
+import { openExportGuide } from './export-guide';
 import { fileTable } from './file-table';
 import { footer } from './footer';
 import * as fmt from './format';
-import { openLightroomGuide } from './lightroom';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
 import { settingsPanel } from './settings-panel';
@@ -62,6 +63,12 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   });
 
   const persist = () => store.save({ settings, prefs });
+  /** Which export guide the landing page and the header button show. */
+  const setEditor = (editor: Editor) => {
+    prefs = { ...prefs, editor };
+    persist();
+    schedule(true);
+  };
 
   // ------------------------------------------------------------ folder input
   let fallbackInput: HTMLInputElement | null = null;
@@ -323,10 +330,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       }
     },
     reset() {
-      // The level is a view choice, not a setting: it stays, and so does a
-      // dismissed invitation. The sweet spot is forgotten.
+      // The level, the editor and a dismissed invitation are view choices,
+      // not settings: they stay. The sweet spot is forgotten.
       settings = defaultSettings();
-      prefs = { ...defaultPrefs(), level: prefs.level, inviteDismissed: prefs.inviteDismissed };
+      prefs = { ...defaultPrefs(), level: prefs.level, editor: prefs.editor, inviteDismissed: prefs.inviteDismissed };
       persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
@@ -349,6 +356,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     continueRun: () => controller.continueRun(),
     settingsSummary,
     level: () => prefs.level,
+    editor: () => prefs.editor,
+    setEditor,
     fallbackInput,
     invite: {
       // Until "No thanks" or a remembered sweet spot; the plan view shows it only while ready.
@@ -366,15 +375,9 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const guideBtn = h(
     'button',
     { type: 'button', class: 'btn btn-quiet btn-small', 'aria-haspopup': 'dialog' },
-    h(
-      'span',
-      null,
-      h('span', { class: 'wide-only' }, 'Lightroom export '),
-      h('span', { class: 'narrow-only' }, 'LR '),
-      'guide',
-    ),
+    'Export guide',
   );
-  guideBtn.addEventListener('click', openLightroomGuide);
+  guideBtn.addEventListener('click', () => openExportGuide(prefs.editor, prefs.level, setEditor));
 
   const banners = h('div', { class: 'banners' });
   if (unsupported) {

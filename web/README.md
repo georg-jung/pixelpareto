@@ -103,7 +103,8 @@ test/
 
 Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
 `{version: 2, settings, prefs}` (`prefs.level` is the sidebar level,
-`prefs.sweetSpot` the quality "Find your sweet spot" last chose, or null) and
+`prefs.sweetSpot` the quality "Find your sweet spot" last chose, or null,
+`prefs.editor` the editor whose export guide is shown) and
 validated field by field on load (a newer version too, best effort);
 version-1 documents are migrated with their settings unchanged, missing
 fields taking the defaults of that time (`settings/store.ts`,
@@ -259,7 +260,10 @@ accepts handles that page script already holds.
   keep-both and replace; invalid files fail while others succeed, retry;
   cancel keeps foreign partials and Continue (no reload) finishes without
   duplicates under Keep both; the no-`move()` write path; subfolders; quality
-  measurement; target-SSIMULACRA2 mode; the Lightroom-style metadata fixture
+  measurement; target-SSIMULACRA2 mode; the landing's editor choice (actions
+  per editor, no layout shift, remembered across reloads, the Lightroom
+  Classic preset downloads online and offline) and each editor's export
+  guide; the Lightroom-style metadata fixture
   (`crates/pixelpareto-core/tests/fixtures/metadata/lr-le.tif`: Exif kept,
   GPS IFD and place names gone, checked by parsing the JPEG); settings
   persistence, corrupt storage, reset; presets; the three levels (new users

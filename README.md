@@ -1,12 +1,13 @@
 # PixelPareto
 
-**Perceptually optimized JPEGs from your Lightroom exports — locally, in your browser.**
+**The final JPEG stage for your photo editor: perceptually optimized JPEGs, locally, in your browser.**
 
 **Use it:** https://pixelpareto.gjung.com/ (Chrome or Edge on a desktop computer)
 
-Drop a folder of 16-bit TIFFs exported from Lightroom Classic onto
-PixelPareto and get small, high-quality, universally compatible JPEGs next to
-the originals, with the photographic metadata you want to keep (capture time
+Export 16-bit TIFFs from Lightroom Classic, Lightroom, Capture One,
+darktable or any other capable editor, drop the folder onto PixelPareto and
+get small, high-quality, universally compatible JPEGs next to the
+originals, with the photographic metadata you want to keep (capture time
 with time zone, camera, lens, exposure, copyright, keywords) — ready for
 Google Photos or any other service.
 
@@ -69,22 +70,28 @@ cargo run --release -p pixelpareto-cli -- convert --quality 93 --measure --repor
 cargo run --release -p pixelpareto-cli -- --help
 ```
 
-## Lightroom Classic export settings
+## Exporting from your editor
 
-1. Finish your edits; select the photos; **File → Export**.
-2. **Export Location:** a dedicated folder.
-3. **File Settings:** Image Format **TIFF**, Compression **ZIP** or **None**
-   (Lightroom offers no LZW at 16 bit), Color Space **sRGB** (or Display P3 /
-   Adobe RGB if your viewers are color-managed), Bit Depth
-   **16 bits/component**.
-4. **Image Sizing:** off (full resolution).
-5. **Metadata:** include what you want to keep (e.g. *All Metadata*).
-   PixelPareto's own switches decide what ends up in the JPEG.
-6. Open the folder in PixelPareto, convert, and check the results.
+Export **full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
+metadata**; PixelPareto removes GPS, serial numbers and edit history itself
+(names of people and face areas tagged in your editor are kept by default:
+remove them there if needed). Compression None or ZIP (LZW and PackBits
+work too; not JPEG inside TIFF), integer samples (not
+floating point, HDR output off), no output resizing, sharpening or
+watermark, into a dedicated folder. Display P3, Adobe RGB and ProPhoto RGB
+work too: the profile is kept, or converted with *Convert to sRGB*.
 
-Keep the RAW files and the catalog as your editable archive. Don't convert
-JPEGs to JPEGs again: every lossy generation loses detail. Export from
-Lightroom again instead.
+The app's **Export guide** has at most six steps each for Lightroom Classic,
+Lightroom, Capture One, darktable and other editors (Photoshop, Affinity
+Photo, DxO PhotoLab). Lightroom Classic gets a ready-made export preset
+([`pixelpareto-tiff.lrtemplate`](web/public/pixelpareto-tiff.lrtemplate);
+import it via *User Presets > Import…* in the Export dialog). darktable exports 8-bit TIFF by default: set
+**16 bit**, pixel type *unsigned integer*. Sources and the date each claim
+was checked: [docs/editors.md](docs/editors.md).
+
+Keep the raw files and your edits as the editable archive. Don't convert
+JPEGs to JPEGs again: every lossy generation loses detail. Export from your
+editor again instead.
 
 ## Settings in brief
 
