@@ -116,8 +116,8 @@ Four questions, plus files:
 3. **Color**: *Keep original colors* (preserve, embed profile) or *Convert
    to sRGB*.
 4. **Photo information**: *Photography* (the defaults: ICC, EXIF, XMP,
-   IPTC, print resolution, creator and copyright on; serial numbers and
-   edit history and people off), *Personal library* (Photography + serial
+   IPTC, print resolution, creator and copyright on; serial numbers, edit
+   history and people off), *Personal library* (Photography + serial
    numbers and people;
    choosing it also turns GPS on), *Minimal* (ICC profile and creator and
    copyright only: no capture data, camera or exposure; many photographers

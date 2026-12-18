@@ -393,10 +393,12 @@ impl Stats {
             || (c.resolution && !p.dpi)
         {
             let r = &mut self.removed;
-            r.location_names |= c.location_name;
-            r.serials |= c.serial;
-            r.history |= c.history;
-            r.people |= c.people;
+            // Only what a switch removed: also parts of a subtree that is
+            // dropped anyway (e.g. `xmpMM:Pantry`) count only when off.
+            r.location_names |= c.location_name && !p.location;
+            r.serials |= c.serial && (!p.serial_numbers || !p.exif);
+            r.history |= c.history && !p.edit_history;
+            r.people |= c.people && !p.people;
             r.camera |= c.camera && !p.exif;
             r.copyright |= copyright && !hidden && !p.copyright;
             return Action::Remove;
@@ -1158,7 +1160,8 @@ mod tests {
     }
 
     /// Lightroom-style people tags and face regions, IPTC Extension
-    /// persons and Windows Photo Gallery regions (fictional names).
+    /// persons and regions, Windows Photo Gallery and ACDSee regions
+    /// (fictional names).
     /// `{history}` is a Camera Raw attribute of the given size.
     fn people_packet(history_bytes: usize) -> String {
         format!(
@@ -1183,6 +1186,7 @@ mod tests {
   </rdf:Description></rdf:li></rdf:Bag></mwg-rs:RegionList>
  </mwg-rs:Regions>
  <MP:RegionInfo rdf:parseType="Resource"><MPRI:Regions><rdf:Bag><rdf:li MPReg:PersonDisplayName="Erika Muster" MPReg:Rectangle="0.45, 0.3, 0.1, 0.2"/></rdf:Bag></MPRI:Regions></MP:RegionInfo>
+ <ext:ImageRegion><rdf:Bag><rdf:li ext:Name="Erika Muster"/></rdf:Bag></ext:ImageRegion>
  <acdsee-rs:Regions rdf:parseType="Resource"><acdsee-rs:RegionList><rdf:Bag><rdf:li acdsee-rs:Name="Erika Muster" acdsee-rs:Type="Face"/></rdf:Bag></acdsee-rs:RegionList></acdsee-rs:Regions>
 </rdf:Description></rdf:RDF></x:xmpmeta>"#,
             "h".repeat(history_bytes)
@@ -1209,9 +1213,13 @@ mod tests {
 
         let r = filter(x.as_bytes(), &ALL_ON);
         let s = String::from_utf8(r.packet.unwrap()).unwrap();
-        assert_eq!(s.matches("Erika Muster").count(), 5, "{s}");
+        assert_eq!(s.matches("Erika Muster").count(), 6, "{s}");
         assert!(s.contains("mwg-rs:Regions") && s.contains("MP:RegionInfo"));
         assert!(r.found.people && !r.removed.people);
+        // People inside the always-dropped Pantry are not reported as removed by the switch.
+        let pantry = br#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:ext="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>t</dc:title><xmpMM:Pantry><rdf:Bag><rdf:li ext:PersonInImage="X"/></rdf:Bag></xmpMM:Pantry></rdf:Description></rdf:RDF>"#;
+        assert!(!filter(pantry, &ALL_ON).removed.people);
+        assert!(filter(pantry, &DEFAULTS).removed.people);
 
         // The retry without edit history keeps people off.
         let x = people_packet(70_000);

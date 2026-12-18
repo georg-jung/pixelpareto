@@ -236,14 +236,6 @@ function convertPlace(level: Level): Child[] {
   return [k('Convert to sRGB'), ' under Color'];
 }
 
-function peoplePlace(level: Level): Child[] {
-  return [
-    'turn on ',
-    k('People (names and face areas)'),
-    level === 'expert' ? ' under Metadata' : ' under Metadata in Expert',
-  ];
-}
-
 function extras(editor: Editor, level: Level): Child[] {
   const li = (name: string, ...body: Child[]) => h('li', null, h('strong', null, name), ' — ', ...body);
   if (editor === 'lightroom') {
@@ -292,8 +284,9 @@ function notes(level: Level): Child[] {
     h(
       'p',
       { class: 'muted small' },
-      'By default, PixelPareto removes names of people and face areas tagged in your editor; to keep them, ',
-      ...peoplePlace(level),
+      'By default, PixelPareto removes names of people and face areas tagged in your editor; to keep them, turn on ',
+      k('People (names and face areas)'),
+      level === 'expert' ? ' under Metadata' : ' under Metadata in Expert',
       '. Names your editor also writes as keywords stay; remove those in your editor if the JPEGs should not name people.',
     ),
     h(

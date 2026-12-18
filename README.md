@@ -31,8 +31,8 @@ Google Photos or any other service.
 - **Metadata done carefully.** Photographic EXIF/XMP/IPTC is carried over;
   TIFF storage details are rebuilt; GPS, structured location fields, serial
   numbers and edit history (Lightroom, darktable) are removed from *every*
-  container unless you keep them (free text such as captions is not
-  rewritten).
+  container unless you keep them, and so are face tags (names and face
+  areas; free text such as captions and keywords is not rewritten).
   Creator and copyright are a switch of their own, so you can keep your
   copyright and leave out the capture data. Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written

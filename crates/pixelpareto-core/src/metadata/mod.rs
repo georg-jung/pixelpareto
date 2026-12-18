@@ -10,7 +10,8 @@
 //! - Pixels are always delivered upright, so the written orientation is 1 and
 //!   EXIF dimensions are rewritten while XMP dimensions are removed.
 //! - Location, serial numbers and edit history are separate switches and are
-//!   removed from *every* container they appear in (EXIF, XMP, IPTC).
+//!   removed from *every* container they appear in (EXIF, XMP, IPTC);
+//!   so are people (names and face areas, XMP only).
 //! - Creator and copyright are a switch across containers: kept even when
 //!   their container's switch is off, removed from all containers when off.
 //! - Nothing is reported as preserved unless it was actually written.
@@ -403,9 +404,10 @@ mod tests {
     };
 
     const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-<rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+<rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
  exif:GPSLatitude="52,30.0N" exif:GPSLongitude="13,24.0E" crs:Exposure2012="+0.35" photoshop:City="Exampletown">
 <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Lighthouse</rdf:li></rdf:Alt></dc:title>
+<Iptc4xmpExt:PersonInImage><rdf:Bag><rdf:li>Erika Example</rdf:li></rdf:Bag></Iptc4xmpExt:PersonInImage>
 </rdf:Description></rdf:RDF></x:xmpmeta>"#;
 
     fn iim() -> Vec<u8> {
@@ -462,6 +464,7 @@ mod tests {
                 "Serial numbers",
                 "Location names",
                 "Edit history",
+                "People",
                 "GPS location"
             ]
         );
@@ -476,6 +479,7 @@ mod tests {
         assert!(p.jfif_density.is_none());
         let xmp = String::from_utf8(p.xmp.unwrap()).unwrap();
         assert!(!xmp.contains("GPS") && !xmp.contains("City") && !xmp.contains("crs:Exposure"));
+        assert!(!xmp.contains("PersonInImage") && xmp.contains("Lighthouse"));
         assert_eq!(p.iptc.unwrap(), iptc::dataset(2, 25, b"lighthouse"));
         let back = SourceMetadata::from_exif_block(&p.exif.unwrap()).unwrap();
         assert!(back.gps.is_none());
@@ -488,6 +492,7 @@ mod tests {
             location: true,
             serial_numbers: true,
             edit_history: true,
+            people: true,
             ..Default::default()
         };
         let p = prepare(&src, &s, &FACTS);
@@ -496,6 +501,11 @@ mod tests {
             ["EXIF", "Print resolution", "XMP", "IPTC", "GPS location"]
         );
         assert_eq!(p.report.removed, ["Maker notes"]);
+        assert!(
+            String::from_utf8(p.xmp.unwrap())
+                .unwrap()
+                .contains("Erika Example")
+        );
         assert!(p.report.location_written);
         assert_eq!(p.iptc.unwrap(), iim());
     }

@@ -981,7 +981,8 @@ fn darktable_develop_history_follows_the_edit_history_switch() {
 
 /// A copy of bare-le.tif with people tags as photo editors write them
 /// (fictional names): Lightroom's face regions (`mwg-rs:Regions`) and
-/// IPTC Extension persons, plus Windows Photo Gallery regions.
+/// IPTC Extension persons and regions, plus Windows Photo Gallery and
+/// ACDSee regions.
 fn people_fixture(et: &str) -> PathBuf {
     let dir = scratch_dir();
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -996,10 +997,21 @@ fn people_fixture(et: &str) -> PathBuf {
     xmlns:MP="http://ns.microsoft.com/photo/1.2/"
     xmlns:MPRI="http://ns.microsoft.com/photo/1.2/t/RegionInfo#"
     xmlns:MPReg="http://ns.microsoft.com/photo/1.2/t/Region#"
+    xmlns:acdsee-rs="http://ns.acdsee.com/regions/"
    xmp:Rating="4">
    <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Picnic by the lighthouse</rdf:li></rdf:Alt></dc:title>
    <dc:subject><rdf:Bag><rdf:li>picnic</rdf:li></rdf:Bag></dc:subject>
    <Iptc4xmpExt:PersonInImage><rdf:Bag><rdf:li>Erika Muster</rdf:li></rdf:Bag></Iptc4xmpExt:PersonInImage>
+   <Iptc4xmpExt:PersonInImageWDetails><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <Iptc4xmpExt:PersonName><rdf:Alt><rdf:li xml:lang="x-default">Erika Muster</rdf:li></rdf:Alt></Iptc4xmpExt:PersonName>
+   </rdf:li></rdf:Bag></Iptc4xmpExt:PersonInImageWDetails>
+   <Iptc4xmpExt:ImageRegion><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <Iptc4xmpExt:Name><rdf:Alt><rdf:li xml:lang="x-default">Erika Muster</rdf:li></rdf:Alt></Iptc4xmpExt:Name>
+   </rdf:li></rdf:Bag></Iptc4xmpExt:ImageRegion>
+   <acdsee-rs:Regions rdf:parseType="Resource"><acdsee-rs:RegionList><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <acdsee-rs:Name>Erika Muster</acdsee-rs:Name>
+    <acdsee-rs:Type>Face</acdsee-rs:Type>
+   </rdf:li></rdf:Bag></acdsee-rs:RegionList></acdsee-rs:Regions>
    <mwg-rs:Regions rdf:parseType="Resource">
     <mwg-rs:AppliedToDimensions stDim:w="64" stDim:h="48" stDim:unit="pixel"/>
     <mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType="Resource">
@@ -1031,6 +1043,9 @@ fn people_fixture(et: &str) -> PathBuf {
     assert_eq!(s(&m, "XMP-iptcExt:PersonInImage"), "Erika Muster");
     assert_eq!(s(&m, "XMP-mwg-rs:RegionName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-acdsee-rs:ACDSeeRegionName"), "Erika Muster");
     path
 }
 
@@ -1060,7 +1075,13 @@ fn people_tags_follow_the_people_switch() {
     assert!(!all.contains("Erika"), "{}", keys(&m));
     assert_absent(
         &m,
-        |k| k.starts_with("XMP-mwg-rs:") || k.starts_with("XMP-MP:") || k.contains("Person"),
+        |k| {
+            k.starts_with("XMP-mwg-rs:")
+                || k.starts_with("XMP-MP:")
+                || k.starts_with("XMP-acdsee-rs:")
+                || k.contains("Person")
+                || k.contains("Region")
+        },
         "people tags",
     );
     assert_eq!(s(&m, "XMP-dc:Title"), "Picnic by the lighthouse");
@@ -1075,6 +1096,9 @@ fn people_tags_follow_the_people_switch() {
     assert_eq!(s(&m, "XMP-mwg-rs:RegionType"), "Face");
     assert_eq!(num(&m, "XMP-mwg-rs:RegionAreaX"), 0.5);
     assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-acdsee-rs:ACDSeeRegionName"), "Erika Muster");
     assert!(!removed.contains(&"People".to_string()), "{removed:?}");
 }
 
