@@ -188,7 +188,8 @@ pub struct MetadataSettings {
     pub copyright: bool,
     /// People: names of people shown and face or other image regions in XMP
     /// (`Iptc4xmpExt:PersonInImage`, `PersonInImageWDetails`, `ImageRegion`,
-    /// MWG `mwg-rs:Regions`, Microsoft `MP:RegionInfo`). Only matters with
+    /// MWG `mwg-rs:Regions`, ACDSee `acdsee-rs:Regions`, Microsoft
+    /// `MP:RegionInfo`). Only matters with
     /// `xmp` on. Missing from older settings JSON: off, like the default.
     pub people: bool,
 }

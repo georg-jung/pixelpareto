@@ -36,8 +36,9 @@ Lightroom Classic guide names its own option (Remove Person Info).
 ## Universal advice (landing page)
 
 "Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata; PixelPareto removes GPS, serial numbers, edit history and people
-tags itself." Only what the default settings do. Derived from the
+metadata; PixelPareto removes GPS, serial numbers, edit history and face
+tags itself." Only what the default settings do (names in keywords stay,
+said in the notes). Derived from the
 requirements above, not from any one editor.
 
 ## Lightroom Classic
@@ -56,7 +57,7 @@ Presets*, *Import…*.
 | HDR Output enables 32-bit (float) TIFF → keep it off | official (excerpt): [HDR output](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/hdr-output.html) |
 | Color spaces sRGB, AdobeRGB, ProPhoto RGB, Display P3, Other | official (excerpt); Display P3 not re-verified |
 | Metadata *All Metadata*, *Remove Person Info*, *Remove Location Info* | forum ([Adobe community](https://community.adobe.com/questions-675/lr-classic-export-preset-settings-for-metadata-how-to-include-all-except-camera-965116)); exact labels not re-verified |
-| Person keywords are exported as keywords; Remove Person Info is meant to drop them (reported unreliable in some versions, hence "is meant to") | forum ([person keywords exported](https://community.adobe.com/t5/lightroom-classic-discussions/person-keywords-exported-to-metadata-why/m-p/9369365/highlight/true), [person info not removed since 11.0](https://community.adobe.com/t5/lightroom-classic-discussions/person-info-not-removed-during-export-since-11-0/td-p/13044431)) |
+| Person keywords can be exported as keywords (worded conditionally: our preset sets `includeFaceTagsAsKeywords = false`, unverified); Remove Person Info is meant to drop them (reported unreliable in some versions, hence "is meant to") | forum ([person keywords exported](https://community.adobe.com/t5/lightroom-classic-discussions/person-keywords-exported-to-metadata-why/m-p/9369365/highlight/true), [person info not removed since 11.0](https://community.adobe.com/t5/lightroom-classic-discussions/person-info-not-removed-during-export-since-11-0/td-p/13044431)) |
 | Uncompressed = one strip; ZIP = Deflate + predictor 2 in strips | measured on real exports (decisions.md #12) |
 
 ## Lightroom (cloud-based desktop app)

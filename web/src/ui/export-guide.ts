@@ -17,7 +17,7 @@ const EDITORS: readonly { value: Editor; label: string }[] = [
 
 /** What every editor should export (the landing page's one line). */
 export const UNIVERSAL_ADVICE =
-  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and people tags itself.';
+  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and face tags itself.';
 
 /** Lightroom Classic export preset shipped next to index.html (web/public). */
 const PRESET_URL = './pixelpareto-tiff.lrtemplate';
@@ -81,7 +81,7 @@ const step = (title: string, ...body: Child[]) => h('li', null, h('p', null, h('
 const k = (t: string) => h('span', { class: 'mono kbd' }, t);
 /** darktable's module menu: named in words, the ☰ glyph only for the eye. */
 const moduleMenu = (): Child[] => ['module menu ', h('span', { 'aria-hidden': 'true' }, '☰'), ' > '];
-const METADATA = 'PixelPareto decides what goes into the JPEG and removes GPS and people tags by default.';
+const METADATA = 'PixelPareto decides what goes into the JPEG and removes GPS and face tags by default.';
 
 function steps(editor: Editor): Child[] {
   switch (editor) {
@@ -121,7 +121,7 @@ function steps(editor: Editor): Child[] {
         step('Image Sizing:', 'off, full resolution. Output Sharpening and Watermark: off.'),
         step(
           'Metadata:',
-          `All Metadata. ${METADATA} Lightroom also writes people’s names as keywords, which stay; Remove Person Info is meant to drop them.`,
+          `All Metadata. ${METADATA} If Lightroom writes people’s names as keywords, they stay; Remove Person Info is meant to drop them.`,
         ),
         step('Open the folder here and convert,', 'then look through the JPEGs.'),
       ];
@@ -237,9 +237,11 @@ function convertPlace(level: Level): Child[] {
 }
 
 function peoplePlace(level: Level): Child[] {
-  if (level === 'simple') return ['choose ', k('Personal library'), ' under Photo information in Photographer'];
-  if (level === 'expert') return ['turn on ', k('People (names and face areas)'), ' under Metadata'];
-  return ['choose ', k('Personal library'), ' under Photo information'];
+  return [
+    'turn on ',
+    k('People (names and face areas)'),
+    level === 'expert' ? ' under Metadata' : ' under Metadata in Expert',
+  ];
 }
 
 function extras(editor: Editor, level: Level): Child[] {

@@ -279,7 +279,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(page.getByRole('switch', { name: 'Edit history (develop settings)' })).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Camera & lens serial numbers' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
-  // Personal library keeps people; turning the switch off leaves the preset.
+  // Personal library keeps people.
   const people = page.getByRole('switch', { name: 'People (names and face areas)' });
   await expect(people).toBeChecked();
   await people.uncheck();

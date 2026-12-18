@@ -542,7 +542,8 @@ switch) and a wizard (configures once, hides what is active afterwards).
   point of the switch.
 - **People are a switch of their own** (`people`, docs/metadata.md): names
   of people and face or other image regions in XMP (IPTC Extension
-  persons and regions, `mwg-rs:Regions`, `MP:RegionInfo`). Off by default
+  persons and regions, `mwg-rs:Regions`, `acdsee-rs:Regions`,
+  `MP:RegionInfo`). Off by default
   and in Minimal, on in Personal library: delivered and shared JPEGs
   should not name the people in them unless asked; a personal archive
   wants its face tags. The core's serde default is off, so settings JSON

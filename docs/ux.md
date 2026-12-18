@@ -357,7 +357,7 @@ Before a folder is open (the same at every level):
   Lightroom, Capture One, darktable, Other; accessible name "Your photo
   editor"), the universal line "Export full-resolution, 16-bit RGB TIFF,
   preferably sRGB, with all metadata; PixelPareto removes GPS, serial
-  numbers, edit history and people tags itself." (what the default
+  numbers, edit history and face tags itself." (what the default
   settings do) and the
   actions *Show detailed instructions* (opens the export
   guide for that editor) and, for Lightroom Classic only, *Download export
@@ -381,10 +381,9 @@ P3, Adobe RGB and ProPhoto RGB keep their profile or are converted to
 sRGB, named where the current level shows it: "Convert to sRGB under Color
 in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
 "Wide gamut → sRGB under Color" in Expert; names of people and face areas
-tagged in the editor are removed, kept with Personal library (named where
-the level shows it: "Personal library under Photo information in
-Photographer", "… under Photo information", "People (names and face
-areas) under Metadata"), names also written as keywords stay; keep raw
+tagged in the editor are removed by default, kept with "People (names and
+face areas) under Metadata" ("… in Expert" at the other levels; Personal
+library would also turn GPS on), names also written as keywords stay; keep raw
 files and edits as the archive, never re-encode JPEGs; capture date and
 time (EXIF DateTimeOriginal) are preserved). The module menu of darktable
 is named in words (the ☰ glyph is `aria-hidden`); boxed UI labels are only
@@ -398,8 +397,8 @@ watermark, all metadata (PixelPareto's switches decide what reaches the
 JPEG), a dedicated folder. Per editor:
 
 - **Lightroom Classic**: the preset download is step 2 (import via *User
-  Presets > Import…*); no LZW at 16 bit; person keywords stay, Remove
-  Person Info is meant to drop them.
+  Presets > Import…*); no LZW at 16 bit; if Lightroom writes person
+  keywords they stay, Remove Person Info is meant to drop them.
 - **Lightroom**: *Custom Settings* → TIF, 16-bit; "if your Lightroom has no
   saved export presets", reuse the previous settings; a note on TIFs reported as tagged Adobe RGB whatever was chosen, with
   Convert to sRGB as the fix.

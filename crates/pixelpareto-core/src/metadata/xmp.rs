@@ -51,6 +51,8 @@ pub mod ns {
     pub const MWG_RS: &[u8] = b"http://www.metadataworkinggroup.com/schemas/regions/";
     /// Microsoft Photo 1.2 (`MP:RegionInfo`: people tags of Windows Photo Gallery).
     pub const MS_PHOTO_1_2: &[u8] = b"http://ns.microsoft.com/photo/1.2/";
+    /// ACDSee regions (`acdsee-rs:Regions`: named face regions).
+    pub const ACDSEE_RS: &[u8] = b"http://ns.acdsee.com/regions/";
     pub const XMP_META: &[u8] = b"adobe:ns:meta/";
     pub const XML: &[u8] = b"http://www.w3.org/XML/1998/namespace";
 }
@@ -78,7 +80,8 @@ pub struct XmpPolicy {
     /// `tiff:XResolution/YResolution/ResolutionUnit`.
     pub dpi: bool,
     /// Names of people shown and image regions (`Iptc4xmpExt:PersonInImage`,
-    /// `PersonInImageWDetails`, `ImageRegion`, `mwg-rs:*`, `MP:RegionInfo`).
+    /// `PersonInImageWDetails`, `ImageRegion`, `mwg-rs:*`, `acdsee-rs:*`,
+    /// `MP:RegionInfo`).
     pub people: bool,
     pub color_space: OutputColorSpace,
     pub axes_swapped: bool,
@@ -237,6 +240,7 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
         ns::IPTC_EXT,
         &[b"PersonInImage", b"PersonInImageWDetails", b"ImageRegion"],
     ) || ns == ns::MWG_RS
+        || ns == ns::ACDSEE_RS
         || is(ns::MS_PHOTO_1_2, &[b"RegionInfo"]);
     c.camera =
         is(ns::TIFF, &[b"Make", b"Model"]) || ns == ns::EXIF || ns == ns::EXIF_EX || ns == ns::AUX;
@@ -1167,7 +1171,8 @@ mod tests {
  xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#"
  xmlns:MP="http://ns.microsoft.com/photo/1.2/"
  xmlns:MPRI="http://ns.microsoft.com/photo/1.2/t/RegionInfo#"
- xmlns:MPReg="http://ns.microsoft.com/photo/1.2/t/Region#" crs:Big="{}">
+ xmlns:MPReg="http://ns.microsoft.com/photo/1.2/t/Region#"
+ xmlns:acdsee-rs="http://ns.acdsee.com/regions/" crs:Big="{}">
  <dc:subject><rdf:Bag><rdf:li>lighthouse</rdf:li></rdf:Bag></dc:subject>
  <ext:PersonInImage><rdf:Bag><rdf:li>Erika Muster</rdf:li></rdf:Bag></ext:PersonInImage>
  <ext:PersonInImageWDetails><rdf:Bag><rdf:li ext:PersonName="Erika Muster"/></rdf:Bag></ext:PersonInImageWDetails>
@@ -1178,6 +1183,7 @@ mod tests {
   </rdf:Description></rdf:li></rdf:Bag></mwg-rs:RegionList>
  </mwg-rs:Regions>
  <MP:RegionInfo rdf:parseType="Resource"><MPRI:Regions><rdf:Bag><rdf:li MPReg:PersonDisplayName="Erika Muster" MPReg:Rectangle="0.45, 0.3, 0.1, 0.2"/></rdf:Bag></MPRI:Regions></MP:RegionInfo>
+ <acdsee-rs:Regions rdf:parseType="Resource"><acdsee-rs:RegionList><rdf:Bag><rdf:li acdsee-rs:Name="Erika Muster" acdsee-rs:Type="Face"/></rdf:Bag></acdsee-rs:RegionList></acdsee-rs:Regions>
 </rdf:Description></rdf:RDF></x:xmpmeta>"#,
             "h".repeat(history_bytes)
         )
@@ -1194,6 +1200,7 @@ mod tests {
             "mwg-rs:",
             "MP:RegionInfo",
             "MPReg:",
+            "acdsee-rs:",
         ] {
             assert!(!s.contains(gone), "{gone}: {s}");
         }
@@ -1202,7 +1209,7 @@ mod tests {
 
         let r = filter(x.as_bytes(), &ALL_ON);
         let s = String::from_utf8(r.packet.unwrap()).unwrap();
-        assert_eq!(s.matches("Erika Muster").count(), 4, "{s}");
+        assert_eq!(s.matches("Erika Muster").count(), 5, "{s}");
         assert!(s.contains("mwg-rs:Regions") && s.contains("MP:RegionInfo"));
         assert!(r.found.people && !r.removed.people);
 

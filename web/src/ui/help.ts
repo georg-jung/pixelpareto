@@ -201,7 +201,7 @@ export const HELP: Record<string, HelpTopic> = {
         ),
         li(
           b('People'),
-          ' — names of people shown and the face areas tagged in your photo editor (XMP person and region fields, as written by Lightroom, digiKam or Windows). Off by default, on in Personal library. Names your editor also writes as keywords are keywords and stay with XMP.',
+          ' — names of people shown and the face areas tagged in your photo editor (XMP person and region fields, as written by Lightroom, digiKam, ACDSee or Windows). Off by default, on in Personal library. Names your editor also writes as keywords are keywords and stay with XMP and IPTC.',
         ),
         li(
           b('Creator and copyright'),
