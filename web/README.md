@@ -289,7 +289,10 @@ accepts handles that page script already holds.
   reveal and axe on it, Next photo picks the other photo and the
   calibration over both, Redo this photo replaces that photo's result,
   "Use my sweet spot" changes the stored settings and Simple offers it "on
-  2 photos", the mark on a preset, Reset forgets it, axe).
+  2 photos", the mark on a preset, Reset forgets it, axe; a photo that
+  cannot be read shows the error and Try again, another photo then works;
+  five photos with one exception, after which only those five can be
+  chosen).
 
 ## Manual checks (not automatable)
 
