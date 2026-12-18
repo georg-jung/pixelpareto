@@ -130,16 +130,12 @@ function presetRadios(k: Kit, labelledBy: string): HTMLElement {
   // The stop "Find your sweet spot" remembered: a choice of its own unless it
   // is one of the presets, which then carries a tag.
   const sweetSize = h('span', { class: 'choice-size' });
-  const sweet = entry(
-    'Your sweet spot',
-    [],
-    [sweetSize, h('span', { class: 'choice-sum' }, 'Based on your visual preference.')],
-    () => {
-      // Like a preset: the stop at Optimized speed.
-      const i = sweetSpotStop(k.pf().sweetSpot);
-      if (i >= 0) k.setS(applySpeed(applyStop(k.st(), i), 'optimized'));
-    },
-  );
+  const sweetSum = h('span', { class: 'choice-sum' });
+  const sweet = entry('Your sweet spot', [], [sweetSize, sweetSum], () => {
+    // Like a preset: the stop at Optimized speed.
+    const i = sweetSpotStop(k.pf().sweetSpot);
+    if (i >= 0) k.setS(applySpeed(applyStop(k.st(), i), 'optimized'));
+  });
   // Settings that match no choice: a further, checked entry; choosing it changes nothing.
   const customSum = h('span', { class: 'choice-sum' });
   const custom = entry('Custom', [], [customSum]);
@@ -163,6 +159,8 @@ function presetRadios(k: Kit, labelledBy: string): HTMLElement {
     const sweetStop = ss && DETAIL_STOPS[ss.stop];
     if (own && sweetStop) {
       setText(sweetSize, sizeLine(sweetStop.mb));
+      const n = k.pf().sweetSpotPhotos ?? 1;
+      setText(sweetSum, `Based on your visual preference on ${n === 1 ? 'one photo' : `${n} photos`}.`);
       // In order of size among the presets (moved only when it changed, which keeps focus).
       const next = presets.find((x) => x.p.values.quality > sweetStop.quality)?.label ?? custom.label;
       if (sweet.label.nextSibling !== next) group.insertBefore(sweet.label, next);

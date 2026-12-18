@@ -145,6 +145,7 @@ describe('settings model', () => {
       recursive: true,
       level: 'photographer',
       sweetSpot: null,
+      sweetSpotPhotos: null,
       inviteDismissed: false,
       editor: 'lightroomClassic',
     });
@@ -159,6 +160,10 @@ describe('settings model', () => {
     expect(sanitizePrefs({ sweetSpot: 83 }).sweetSpot).toBe(83);
     for (const junk of [0, 101, 82.5, '82', Number.NaN])
       expect(sanitizePrefs({ sweetSpot: junk }).sweetSpot).toBeNull();
+    // How many photos it rests on: an integer from 1 to 5.
+    for (const n of [1, 3, 5]) expect(sanitizePrefs({ sweetSpotPhotos: n }).sweetSpotPhotos).toBe(n);
+    for (const junk of [0, 6, 2.5, '2', null, Number.NaN])
+      expect(sanitizePrefs({ sweetSpotPhotos: junk }).sweetSpotPhotos).toBeNull();
     expect(sanitizePrefs('nope')).toEqual(defaultPrefs());
   });
 
@@ -186,6 +191,7 @@ describe('settings store', () => {
       recursive: true,
       level: 'expert' as const,
       sweetSpot: null,
+      sweetSpotPhotos: null,
       inviteDismissed: true,
       editor: 'darktable' as const,
     };
@@ -203,6 +209,7 @@ describe('settings store', () => {
       recursive: true,
       level: 'photographer' as const,
       sweetSpot: 82,
+      sweetSpotPhotos: 4,
       inviteDismissed: false,
       editor: 'captureOne' as const,
     };
@@ -224,6 +231,30 @@ describe('settings store', () => {
     const text = serialize({ settings: defaultSettings(), prefs: { ...defaultPrefs(), sweetSpot: 82 } });
     expect(JSON.parse(text).prefs).toEqual({ ...defaultPrefs(), sweetSpot: 82 });
     expect(parseStored(text).prefs.sweetSpot).toBe(82);
+  });
+
+  it('remembers how many photos the sweet spot rests on, only with a sweet spot', () => {
+    const doc = (sweetSpot: unknown, sweetSpotPhotos?: unknown) => ({
+      version: 2,
+      settings: {},
+      prefs: { level: 'simple', sweetSpot, sweetSpotPhotos },
+    });
+    expect(migrate(doc(82, 4)).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 4 });
+    // From before the calibration (or invalid): found on one photo.
+    for (const junk of [undefined, 0, 6, 2.5, '3']) {
+      expect(migrate(doc(82, junk)).prefs.sweetSpotPhotos, JSON.stringify(junk)).toBe(1);
+    }
+    // No (valid) sweet spot: none.
+    expect(migrate(doc(null, 3)).prefs.sweetSpotPhotos).toBeNull();
+    expect(migrate(doc(83, 3)).prefs.sweetSpotPhotos).toBeNull();
+    expect(migrate({ version: 1, settings: {}, prefs: { sweetSpot: 82, sweetSpotPhotos: 3 } }).prefs).toMatchObject({
+      sweetSpot: null,
+      sweetSpotPhotos: null,
+    });
+    const prefs = { ...defaultPrefs(), sweetSpot: 82, sweetSpotPhotos: 3 };
+    const text = serialize({ settings: defaultSettings(), prefs });
+    expect(JSON.parse(text).prefs).toEqual(prefs);
+    expect(parseStored(text).prefs).toEqual(prefs);
   });
 
   it('invalid JSON, unknown versions and wrong shapes give defaults; newer versions are read field by field', () => {
@@ -346,6 +377,7 @@ describe('migration from version 1', () => {
         recursive: true,
         level: 'expert',
         sweetSpot: null,
+        sweetSpotPhotos: null,
         inviteDismissed: false,
         editor: 'lightroomClassic',
       });

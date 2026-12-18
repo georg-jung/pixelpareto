@@ -346,7 +346,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Find your sweet spot',
     body: () => [
       p(
-        'The smallest JPEG you’d be happy to keep. Two rounds of a blind comparison on one of your photos: A and B are the photo at two quality levels, in random order, and nothing tells you which is which until the end.',
+        'The smallest JPEG you’d be happy to keep. Two rounds of a blind comparison per photo: A and B are the photo at two quality levels, in random order, and nothing tells you which is which until the end. One photo gives a result; up to five make it a calibration for the folder.',
       ),
       h(
         'ul',
@@ -364,16 +364,18 @@ export const HELP: Record<string, HelpTopic> = {
         'Each round starts at the size you normally view your photos (Fit). Switch between A and B with the buttons, the A and B keys or Space; both keep the same zoom and position. If you’re unsure, zoom in on faces, textures or fine details. You can answer once you have seen both.',
       ),
       p(
-        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your other settings (speed, progressive mode, color, photo information), and only the quality level (and its chroma) chosen for you; target quality is off. At the end you see which side was which, the JPEG sizes of this photo, and the result with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
+        'A and B are encoded exactly as a batch would after "Use my sweet spot": with your other settings (speed, progressive mode, color, photo information), and only the quality level (and its chroma) chosen for you; target quality is off. After each photo you see which side was which, the JPEG sizes of this photo, and your sweet spot with its typical size per 24 MP photo (when your speed and settings are the ones those sizes were measured with).',
+      ),
+      p(
+        b('Next photo'),
+        ' picks another photo spread across the folder (you can also choose one from the list). Try 3 to 5 different ones: portraits, foliage, night scenes, fine detail. Your sweet spot is the level that was enough on every photo; from 4 photos on, one photo may ask for more (the result says which level it preferred). You also see how much smaller or larger it is than Balanced on these photos, and an estimate for the whole folder; sizes of levels that were not compared on a photo are estimated from its Balanced size.',
       ),
       p(
         'The result is saved as ',
         b('Your sweet spot'),
-        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. Photographer and Expert mark it on their scale of quality levels. "Use my sweet spot" chooses it now (in Photographer and Expert, a stop of that scale). Only the quality level is stored, nothing about the photo.',
+        ': Simple offers it next to the presets (like them, at Optimized speed), or marks the preset it equals; a new comparison replaces it and "Reset to defaults" forgets it. Photographer and Expert mark it on their scale of quality levels. "Use my sweet spot" chooses it now (in Photographer and Expert, a stop of that scale). Only the quality level and the number of photos are stored, nothing about the photos.',
       ),
-      p(
-        'It is a judgement on one photo: try a few different ones (portraits, foliage, night scenes, fine text). The view only reads the photo and writes nothing to the folder; closing it frees its memory.',
-      ),
+      p('The view only reads the photos and writes nothing to the folder; closing it frees its memory.'),
     ],
   },
 };

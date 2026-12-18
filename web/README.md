@@ -62,8 +62,8 @@ src/
     compare-stage.ts   the viewer both comparison dialogs share: layers, pan, zoom, renders
     compare-session.ts what is open, debounce, outdated results, worker restarts
     compare-geometry.ts zoom, pan, visible region, crop requests (no DOM)
-    sweet-spot.ts      "Find your sweet spot": rounds, result, reveal texts (no DOM)
-    sweet-spot-view.ts its dialog: two encodes per round, A/B flipping, reveal
+    sweet-spot.ts      "Find your sweet spot": rounds, calibration, reveal texts (no DOM)
+    sweet-spot-view.ts its dialog: two encodes per round, A/B flipping, reveal, next photo
 test/
   unit/                Vitest
   e2e/                 Playwright
@@ -104,6 +104,7 @@ test/
 Settings are stored in `localStorage` under `pixelpareto:settings:v1` as
 `{version: 2, settings, prefs}` (`prefs.level` is the sidebar level,
 `prefs.sweetSpot` the quality "Find your sweet spot" last chose, or null,
+`prefs.sweetSpotPhotos` how many photos (1–5) it rests on,
 `prefs.editor` the editor whose export guide is shown) and
 validated field by field on load (a newer version too, best effort);
 version-1 documents are migrated with their settings unchanged, missing
@@ -156,15 +157,17 @@ entry then says why).
 
 "Find your sweet spot…" (sidebar, under the quality choice at every level;
 also the invitation under a new plan) runs two blind A/B rounds over the
-detail stops on one photo in the same viewer and worker (docs/ux.md,
-docs/decisions.md #19).
+detail stops per photo, on up to five photos spread over the plan (a
+calibration: "Next photo" after each result), in the same viewer and
+worker (docs/ux.md, docs/decisions.md #19).
 Per round the worker encodes the smaller stop, sets its decode aside
 (`keep`, render layer `kept`) and encodes the larger (layer `jpeg`), so
 flipping only draws; which of them is A is random. The candidates use the
 panel's settings with only the stop's quality and chroma (what "Use my
 sweet spot" then writes). Nothing is measured. The answers unlock once B
-was shown. The result is remembered as "Your sweet spot" (Simple's fourth
-choice). The browser test chooses the sides by stubbing `Math.random`
+was shown. After each photo the recommendation over the finished photos
+(the largest result, from four photos the second largest) is remembered as
+"Your sweet spot" (Simple's fourth choice). The browser test chooses the sides by stubbing `Math.random`
 (0: the smaller stop is A).
 
 ## File safety
@@ -248,6 +251,10 @@ accepts handles that page script already holds.
   crops) and session (debounce, outdated encodes shown but not measured, worker restart
   for outdated target searches, measuring in a second worker, Apply to batch); the
   sweet-spot staircase (every answer path, injected randomness) and reveal texts; the
+  calibration (picking order over the folder, around chosen photos; the
+  recommendation for 1–5 photos with ties and the exception count; savings
+  with estimated sizes and the folder estimate; `sweetSpotPhotos`
+  validation and migration); the
   FSA adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
   each awaited step, missing or failing `move()`, empty reservations, long
@@ -279,8 +286,9 @@ accepts handles that page script already holds.
   displayed like its sRGB conversion, keyboard zoom/pan/split/modes, axe in
   split and difference views at all three sizes); Find your sweet spot (two
   blind rounds with keyboard flipping, answers locked until B is seen, the
-  reveal, "Use my sweet spot" changes the stored settings and Simple offers
-  it, the mark on a preset, Reset forgets it, axe).
+  reveal, Next photo picks the other photo and the calibration over both,
+  "Use my sweet spot" changes the stored settings and Simple offers
+  it "on 2 photos", the mark on a preset, Reset forgets it, axe).
 
 ## Manual checks (not automatable)
 

@@ -1,8 +1,9 @@
 /**
  * "Find your sweet spot" with the real WASM encoder: two blind rounds on a
- * small synthetic photo, the reveal, and "Use my sweet spot" choosing the
- * stop from Simple; switching photos while a round is prepared, Start over;
- * how Simple shows a remembered sweet spot.
+ * small synthetic photo, the reveal, Next photo and the calibration over two
+ * photos, and "Use my sweet spot" choosing the stop from Simple; switching
+ * photos while a round is prepared, Start over; how Simple shows a
+ * remembered sweet spot.
  * Which side shows which stop is fixed by stubbing Math.random.
  */
 
@@ -33,9 +34,14 @@ const shownLayer = (page: Page) =>
       .map((l) => l.dataset.layer),
   );
 
-test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple then offers', async ({ page }) => {
+test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spot, which Simple then offers', async ({
+  page,
+}) => {
   await gotoApp(page);
-  await writeFolder(page, 'ss', [{ path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } }]);
+  await writeFolder(page, 'ss', [
+    { path: 'a.tif', tiff: { width: 320, height: 240, seed: 5 } },
+    { path: 'b.tif', tiff: { width: 160, height: 120, seed: 8 } },
+  ]);
   await openFolder(page, 'ss');
   await fixRandom(page, 0);
   const invite = page.getByRole('group', { name: 'Not sure which quality?' });
@@ -108,13 +114,45 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
   await expect(dlg.locator('[data-result="size"]')).toHaveText(
     /^≈2\.6 MB per 24 MP photo · 31\s%\ssmaller\sthan\sBalanced$/,
   );
-  await expect(dlg.locator('.cmp-status')).toHaveText(/^Your sweet spot: Q82, ≈2\.6 MB per 24 MP photo\.$/);
+  await expect(dlg.locator('[data-result="progress"]')).toHaveText('Photo 1 of up to 2');
+  await expect(dlg.locator('[data-result="coverage"]')).toHaveText('Enough on this photo.');
+  await expect(dlg.locator('[data-result="folder"]')).toHaveText(
+    /^For this folder’s 2 photos: ≈[\d.]+ KB instead of ≈[\d.]+ KB \(estimate\)\.$/,
+  );
+  await expect(dlg.locator('.cmp-status')).toHaveText(
+    /^Photo 1 of up to 2\. Your sweet spot: Q82, ≈2\.6 MB per 24 MP photo\. Enough on this photo\.$/,
+  );
   await expect(dlg.locator('.ss-saved')).toContainText('Your sweet spot');
+  await expect(dlg.getByRole('heading', { name: 'Your sweet spot', exact: true })).toBeFocused();
 
-  // Remembered as soon as the result is shown (which ends the invitation); "Use my sweet spot" applies it.
+  // Remembered as soon as the result is shown (which ends the invitation).
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
-  expect((await stored()).prefs.sweetSpot).toBe(82);
+  expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 1 });
   await expect(invite).toBeHidden();
+
+  // Next photo picks the other photo; its rounds start, the first photo stays in the calibration.
+  await dlg.getByRole('button', { name: 'Next photo' }).click();
+  await expect(dlg.getByLabel('Photo')).toHaveValue('1');
+  await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await expect(dlg).toHaveAttribute('data-round', '1');
+  await expect(stage).toBeFocused();
+  for (const answer of ['Prefer A', 'Prefer B']) {
+    await page.keyboard.press('b');
+    await dlg.getByRole('button', { name: answer }).click();
+    if (answer === 'Prefer A') await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  }
+  await expect(dlg).toHaveAttribute('data-state', 'result');
+  await expect(dlg.locator('[data-result="progress"]')).toHaveText('Photo 2 of 2');
+  await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
+  await expect(dlg.locator('[data-result="coverage"]')).toHaveText('Enough on both photos.');
+  await expect(dlg.locator('[data-result="savings"]')).toHaveText(/^≈\d+\s%\ssmaller\sthan\sBalanced on your photos$/);
+  await expect(dlg.locator('.cmp-status')).toHaveText(/^Photo 2 of 2\. .* Enough on both photos\.$/);
+  await expect(dlg.getByRole('heading', { name: 'Your sweet spot', exact: true })).toBeFocused();
+  // Both photos used: no Next photo; Use my sweet spot is the primary action.
+  await expect(dlg.getByRole('button', { name: 'Next photo' })).toBeHidden();
+  await expect(dlg.getByRole('button', { name: 'Use my sweet spot' })).toHaveClass(/btn-primary/);
+  expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 2 });
+
   await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
   await expect(dlg).toBeHidden();
   expect((await stored()).settings).toMatchObject({ quality: 82, chroma: 'auto', targetSsimulacra2: null });
@@ -130,7 +168,7 @@ test('@layout two blind rounds, the reveal, and Use my sweet spot, which Simple 
     const choice = page.getByRole('radio', { name: 'Your sweet spot' });
     await expect(choice).toBeChecked();
     await expect(choice).toHaveAccessibleDescription(
-      /^≈2\.6 MB \(31\s%\ssmaller\sthan\sBalanced\) Based on your visual preference\.$/,
+      /^≈2\.6 MB \(31\s%\ssmaller\sthan\sBalanced\) Based on your visual preference on 2 photos\.$/,
     );
     await expect(page.getByRole('radio', { name: 'Custom' })).toBeHidden();
   }
@@ -278,6 +316,5 @@ test('Simple: the sweet spot tags its preset; its own choice is picked like a pr
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
   await expect(radio('Balanced')).toBeChecked();
   await expect(page.locator('.choice').filter({ hasText: 'Your sweet spot' })).toBeHidden();
-  expect((await stored()).prefs.sweetSpot).toBeNull();
-  expect((await stored()).prefs.inviteDismissed).toBe(true);
+  expect((await stored()).prefs).toMatchObject({ sweetSpot: null, sweetSpotPhotos: null, inviteDismissed: true });
 });

@@ -288,9 +288,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     openSweetSpot({
       ...p,
       settings,
-      remember(stop) {
-        // Only the stop's quality is stored (no file or folder names).
-        prefs = { ...prefs, sweetSpot: DETAIL_STOPS[stop]?.quality ?? null };
+      remember(stop, photos) {
+        // Only the stop's quality and how many photos it rests on are stored (no file or folder names).
+        const quality = DETAIL_STOPS[stop]?.quality ?? null;
+        prefs = { ...prefs, sweetSpot: quality, sweetSpotPhotos: quality === null ? null : photos };
         persist();
         panel.sync();
         schedule(true); // the plan's settings line may now name it

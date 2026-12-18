@@ -628,6 +628,31 @@ photos instead of explaining quality numbers (docs/ux.md).
   stop, keeping the speed that was compared. A new comparison overwrites
   it and "Reset to defaults" forgets it, like the other preferences;
   there is no separate forget.
+- **Calibration over several photos.** One photo is a judgement on that
+  photo; what a folder needs depends on its hardest photos (faces,
+  foliage, night skies). So after each photo the dialog offers the next
+  one, up to five, picked as a spread over the plan's order (evenly
+  spaced slots, farthest from the photos used first: deterministic and
+  unit-tested, no randomness the user could not reproduce). Each photo
+  runs the same two rounds; nothing is pooled across photos but the
+  results. The recommendation is the largest result up to three photos,
+  so it is enough on every tested photo. From four photos one exception
+  is allowed (the second largest): a single photo that asks for more is
+  as likely an outlier, or an unsure answer, as a property of the folder,
+  and taking the maximum of five would let one answer decide alone and
+  make more photos only ever push the size up. The reveal says on how
+  many photos it is enough and what the exception preferred, so the
+  photographer can still choose the larger stop. Savings on the tested
+  photos use the JPEGs the rounds encoded; a stop the staircase did not
+  encode for a photo (e.g. Q82 for one that went up to Balanced and Extra
+  detail) is estimated from that photo's Balanced size, which round 1
+  always encodes, by the ratio of the typical sizes in `DETAIL_STOPS`:
+  encoding it only for the reveal would cost a third encode per photo for
+  one line of text. The folder estimate (mean per tested photo times the
+  number of photos in the plan) is labelled as one. Stored: only
+  `prefs.sweetSpotPhotos` (1–5) next to `prefs.sweetSpot`, for Simple's
+  "Based on your visual preference on 4 photos."; a sweet spot stored
+  before it counts as one photo.
 - **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
   renders in the comparison worker) is shared with the comparison view
   (`compare-stage.ts`). To flip without re-encoding the worker keeps two
