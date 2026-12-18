@@ -381,15 +381,16 @@ test('a photo that cannot be read: the error and Try again, no answers; another 
   await expect(error).toContainText('Not a supported image file');
   const retry = dlg.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
-  for (const b of await dlg.getByRole('group', { name: 'Your answer' }).getByRole('button').all()) {
-    await expect(b).toBeDisabled();
-  }
+  const answers = dlg.getByRole('group', { name: 'Your answer' }).getByRole('button');
+  await expect(answers).toHaveCount(3);
+  for (const b of await answers.all()) await expect(b).toBeDisabled();
   // Try again reads it again: still broken. The button hides while it does,
   // so focus moves to the stage (it would stay on a button that did nothing).
   await retry.click();
   await expect(dlg.getByRole('group', { name: /^A and B/ })).toBeFocused();
   await expect(dlg).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
   await expect(error).toContainText('Not a supported image file');
+  await expect(retry).toBeVisible();
 
   // Another photo clears the error and can be compared.
   await dlg.getByLabel('Photo').selectOption('b.tif');
