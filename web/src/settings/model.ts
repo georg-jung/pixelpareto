@@ -61,6 +61,11 @@ export interface Prefs {
    */
   sweetSpot: number | null;
   /**
+   * How many photos (1–5) that sweet spot is based on; null without one.
+   * Only this number is stored, nothing about the photos.
+   */
+  sweetSpotPhotos: number | null;
+  /**
    * "No thanks" on the invitation to find the sweet spot (shown when a folder
    * is opened): it is not shown again. Only this boolean is stored.
    */
@@ -82,6 +87,8 @@ export const MIN_WORKERS = 1;
 export const MAX_WORKERS = 16;
 export const MIN_QUALITY = 1;
 export const MAX_QUALITY = 100;
+/** "Find your sweet spot" calibrates over at most this many photos. */
+export const MAX_SWEET_SPOT_PHOTOS = 5;
 /** Same constant as `AUTO_CHROMA_444_FROM_QUALITY` in settings.rs. */
 export const AUTO_CHROMA_444_FROM_QUALITY = 85;
 /** Range accepted by settings.rs for `targetSsimulacra2`. */
@@ -146,6 +153,7 @@ export function defaultPrefs(): Prefs {
     recursive: false,
     level: 'simple',
     sweetSpot: null,
+    sweetSpotPhotos: null,
     inviteDismissed: false,
     editor: 'lightroomClassic',
   };
@@ -243,6 +251,14 @@ export function sanitizePrefs(raw: unknown): Prefs {
       raw.sweetSpot <= MAX_QUALITY
         ? raw.sweetSpot
         : d.sweetSpot,
+    // store.ts ties it to the sweet spot.
+    sweetSpotPhotos:
+      typeof raw.sweetSpotPhotos === 'number' &&
+      Number.isInteger(raw.sweetSpotPhotos) &&
+      raw.sweetSpotPhotos >= 1 &&
+      raw.sweetSpotPhotos <= MAX_SWEET_SPOT_PHOTOS
+        ? raw.sweetSpotPhotos
+        : d.sweetSpotPhotos,
     inviteDismissed: bool(raw.inviteDismissed, d.inviteDismissed),
     editor: oneOf(EDITOR_VALUES, raw.editor, d.editor),
   };

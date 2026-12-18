@@ -386,6 +386,7 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
       recursive: false,
       level: 'expert',
       sweetSpot: null,
+      sweetSpotPhotos: null,
       inviteDismissed: false,
       editor: 'lightroomClassic',
     },

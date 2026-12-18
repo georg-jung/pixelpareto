@@ -45,7 +45,8 @@ Shows only:
   wraps only as a whole.
   After "Find your sweet spot" (below) remembered a stop that is not one of
   the presets, a further choice *Your sweet spot* appears in order of size,
-  with its size line and "Based on your visual preference."; like a
+  with its size line and "Based on your visual preference on 4 photos."
+  ("on one photo"; the count is `prefs.sweetSpotPhotos`); like a
   preset, choosing it applies the stop (quality, chroma auto, target off)
   at Optimized speed (balanced effort, standard progressive), and only
   settings on that stop at that speed select it instead of Custom. A
@@ -166,10 +167,11 @@ not under all the settings:
   (`prefs.inviteDismissed`, a boolean; Reset keeps it, like the level) and
   moves focus to Start; once a sweet spot is remembered it is not shown
   either.
-- **Room for calibration.** "Find your sweet spot…" names the goal, not the
-  method, and is the single entry (one callback in the panel): a later
-  multi-photo calibration can be offered behind it (e.g. as a choice when
-  the dialog starts) without another button.
+- **One entry for the calibration.** "Find your sweet spot…" names the
+  goal, not the method, and is the single entry (one callback in the
+  panel): the calibration over several photos (below) is offered inside
+  the dialog after each photo, not as another button. Ordinary conversion
+  needs none of it, and one photo is enough to get a result.
 
 ## Layout and scrolling
 
@@ -198,10 +200,13 @@ empty, ready, running (paused) and finished states.
 
 ## Find your sweet spot
 
-"The smallest JPEG you'd be happy to keep." A blind A/B test on one photo
-of the open folder (it opens like Compare: the first planned photo, with a
-photo list to switch; switching starts over), in a dialog with the
-comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
+"The smallest JPEG you'd be happy to keep." A blind A/B test per photo,
+optionally over up to five photos of the open folder (a personal
+calibration, see "Calibration" below), in a dialog with the comparison's
+viewer: Fit/100%/200%, drag and arrow keys to pan. It opens on the first
+photo of the spread (below; in folders of up to five photos, the first
+planned photo), with a photo list to switch; switching restarts only that
+photo's rounds.
 
 - **Rounds.** Round 1 shows Q82 and Balanced (Q87) as A and B in random
   order. "Prefer A", "No visible difference" or "Prefer B". Preferring
@@ -229,28 +234,62 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   default (Optimized).
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
-  stage and the dialog's background (form controls keep their own Space).
-  The tag on the stage says A or B. Documented in the hint under the stage
-  and in the side panel. When the answer (or Start over, Try again) that
-  had focus is disabled or hidden, focus moves to the stage, so the keys
-  keep working.
-- **Reveal.** "Your sweet spot", the stop ("Extra detail · Quality 95";
-  unnamed stops "Q82 · Between Smaller files and Balanced"), its typical
-  size per 24 MP photo and "N % smaller/larger than Balanced" (only with
-  the speed and progressive mode those sizes were measured with; otherwise
-  just this photo's sizes below), where it is saved ("Saved as “Your sweet
-  spot”: Simple offers it next to the presets." or, for a preset, "Saved as
-  “Your sweet spot”: Simple marks Balanced with it."), and per
-  round which side was which with this photo's JPEG sizes and the answer
-  ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You preferred
-  A."). One line: "A judgement on one photo. Trying a few different ones
-  (portraits, foliage, night scenes, fine text) helps." Buttons: "Use my
-  sweet spot" (the slider's applyStop: quality and chroma auto, target
-  mode off; speed and everything else stay), "Start over", "Close". The
-  result is announced (status line) and focus moves to its heading.
-- **Your sweet spot.** Reaching a result remembers the stop's quality in
-  the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
-  a new comparison overwrites it, "Reset to defaults" forgets it. Simple
+  stage and the dialog's background (controls, links and the folded
+  answers keep their own Space). The tag on the stage says A or B.
+  Documented in the hint under the stage and in the side panel. When the
+  answer (or Redo this photo, Try again) that had focus is disabled or
+  hidden, focus moves to the stage, so the keys keep working.
+- **Reveal.** After each photo, under "Your sweet spot": the recommended
+  stop over all finished photos ("Extra detail · Quality 95"; unnamed
+  stops "Q82 · Between Smaller files and Balanced"); on how many photos it
+  is enough, with the running calibration ("Enough on this photo (1 of up
+  to 5).", "Enough on both photos (2 of up to 5).", "Enough on all 4
+  photos (4 of up to 5).", "Enough on 4 of 5 photos; on one you preferred
+  Balanced."; "(2 of 2)" when the folder has no more photos, no count in a
+  folder of one); one size line, measured on the tested photos first, then
+  the typical size where it was measured (speed and progressive mode as in
+  the benchmark): "≈27 % smaller than Balanced on your photos · ≈2.6 MB
+  per 24 MP photo"; an estimate only when the plan converts more photos
+  than were tested ("For the 152 photos to convert: ≈106 MB instead of
+  ≈152 MB (estimate)."; photos the batch skips are not counted); where it
+  is saved ("Saved as “Your sweet spot”: Simple offers it next to the
+  presets." or, for a preset, "Saved as “Your sweet spot”: Simple marks
+  Balanced with it."). This photo's rounds are folded in "How you answered
+  on this photo": which side was which with this photo's JPEG sizes and
+  the answer ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You
+  preferred A.") and, from the second photo on, "On this photo alone:
+  Q82.". Until three photos are done, and only in folders of three or
+  more, one line: "3 to 5 different photos make it reliable: portraits,
+  foliage, night scenes, fine detail." Buttons: "Next photo" (primary,
+  while fewer than five photos are done and the folder has another), "Use
+  my sweet spot" (primary once there is no next photo; the slider's
+  applyStop for the recommendation: quality and chroma auto, target mode
+  off; speed and everything else stay), "Redo this photo" (drops this
+  photo's result and starts its rounds again, remembering the other
+  finished photos' recommendation; a new calibration is closing and
+  reopening the dialog), "Close". Each reveal is announced once in the
+  status line ("Your sweet spot: Q82. Enough on both photos (2 of up to
+  5)."), which is visually hidden at the reveal, and focus moves to its
+  heading; "Next photo", like "Redo this photo", hides with the reveal and
+  focus moves to the stage.
+- **Calibration.** "Next photo" picks a spread over the folder by the
+  plan's order: of five evenly spaced slots (the middles of five equal
+  parts), the one whose nearest photo used so far is farthest away; a slot
+  next to a photo the user chose counts as covered. The photo list still
+  switches to any photo; finished photos stay in the calibration (doing
+  one again replaces its result); with five done, only those five can be
+  chosen until "Redo this photo" frees a place. The recommendation is the
+  largest result (a stop enough on every photo) up to four photos; at five
+  photos one exception is allowed, so it is the second largest. Sizes on
+  the tested photos are the JPEGs encoded in their rounds; a stop not
+  encoded for a photo is estimated from its Balanced size (always encoded
+  in round 1) by the ratio of the typical sizes. The estimate for the
+  photos to convert is the mean per tested photo times their number.
+- **Your sweet spot.** Each finished photo remembers the recommendation's
+  quality and how many photos it rests on in the stored preferences
+  (`prefs.sweetSpot`, `prefs.sweetSpotPhotos`, 1–5; nothing else, no file
+  names); a new comparison overwrites them, "Reset to defaults" forgets
+  both. Simple
   offers it as described above (where Simple selects it, the plan's
   settings line names it too; that line names a preset or Custom by
   Simple's rule at every level, so a stop at another speed, e.g. Balanced

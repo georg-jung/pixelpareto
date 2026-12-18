@@ -2493,6 +2493,10 @@ fieldset {
   border-left: 2px solid var(--line-2);
   background: var(--surface-2);
 }
+/* It scrolls: its blocks keep their height (the status line's min-height would let it shrink and overlap). */
+.cmp-side > * {
+  flex-shrink: 0;
+}
 
 .cmp-field {
   display: grid;
@@ -2621,8 +2625,24 @@ fieldset {
   font-weight: 700;
 }
 .ss-result-size,
+.ss-coverage,
 .ss-saved {
   font-size: 13.5px;
+}
+/* The calibration's lines and this photo's rounds, each kept together. */
+.ss-calib {
+  display: grid;
+  gap: 4px;
+}
+/* This photo's rounds, folded (the +/− summary of .sec-details). */
+.ss-answers-detail {
+  font-size: 13.5px;
+}
+.ss-answers-detail > summary {
+  font-weight: 600;
+}
+.ss-answers-detail > :not(summary) {
+  margin-top: 8px;
 }
 .ss-rounds {
   display: grid;

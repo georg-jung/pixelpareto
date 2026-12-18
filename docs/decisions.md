@@ -597,10 +597,10 @@ photos instead of explaining quality numbers (docs/ux.md).
   in tests); nothing about the stops, not even sizes, shows until the
   reveal. The pair is always encoded smaller stop first, so the progress
   bar's timing does not hint at which side is which. The reveal then
-  shows which was which, this photo's JPEG sizes, the answers and the
-  result with its typical size and the comparison with Balanced from
-  `DETAIL_STOPS` (only where `typicalMb` has one: balanced effort,
-  standard progressive).
+  shows the recommendation with its size against Balanced on the tested
+  photos and its typical size from `DETAIL_STOPS` (only where `typicalMb`
+  has one: balanced effort, standard progressive), and, folded, which
+  side was which on this photo, its JPEG sizes and the answers.
 - **The preview is the output.** Each candidate is the panel's settings
   with `applyStop` (quality, chroma auto, target off) and measurement off:
   exactly what a batch writes after "Use my sweet spot", which applies
@@ -628,6 +628,38 @@ photos instead of explaining quality numbers (docs/ux.md).
   stop, keeping the speed that was compared. A new comparison overwrites
   it and "Reset to defaults" forgets it, like the other preferences;
   there is no separate forget.
+- **Calibration over several photos.** One photo is a judgement on that
+  photo; what a folder needs depends on its hardest photos (faces,
+  foliage, night skies). So after each photo the dialog offers the next
+  one, up to five, picked as a spread over the plan's order (evenly
+  spaced slots, the one whose nearest used photo is farthest away first:
+  deterministic and unit-tested, no randomness the user could not
+  reproduce). Each photo runs the same two rounds; nothing is pooled
+  across photos but the results. The recommendation is the largest
+  result up to four photos, so it is enough on every tested photo. Only
+  at five photos is one exception allowed (the second largest): a single
+  photo that asks for more is as likely an outlier, or an unsure answer,
+  as a property of the folder, and taking the maximum of five would let
+  one answer decide alone and make more photos only ever push the size
+  up. With fewer photos one exception would be too large a share (one of
+  four). The reveal says on how many photos it is enough and what the
+  exception preferred, so the photographer can still choose the larger
+  stop. Savings on the tested photos use the JPEGs the rounds encoded
+  (Q82 and Balanced always, plus Q78 or Q95); a stop the staircase did
+  not encode for a photo (Q95 for one that went down, Q78 for one that
+  went up) is estimated from that photo's Balanced size by the ratio of
+  the typical sizes in `DETAIL_STOPS`: encoding it only for the reveal
+  would cost a third encode per photo for one line of text. Those sizes
+  were measured at Optimized speed; the ratio is used at any speed, an
+  approximation that only affects estimated stops. The estimate for the
+  folder (mean per tested photo times the photos the batch will write,
+  skipped ones not counted) is labelled as one and shown only when there
+  are more of those than were tested. "Redo this photo" drops just that
+  photo's result; a fresh calibration is closing and reopening the
+  dialog, so one button cannot discard several photos' answers. Stored:
+  only `prefs.sweetSpotPhotos` (1–5) next to `prefs.sweetSpot`, for
+  Simple's "Based on your visual preference on 4 photos."; a sweet spot
+  stored before it counts as one photo.
 - **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
   renders in the comparison worker) is shared with the comparison view
   (`compare-stage.ts`). To flip without re-encoding the worker keeps two

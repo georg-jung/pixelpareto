@@ -91,24 +91,27 @@ export function migrate(raw: unknown): Stored {
     // Missing fields meant the defaults of that time.
     const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
     settings.metadata.copyright = copyrightForV1(settings.metadata);
-    return { settings, prefs: { ...sanitizePrefs(r.prefs), level: levelForV1(settings), sweetSpot: null } };
+    const prefs = { ...sanitizePrefs(r.prefs), level: levelForV1(settings), sweetSpot: null, sweetSpotPhotos: null };
+    return { settings, prefs };
   }
   // The current version, or a newer one (best effort: every field is validated on its own).
-  // `sweetSpot` came later within version 2: absent means none.
+  // `sweetSpot` came later within version 2: absent means none. `sweetSpotPhotos`
+  // came later still: a sweet spot without it was found on one photo.
   if (typeof r.version === 'number' && r.version >= STORAGE_VERSION) {
     const prefs = sanitizePrefs(r.prefs);
     if (sweetSpotStop(prefs.sweetSpot) < 0) prefs.sweetSpot = null;
+    prefs.sweetSpotPhotos = prefs.sweetSpot === null ? null : (prefs.sweetSpotPhotos ?? 1);
     return { settings: sanitizeSettings(r.settings), prefs };
   }
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }
 
 export function serialize(s: Stored): string {
-  const { workers, existingPolicy, recursive, level, sweetSpot, inviteDismissed, editor } = s.prefs;
+  const { workers, existingPolicy, recursive, level, sweetSpot, sweetSpotPhotos, inviteDismissed, editor } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: { workers, existingPolicy, recursive, level, sweetSpot, inviteDismissed, editor },
+    prefs: { workers, existingPolicy, recursive, level, sweetSpot, sweetSpotPhotos, inviteDismissed, editor },
   });
 }
 
