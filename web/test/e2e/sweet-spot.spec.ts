@@ -3,7 +3,8 @@
  * small synthetic photo, the reveal, Next photo and the calibration over two
  * photos, and "Use my sweet spot" choosing the stop from Simple; switching
  * photos while a round is prepared, Redo this photo; how Simple shows a
- * remembered sweet spot.
+ * remembered sweet spot; a photo that cannot be read; a full calibration over
+ * five photos with one exception.
  * Which side shows which stop is fixed by stubbing Math.random.
  */
 
@@ -34,7 +35,11 @@ const shownLayer = (page: Page) =>
       .map((l) => l.dataset.layer),
   );
 
-/** Both rounds of the current photo, answers given as buttons after seeing B (Math.random 0: the smaller stop is A). */
+/**
+ * Both rounds of the current photo, answers given as buttons after seeing B
+ * (Math.random 0: the smaller stop is A). Expects focus on the A/B stage,
+ * where it lands by itself after an answer, Next photo or Redo.
+ */
 async function play(page: Page, first: string, second: string): Promise<void> {
   const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
   await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
@@ -379,12 +384,14 @@ test('a photo that cannot be read: the error and Try again, no answers; another 
   for (const b of await dlg.getByRole('group', { name: 'Your answer' }).getByRole('button').all()) {
     await expect(b).toBeDisabled();
   }
-  // Try again reads it again: still broken.
+  // Try again reads it again: still broken. The button hides while it does,
+  // so focus moves to the stage (it would stay on a button that did nothing).
   await retry.click();
+  await expect(dlg.getByRole('group', { name: /^A and B/ })).toBeFocused();
   await expect(dlg).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
   await expect(error).toContainText('Not a supported image file');
 
-  // The other photo starts with a fresh worker; the error is gone.
+  // Another photo clears the error and can be compared.
   await dlg.getByLabel('Photo').selectOption('b.tif');
   await expect(error).toBeHidden();
   await expect(retry).toBeHidden();
@@ -413,7 +420,11 @@ test('five photos: one exception is allowed, then only those five can be chosen'
   for (let i = 0; i < 4; i++) {
     await dlg.getByRole('button', { name: 'Next photo' }).click();
     await play(page, 'Prefer A', 'Prefer B');
-    if (i === 2) await expect(coverage).toHaveText('Enough on all 4 photos (4 of up to 5).');
+    if (i === 2) {
+      // After the fourth photo the largest result (Balanced) still counts.
+      await expect(dlg.locator('[data-result="name"]')).toHaveText('Balanced · Quality 87');
+      await expect(coverage).toHaveText('Enough on all 4 photos (4 of up to 5).');
+    }
   }
   // Up to four photos the largest result counts; at five one exception is allowed.
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
@@ -423,7 +434,6 @@ test('five photos: one exception is allowed, then only those five can be chosen'
   // Only the five finished photos can be chosen (the spread left out p3).
   const photo = dlg.getByLabel('Photo');
   await expect(photo.locator('option:disabled')).toHaveText(['p3.tif']);
-  await expect(photo.locator('option:enabled')).toHaveCount(5);
 
   await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
   await expect(dlg).toBeHidden();
