@@ -1565,12 +1565,17 @@ fieldset {
   position: relative;
 }
 
-/* Small phones (320–380 px): every segmented label a little tighter, so the
-   longest words ("Sequential") fit whole with wider system fonts. */
+/* Small phones (320–380 px): segmented labels a little tighter, so the
+   longest words ("Sequential", "Balanced" in four columns) fit whole with
+   wider system fonts. Selectors outrank the base rules further down. */
 @media (max-width: 380px) {
-  .seg-face {
+  .seg .seg-face {
     padding-inline: 3px;
     font-size: 12px;
+  }
+  .seg.stop-seg .seg-face {
+    padding-inline: 1px;
+    font-size: 10.5px;
   }
 }
 
