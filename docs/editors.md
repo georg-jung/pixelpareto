@@ -26,17 +26,19 @@ compact equivalents, any other profile is embedded as is, untagged means
 sRGB; Convert to sRGB converts. Linear and PQ/HLG profiles get a warning
 (decisions.md #20). Metadata is filtered by PixelPareto's own switches
 (docs/metadata.md), so every guide says "all metadata". By default
-(`testdata/default-settings.json`) GPS/location, serial numbers and edit
-history are removed; XMP is kept, and with it face regions
-(`mwg-rs:Regions`) and `Iptc4xmpExt:PersonInImage` (no switch of their own),
-so the guides say that people tags are kept and point to the editor's own
-option (Lightroom Classic: Remove Person Info).
+(`testdata/default-settings.json`) GPS/location, serial numbers, edit
+history and people tags (face regions `mwg-rs:Regions`,
+`Iptc4xmpExt:PersonInImage`; the `people` switch, on in Personal library)
+are removed; the rest of XMP is kept. People's names that an editor also
+writes as keywords stay with the keywords, so the notes say so, and the
+Lightroom Classic guide names its own option (Remove Person Info).
 
 ## Universal advice (landing page)
 
 "Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata; PixelPareto removes GPS, serial numbers and edit history itself."
-Only what the default settings do. Derived from the
+metadata; PixelPareto removes GPS, serial numbers, edit history and face
+tags itself." Only what the default settings do (names in keywords stay,
+said in the notes). Derived from the
 requirements above, not from any one editor.
 
 ## Lightroom Classic
@@ -55,6 +57,7 @@ Presets*, *Import…*.
 | HDR Output enables 32-bit (float) TIFF → keep it off | official (excerpt): [HDR output](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/hdr-output.html) |
 | Color spaces sRGB, AdobeRGB, ProPhoto RGB, Display P3, Other | official (excerpt); Display P3 not re-verified |
 | Metadata *All Metadata*, *Remove Person Info*, *Remove Location Info* | forum ([Adobe community](https://community.adobe.com/questions-675/lr-classic-export-preset-settings-for-metadata-how-to-include-all-except-camera-965116)); exact labels not re-verified |
+| Person keywords can be exported as keywords (worded conditionally: our preset sets `includeFaceTagsAsKeywords = false`, unverified); Remove Person Info is meant to drop them (reported unreliable in some versions, hence "is meant to") | forum ([person keywords exported](https://community.adobe.com/t5/lightroom-classic-discussions/person-keywords-exported-to-metadata-why/m-p/9369365/highlight/true), [person info not removed since 11.0](https://community.adobe.com/t5/lightroom-classic-discussions/person-info-not-removed-during-export-since-11-0/td-p/13044431)) |
 | Uncompressed = one strip; ZIP = Deflate + predictor 2 in strips | measured on real exports (decisions.md #12) |
 
 ## Lightroom (cloud-based desktop app)
@@ -145,4 +148,4 @@ is written "sRGB (e.g. sRGB IEC61966-2.1)").
 | Lightroom | File > Export…, Custom Settings, TIF, 16-bit, All metadata |
 | Capture One | Export Recipes, +, TIFF, 16 bit, None, ZIP, Fixed 100% |
 | darktable | file on disk, `$(FILE_FOLDER)/pixelpareto/$(FILE_NAME)`, unsigned integer, uncompressed, deflate with predictor, 0 × 0, no, sRGB (web-safe), none, preferences…, store new preset… |
-| PixelPareto | Convert to sRGB (Simple names it under Photographer), Wide gamut → sRGB (Expert) |
+| PixelPareto | Convert to sRGB (Simple names it under Photographer), Wide gamut → sRGB (Expert), People (names and face areas) (Expert; the other levels add "in Expert") |

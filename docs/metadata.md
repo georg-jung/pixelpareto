@@ -20,6 +20,8 @@ Code: `crates/pixelpareto-core/src/metadata/`. Switches:
    5–8 exchange X and Y print resolution in Exif, JFIF and XMP.
 4. Location, serial numbers and edit history are separate switches and are
    removed from **every** container they appear in (EXIF, XMP, IPTC).
+   People (names and face areas) is a switch too; only XMP has such
+   fields.
    Creator and copyright are a cross-container switch too (see below), so
    a photographer can deliver the copyright without the capture data.
 5. Odd source metadata never fails a conversion. Damaged parts are dropped
@@ -165,6 +167,7 @@ of untouched properties, formatting and comments. The output has a fresh
 | `serial_numbers = false` | Remove any property whose name contains SerialNumber, OwnerName or ImageUniqueID in any namespace (ignoring ASCII case), plus `aux:ImageNumber`. |
 | `edit_history = false` (also) | `xmpMM:DocumentID`, `InstanceID`, `OriginalDocumentID`, `PreservedFileName` (identifiers and the original file name linking the JPEG to the source's history). |
 | `edit_history = false` | Remove all `crs:*` and `crss:*` (Lightroom, Camera Raw), all `darktable:*` (`http://darktable.sf.net/`: darktable's develop history, masks and module order, written by default into its TIFF exports), `xmpMM:History/DerivedFrom/Ingredients` and `photoshop:DocumentAncestors`. |
+| `people = false` | Remove `Iptc4xmpExt:PersonInImage`, `PersonInImageWDetails` and `ImageRegion` (IPTC Extension persons and image regions), all of `mwg-rs:*` (`http://www.metadataworkinggroup.com/schemas/regions/`: `mwg-rs:Regions`, the face regions with names written by Lightroom, digiKam and others; also pet, focus and barcode regions), all of `acdsee-rs:*` (`http://ns.acdsee.com/regions/`: ACDSee's face regions) and `MP:RegionInfo` (`http://ns.microsoft.com/photo/1.2/`: Windows Photo Gallery people tags). |
 | `exif = false` | Remove `tiff:Make/Model`, all `exif:*`, `exifEX:*`, `aux:*`, GPS and serial properties. |
 | `dpi = false` | Remove `tiff:XResolution/YResolution/ResolutionUnit`. |
 | `copyright = false` | Remove the creator and copyright properties (see above). |
@@ -173,9 +176,9 @@ of untouched properties, formatting and comments. The output has a fresh
 
 The packet must fit in one APP1 segment (65 502 bytes). If it is larger
 and edit history was kept (`xmp` and `edit_history` on, history present),
-the filter retries without edit history and warns. If it is still too
-large, XMP is omitted with a warning. The final packet must parse through
-EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
+the filter retries without edit history (all other switches as before)
+and warns. If it is still too large, XMP is omitted with a warning. The
+final packet must parse through EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
 expanded attribute names and valid XML references. Malformed packets,
 DOCTYPE declarations and non-UTF-8 data cause a warning and no XMP output.
 
@@ -193,6 +196,9 @@ following datasets can survive, in their original order.
 | 2, only with `iptc` | 5, 15, 20, 25, 40, 55, 60, 62, 63, 103, 105, 120, 122 |
 | 2, only with `iptc` and `location` | 90, 92, 95, 100, 101 |
 | 2, only with `copyright` | 80, 85, 110, 115, 116, 118 |
+
+IPTC-IIM has no person or region dataset (people in IIM are only named in
+keywords or captions), so `people` does not act on IPTC.
 
 Object preview format, version and data (2:200–202) are always discarded
 because the embedded image can contain its own GPS and other private data.
@@ -225,7 +231,8 @@ existing APPn segments are left in place after ours.
 `written`: "EXIF", "Print resolution", "XMP", "IPTC", "Copyright",
 "GPS location".
 `removed`: "EXIF", "XMP", "IPTC" (switch off), "Print resolution",
-"Maker notes", "Serial numbers", "Location names", "Edit history", "IPTC preview",
+"Maker notes", "Serial numbers", "Location names", "Edit history", "People tags",
+"IPTC preview",
 "Copyright", "GPS location". `source_had_location` is true when the GPS IFD or XMP has
 both latitude and longitude. The output needs a pair in the written GPS IFD
 or the validated XMP packet for `location_written` to be true. A reference
@@ -246,7 +253,11 @@ direction or altitude alone does not count.
   `copyright = false` (removed from all containers). A copy of `bare-le.tif`
   with a darktable-style XMP packet (written with `-XMP<=`) checks that
   darktable's develop history follows the edit-history switch, also when it
-  is too large for one APP1 segment. It is skipped without exiftool
+  is too large for one APP1 segment. A copy with every kind of people
+  field (`mwg-rs`, `acdsee-rs`, `MP` regions, IPTC Extension persons and
+  regions; matched by ExifTool group and value, since tag names differ
+  between ExifTool releases) checks the `people`
+  switch in both directions. They are skipped without exiftool
   unless `PIXELPARETO_REQUIRE_EXIFTOOL=1`.
 
 ## Known limitations
@@ -261,9 +272,12 @@ direction or altitude alone does not count.
   guarantee that no place is mentioned anywhere.
 - XMP that is too large is dropped rather than shortened property by
   property (beyond edit history).
-- People are not a category of their own: face regions (`mwg-rs:Regions`,
-  written by Lightroom and darktable) and `Iptc4xmpExt:PersonInImage`
-  follow the `xmp` switch. Remove them in the editor if needed.
+- `people` acts on the person and region properties above. Editors that
+  also write people's names as keywords (Lightroom person keywords in
+  `dc:subject`, `lr:hierarchicalSubject` and IPTC 2:25, digiKam's
+  `People/…` tags) leave them in the keywords, which follow `xmp` and
+  `iptc`: they cannot reliably be told apart from other keywords. Remove them in
+  the editor if needed.
 - `exif = false` does not remove `xmp:CreateDate` or
   `photoshop:DateCreated`: these are descriptive dates also used by
   IPTC/XMP workflows, not camera data.

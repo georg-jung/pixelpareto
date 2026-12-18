@@ -439,6 +439,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       md('dpi', 'Print resolution (DPI)'),
       md('serialNumbers', 'Camera & lens serial numbers'),
       md(
+        'people',
+        'People (names and face areas)',
+        'Off: names of people and face areas tagged in your editor are removed from XMP (not names in keywords).',
+      ),
+      md(
         'copyright',
         'Creator and copyright',
         'Kept even with EXIF, XMP or IPTC off; off removes it from all of them.',

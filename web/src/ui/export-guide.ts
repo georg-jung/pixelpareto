@@ -17,7 +17,7 @@ const EDITORS: readonly { value: Editor; label: string }[] = [
 
 /** What every editor should export (the landing page's one line). */
 export const UNIVERSAL_ADVICE =
-  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers and edit history itself.';
+  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and face tags itself.';
 
 /** Lightroom Classic export preset shipped next to index.html (web/public). */
 const PRESET_URL = './pixelpareto-tiff.lrtemplate';
@@ -81,7 +81,7 @@ const step = (title: string, ...body: Child[]) => h('li', null, h('p', null, h('
 const k = (t: string) => h('span', { class: 'mono kbd' }, t);
 /** darktable's module menu: named in words, the ☰ glyph only for the eye. */
 const moduleMenu = (): Child[] => ['module menu ', h('span', { 'aria-hidden': 'true' }, '☰'), ' > '];
-const METADATA = 'PixelPareto decides what goes into the JPEG and removes GPS by default.';
+const METADATA = 'PixelPareto decides what goes into the JPEG and removes GPS and face tags by default.';
 
 function steps(editor: Editor): Child[] {
   switch (editor) {
@@ -121,7 +121,7 @@ function steps(editor: Editor): Child[] {
         step('Image Sizing:', 'off, full resolution. Output Sharpening and Watermark: off.'),
         step(
           'Metadata:',
-          `All Metadata. ${METADATA} Use Lightroom’s Remove Person Info if the JPEGs should not name people.`,
+          `All Metadata. ${METADATA} If Lightroom writes people’s names as keywords, they stay; Remove Person Info is meant to drop them.`,
         ),
         step('Open the folder here and convert,', 'then look through the JPEGs.'),
       ];
@@ -284,7 +284,10 @@ function notes(level: Level): Child[] {
     h(
       'p',
       { class: 'muted small' },
-      'Names of people and face areas tagged in your editor are kept by default; remove them in your editor if the JPEGs should not name people.',
+      'By default, PixelPareto removes names of people and face areas tagged in your editor; to keep them, turn on ',
+      k('People (names and face areas)'),
+      level === 'expert' ? ' under Metadata' : ' under Metadata in Expert',
+      '. Names your editor also writes as keywords stay; remove those in your editor if the JPEGs should not name people.',
     ),
     h(
       'p',

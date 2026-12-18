@@ -31,8 +31,8 @@ Google Photos or any other service.
 - **Metadata done carefully.** Photographic EXIF/XMP/IPTC is carried over;
   TIFF storage details are rebuilt; GPS, structured location fields, serial
   numbers and edit history (Lightroom, darktable) are removed from *every*
-  container unless you keep them (free text such as captions is not
-  rewritten).
+  container unless you keep them, and so are face tags (names and face
+  areas; free text such as captions and keywords is not rewritten).
   Creator and copyright are a switch of their own, so you can keep your
   copyright and leave out the capture data. Verified with ExifTool.
 - **Safe with your files.** Originals are only read. JPEGs are written
@@ -73,10 +73,10 @@ cargo run --release -p pixelpareto-cli -- --help
 ## Exporting from your editor
 
 Export **full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata**; PixelPareto removes GPS, serial numbers and edit history itself
-(names of people and face areas tagged in your editor are kept by default:
-remove them there if needed). Compression None or ZIP (LZW and PackBits
-work too; not JPEG inside TIFF), integer samples (not
+metadata**; PixelPareto removes GPS, serial numbers, edit history and
+face tags (names and face areas) itself. Names your editor also writes as
+keywords stay; remove them there if needed. Compression None or ZIP (LZW
+and PackBits work too; not JPEG inside TIFF), integer samples (not
 floating point, HDR output off), no output resizing, sharpening or
 watermark, into a dedicated folder. Display P3, Adobe RGB and ProPhoto RGB
 work too: the profile is kept, or converted with *Convert to sRGB*.
@@ -121,8 +121,9 @@ automatic chroma, which gives the subsampling shown.
 | Effort | Balanced | Fast skips trellis optimization: ~2.5× faster in the browser, ~2–3 % larger at equal quality. |
 | Target quality | off | Finds the smallest file reaching a measured SSIMULACRA2 score (several encodes per photo). |
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
+| People | removed | Names of people and face areas tagged in your editor (XMP); kept in Personal library. |
 | Creator and copyright | kept | Artist, copyright, rights, credit, creator contact, in EXIF, XMP and IPTC, even when those are off. |
-| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ GPS location and serial numbers), *Minimal* (ICC profile, creator and copyright only). |
+| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ GPS location, serial numbers and people), *Minimal* (ICC profile, creator and copyright only). |
 
 The CLI uses the same defaults (`Settings::default()`, checked against
 `testdata/default-settings.json` by the Rust and the web tests).

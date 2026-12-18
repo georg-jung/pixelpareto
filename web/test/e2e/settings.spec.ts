@@ -265,7 +265,7 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   expect(before).toMatchObject({
     quality: 90,
     effort: 'fast',
-    metadata: { location: true, serialNumbers: true, copyright: true },
+    metadata: { location: true, serialNumbers: true, copyright: true, people: true },
   });
   await setLevel(page, 'Simple');
   const customRadio = page.getByRole('radio', { name: 'Custom', exact: true });
@@ -279,6 +279,12 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(page.getByRole('switch', { name: 'Edit history (develop settings)' })).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Camera & lens serial numbers' })).toBeChecked();
   await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
+  // Personal library keeps people.
+  const people = page.getByRole('switch', { name: 'People (names and face areas)' });
+  await expect(people).toBeChecked();
+  await people.uncheck();
+  expect((await storedDoc(page)).settings.metadata.people).toBe(false);
+  await people.check();
   await expect(page.getByLabel('Parallel workers', { exact: true })).toBeVisible();
   expect((await storedDoc(page)).settings).toEqual(before);
 
@@ -375,11 +381,13 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
   await expect(stops(page).getByRole('radio', { name: 'Q90' })).toBeChecked();
   // Creator and copyright went wherever EXIF, XMP or IPTC went: still kept.
   await expect(page.getByRole('switch', { name: 'Creator and copyright' })).toBeChecked();
-  // The first save writes version 2 with the same settings (plus that switch).
+  // People went with XMP, which was off; not Personal library: removed.
+  await expect(page.getByRole('switch', { name: 'People (names and face areas)' })).not.toBeChecked();
+  // The first save writes version 2 with the same settings (plus those switches).
   await page.getByRole('switch', { name: 'Include subfolders' }).uncheck();
   expect(await storedDoc(page)).toEqual({
     version: 2,
-    settings: { ...old, metadata: { ...old.metadata, copyright: true } },
+    settings: { ...old, metadata: { ...old.metadata, copyright: true, people: false } },
     prefs: {
       workers: 2,
       existingPolicy: 'keepBoth',
