@@ -529,22 +529,21 @@ switch) and a wizard (configures once, hides what is active afterwards).
   switches that needed EXIF on (and so all capture data). The photo
   information presets: Photography = the defaults (copyright on), Personal
   library = Photography + location + serial numbers (a personal archive
-  wants to know which body took a photo), Minimal = ICC + copyright only.
+  wants to know which body took a photo) + people (see below), Minimal = ICC + copyright only.
   The core's serde default for the field is on, so settings JSON without
   it still parses; unknown fields stay rejected. Version-1 documents,
   which had no such switch, get `copyright = exif || xmp || iptc`: creator
   and copyright stay wherever a container kept them, and only users who
-  turned all three off lose nothing they had (they had none). This is the
-  one settings change the migration makes; it can add creator and
+  turned all three off lose nothing they had (they had none). Besides
+  `people` (below), this is the one settings change the migration makes;
+  it can add creator and
   copyright to a container that was off (e.g. an XMP packet with only
   `dc:rights` when XMP was off), including creator contact information
   (IPTC 2:118 Contact, `Iptc4xmpCore:CreatorContactInfo`), which is the
   point of the switch.
 - **People are a switch of their own** (`people`, docs/metadata.md): names
-  of people and face or other image regions in XMP (IPTC Extension
-  persons and regions, `mwg-rs:Regions`, `acdsee-rs:Regions`,
-  `MP:RegionInfo`). Off by default
-  and in Minimal, on in Personal library: delivered and shared JPEGs
+  of people and face or other image regions in XMP. Off by default and in
+  Minimal, on in Personal library: delivered and shared JPEGs
   should not name the people in them unless asked; a personal archive
   wants its face tags. The core's serde default is off, so settings JSON
   without it (older CLI files, the stored web document) drops people, the
@@ -554,7 +553,7 @@ switch) and a wizard (configures once, hides what is active afterwards).
   not shown as Custom. Removing whole region structures (also pets or
   focus areas) is simpler than sorting regions by type, and they are
   rarely useful in a delivery JPEG. People's names in keywords stay: they
-  cannot be told apart from other keywords.
+  cannot reliably be told apart from other keywords.
 - **Hidden but active**: Simple and Photographer do not show fidelity
   measurement ("Measure fidelity", the UI's name for the SSIMULACRA2 and
   PSNR measurement; the fields keep their names) or target mode, so when

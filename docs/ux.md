@@ -472,6 +472,10 @@ Stored preferences move from version 1 to 2 (same localStorage key):
   with just `dc:creator`/`dc:rights`). Creator contact information
   (IPTC 2:118 Contact, `Iptc4xmpCore:CreatorContactInfo`) belongs to the
   category too, so it can likewise appear in a container that was off.
+- `people` (absent before, also in earlier version-2 documents): true when
+  the stored metadata is otherwise Personal library (that choice keeps its
+  face tags), else false. Other users, whose JPEGs kept names and face
+  areas with XMP, have them removed from then on (docs/decisions.md #17).
 - `level`: absent before. A user whose stored encoder settings match a
   new preset, or are exactly the old defaults (quality 90, chroma auto,
   standard progressive, balanced effort, AQ on), with color preserved,

@@ -1087,7 +1087,7 @@ fn people_tags_follow_the_people_switch() {
     assert_eq!(s(&m, "XMP-dc:Title"), "Picnic by the lighthouse");
     assert_eq!(s(&m, "XMP-dc:Subject"), "picnic");
     assert_eq!(num(&m, "XMP-xmp:Rating"), 4.0);
-    assert!(removed.contains(&"People".to_string()), "{removed:?}");
+    assert!(removed.contains(&"People tags".to_string()), "{removed:?}");
 
     // On: kept as written.
     let (m, removed) = run(true);
@@ -1099,7 +1099,7 @@ fn people_tags_follow_the_people_switch() {
     assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
     assert_eq!(s(&m, "XMP-acdsee-rs:ACDSeeRegionName"), "Erika Muster");
-    assert!(!removed.contains(&"People".to_string()), "{removed:?}");
+    assert!(!removed.contains(&"People tags".to_string()), "{removed:?}");
 }
 
 #[test]

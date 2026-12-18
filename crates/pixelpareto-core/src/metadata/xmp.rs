@@ -79,9 +79,7 @@ pub struct XmpPolicy {
     pub edit_history: bool,
     /// `tiff:XResolution/YResolution/ResolutionUnit`.
     pub dpi: bool,
-    /// Names of people shown and image regions (`Iptc4xmpExt:PersonInImage`,
-    /// `PersonInImageWDetails`, `ImageRegion`, `mwg-rs:*`, `acdsee-rs:*`,
-    /// `MP:RegionInfo`).
+    /// Names of people shown and image regions (see `classify`).
     pub people: bool,
     pub color_space: OutputColorSpace,
     pub axes_swapped: bool,

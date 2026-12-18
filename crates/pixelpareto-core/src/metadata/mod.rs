@@ -267,7 +267,7 @@ pub fn prepare(
                 removed.add("Edit history");
             }
             if r.removed.people {
-                removed.add("People");
+                removed.add("People tags");
             }
         }
         // Unparsable XMP counts as content the switch would have dropped.
@@ -464,7 +464,7 @@ mod tests {
                 "Serial numbers",
                 "Location names",
                 "Edit history",
-                "People",
+                "People tags",
                 "GPS location"
             ]
         );

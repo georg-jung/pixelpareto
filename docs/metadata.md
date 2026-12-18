@@ -177,8 +177,8 @@ of untouched properties, formatting and comments. The output has a fresh
 The packet must fit in one APP1 segment (65 502 bytes). If it is larger
 and edit history was kept (`xmp` and `edit_history` on, history present),
 the filter retries without edit history (all other switches as before)
-and warns. If it is still too large, XMP is omitted with a warning. The final packet must parse through
-EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
+and warns. If it is still too large, XMP is omitted with a warning. The
+final packet must parse through EOF with a single root, an `rdf:RDF` element, bound prefixes, unique
 expanded attribute names and valid XML references. Malformed packets,
 DOCTYPE declarations and non-UTF-8 data cause a warning and no XMP output.
 
@@ -231,7 +231,7 @@ existing APPn segments are left in place after ours.
 `written`: "EXIF", "Print resolution", "XMP", "IPTC", "Copyright",
 "GPS location".
 `removed`: "EXIF", "XMP", "IPTC" (switch off), "Print resolution",
-"Maker notes", "Serial numbers", "Location names", "Edit history", "People",
+"Maker notes", "Serial numbers", "Location names", "Edit history", "People tags",
 "IPTC preview",
 "Copyright", "GPS location". `source_had_location` is true when the GPS IFD or XMP has
 both latitude and longitude. The output needs a pair in the written GPS IFD
@@ -275,7 +275,7 @@ direction or altitude alone does not count.
   also write people's names as keywords (Lightroom person keywords in
   `dc:subject`, `lr:hierarchicalSubject` and IPTC 2:25, digiKam's
   `People/…` tags) leave them in the keywords, which follow `xmp` and
-  `iptc`: they cannot be told apart from other keywords. Remove them in
+  `iptc`: they cannot reliably be told apart from other keywords. Remove them in
   the editor if needed.
 - `exif = false` does not remove `xmp:CreateDate` or
   `photoshop:DateCreated`: these are descriptive dates also used by
