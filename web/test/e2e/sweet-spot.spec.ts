@@ -105,7 +105,12 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   await expect(dlg.getByRole('heading', { name: 'Your sweet spot', exact: true })).toBeFocused();
   // This photo's answers are folded away.
   const answered = dlg.getByText('How you answered on this photo');
-  await answered.click();
+  // Space on its summary opens it (and does not switch A and B).
+  const shown = await stage.getAttribute('data-show');
+  await answered.focus();
+  await page.keyboard.press('Space');
+  await expect(dlg.locator('details.ss-answers-detail')).toHaveAttribute('open', '');
+  await expect(stage).toHaveAttribute('data-show', shown ?? '');
   const rounds = dlg.locator('.ss-rounds li');
   await expect(rounds).toHaveCount(2);
   await expect(rounds.nth(0)).toHaveText(
@@ -154,7 +159,6 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   // Next photo picks the other photo; its rounds start, the first photo stays in the calibration.
   await dlg.getByRole('button', { name: 'Next photo' }).click();
   await expect(dlg.getByLabel('Photo')).toHaveValue('1');
-  await expect(status).toHaveText(/^Preparing A and B for photo 2, round 1/);
   await expect(dlg).toHaveAttribute('data-round', '1');
   // Up to Balanced on this one (B, then A): the larger result counts.
   await play('Prefer B', 'Prefer A');
@@ -170,6 +174,8 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   // Redo this photo replaces its result (still two photos).
   await dlg.getByRole('button', { name: 'Redo this photo' }).click();
   await expect(dlg.getByLabel('Photo')).toHaveValue('1');
+  // Until it is done again, the other photo's result is remembered.
+  expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 1 });
   await play('Prefer A', 'Prefer B');
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
   await expect(dlg.locator('[data-result="coverage"]')).toHaveText('Enough on both photos (2 of 2).');
@@ -335,6 +341,8 @@ test('Simple: the sweet spot tags its preset; its own choice is picked like a pr
     { quality: 82, effort: 'fast' },
   );
   await expect(radio('Custom')).toBeChecked();
+  // Stored before the calibration: found on one photo.
+  await expect(radio('Your sweet spot')).toHaveAccessibleDescription(/Based on your visual preference on one photo\.$/);
   await page.locator('.choice').filter({ hasText: 'Your sweet spot' }).click();
   await expect(radio('Your sweet spot')).toBeChecked();
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));

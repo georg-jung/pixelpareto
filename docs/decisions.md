@@ -597,10 +597,10 @@ photos instead of explaining quality numbers (docs/ux.md).
   in tests); nothing about the stops, not even sizes, shows until the
   reveal. The pair is always encoded smaller stop first, so the progress
   bar's timing does not hint at which side is which. The reveal then
-  shows which was which, this photo's JPEG sizes, the answers and the
-  result with its typical size and the comparison with Balanced from
-  `DETAIL_STOPS` (only where `typicalMb` has one: balanced effort,
-  standard progressive).
+  shows the recommendation with its size against Balanced on the tested
+  photos and its typical size from `DETAIL_STOPS` (only where `typicalMb`
+  has one: balanced effort, standard progressive), and, folded, which
+  side was which on this photo, its JPEG sizes and the answers.
 - **The preview is the output.** Each candidate is the panel's settings
   with `applyStop` (quality, chroma auto, target off) and measurement off:
   exactly what a batch writes after "Use my sweet spot", which applies

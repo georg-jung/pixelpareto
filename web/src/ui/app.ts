@@ -287,7 +287,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     if (!p) return;
     openSweetSpot({
       photos: p.photos,
-      toConvert: controller.summary?.toConvert ?? 0,
+      // Only a ready plan's count is the batch's (not one being replaced).
+      toConvert: controller.phase === 'ready' ? (controller.summary?.toConvert ?? 0) : 0,
       settings,
       remember(stop, photos) {
         // Only the stop's quality and how many photos it rests on are stored (no file or folder names).

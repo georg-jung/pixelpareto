@@ -220,7 +220,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
         });
         return b;
       };
-      // One entry for finding the quality, so a later multi-photo calibration can live behind it too.
+      // One entry for finding the quality; the calibration over several photos lives behind it.
       const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot());
       sweet.setAttribute('aria-describedby', hint.id);
       const side = manual ? button('linkbtn', 'Compare side by side…', () => deps.compare()) : null;

@@ -234,7 +234,8 @@ photo's rounds.
   default (Optimized).
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
-  stage and the dialog's background (form controls keep their own Space).
+  stage and the dialog's background (controls, links and the folded
+  answers keep their own Space).
   The tag on the stage says A or B. Documented in the hint under the stage
   and in the side panel. When the answer (or Redo this photo, Try again) that
   had focus is disabled or hidden, focus moves to the stage, so the keys
@@ -265,8 +266,9 @@ photo's rounds.
   spot" (primary once there is no next photo; the slider's applyStop for
   the recommendation: quality and chroma auto, target mode off; speed and
   everything else stay), "Redo this photo" (drops this photo's result
-  and starts its rounds again; a new calibration is closing and
-  reopening the dialog), "Close". Each reveal is announced once in the
+  and starts its rounds again, remembering the other finished photos'
+  recommendation; a new calibration is closing and reopening the
+  dialog), "Close". Each reveal is announced once in the
   status line ("Your sweet spot: Q82. Enough on both photos (2 of up to
   5)."), which is visually hidden at the reveal, and focus moves to its
   heading; "Next photo", like "Redo this photo", hides with the reveal
@@ -276,14 +278,15 @@ photo's rounds.
   parts), the one whose nearest photo used so far is farthest away; a
   slot next to a photo the user chose counts as covered. The photo list
   still switches to any photo; finished photos stay in the calibration
-  (doing one again replaces its result); with five done it is disabled
-  until a photo is redone. The recommendation is the largest result (a
-  stop enough on every photo) up to four photos; at five photos one
-  exception is allowed, so it is the second largest. Sizes on the tested
-  photos are the JPEGs encoded in their rounds; a stop not encoded for a
-  photo is estimated from its Balanced size (always encoded in round 1)
-  by the ratio of the typical sizes. The estimate for the photos to
-  convert is the mean per tested photo times their number.
+  (doing one again replaces its result); with five done in a larger
+  folder it is disabled until a photo is redone. The recommendation is
+  the largest result (a stop enough on every photo) up to four photos;
+  at five photos one exception is allowed, so it is the second largest.
+  Sizes on the tested photos are the JPEGs encoded in their rounds; a
+  stop not encoded for a photo is estimated from its Balanced size
+  (always encoded in round 1) by the ratio of the typical sizes. The
+  estimate for the photos to convert is the mean per tested photo times
+  their number.
 - **Your sweet spot.** Each finished photo remembers the recommendation's
   quality and how many photos it rests on in the stored preferences
   (`prefs.sweetSpot`, `prefs.sweetSpotPhotos`, 1–5; nothing else, no file

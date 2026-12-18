@@ -11,15 +11,7 @@
  */
 
 import { MAX_SWEET_SPOT_PHOTOS, type Settings } from '../settings/model';
-import {
-  applyStop,
-  DETAIL_STOPS,
-  type DetailStop,
-  sizeText,
-  stopLabel,
-  typicalMb,
-  vsBalanced,
-} from '../settings/presets';
+import { applyStop, DETAIL_STOPS, type DetailStop, sizeText, stopLabel, typicalMb } from '../settings/presets';
 import * as fmt from './format';
 
 export type Answer = 'a' | 'same' | 'b';
@@ -125,8 +117,6 @@ export interface ResultText {
   detail: string;
   /** "≈3.8 MB per 24 MP photo"; "" when the settings are not the ones the sizes were measured with. */
   size: string;
-  /** "38 % smaller than Balanced"; "" for Balanced and without a typical size. */
-  vs: string;
   /** Where it is saved: offered next to the presets, or a tag on the preset it equals. */
   saved: string;
 }
@@ -139,7 +129,6 @@ export function resultText(i: number, settings: Settings): ResultText {
     name: stopLabel(i),
     detail: d.preset ? `Quality ${d.quality}` : d.name,
     size: mb === null ? '' : `${sizeText(mb)} per 24 MP photo`,
-    vs: mb === null ? '' : vsBalanced(mb),
     saved: d.preset
       ? `Saved as “Your sweet spot”: Simple marks ${stopLabel(i)} with it.`
       : 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
@@ -255,6 +244,17 @@ export function savingsText(s: Savings | null, n: number): { vs: string; folder:
     pct === 0 ? '' : `≈${Math.abs(pct)}\u00a0%\u00a0${pct < 0 ? 'smaller' : 'larger'}\u00a0than\u00a0Balanced ${on}`;
   const f = s.folder;
   if (!f) return { vs, folder: '' };
-  const instead = f.atStop === f.atBalanced ? '' : ` instead of ≈${fmt.bytes(f.atBalanced)}`;
-  return { vs, folder: `For the ${f.count} photos to convert: ≈${fmt.bytes(f.atStop)}${instead} (estimate).` };
+  const [atStop, atBalanced] = [f.atStop, f.atBalanced].map((b) => fmt.bytes(Math.round(b)));
+  const instead = pct === 0 || atStop === atBalanced ? '' : ` instead of ≈${atBalanced}`;
+  return { vs, folder: `For the ${fmt.count(f.count)} photos to convert: ≈${atStop}${instead} (estimate).` };
+}
+
+/**
+ * "Preparing A and B for round 1…"; from the second photo of the
+ * calibration on "…for photo 2, round 1…"; " at your speed setting" when
+ * encoding at another speed than the default (it may take longer).
+ */
+export function preparingText(photo: number, round: number, otherSpeed: boolean): string {
+  const what = photo > 1 ? `photo ${photo}, round ${round}` : `round ${round}`;
+  return `Preparing A and B for ${what}${otherSpeed ? ' at your speed setting' : ''}…`;
 }

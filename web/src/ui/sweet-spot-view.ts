@@ -25,6 +25,7 @@ import {
   coverageText,
   nextPhoto,
   type PhotoResult,
+  preparingText,
   recommend,
   resultText,
   roundText,
@@ -185,6 +186,13 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   const saved = h('p', { class: 'ss-saved' });
   const roundList = h('ul', { class: 'ss-rounds' });
   const photoResult = h('p', { class: 'ss-result-size' });
+  const answersDetail = h(
+    'details',
+    { class: 'sec-details ss-answers-detail' },
+    h('summary', null, 'How you answered on this photo'),
+    roundList,
+    photoResult,
+  );
   const tip = h(
     'p',
     { class: 'cmp-note' },
@@ -208,6 +216,8 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   // This photo's result leaves the calibration; its rounds start again. (A new calibration: close and reopen.)
   againBtn.addEventListener('click', () => {
     finished.delete(photo);
+    // The remaining photos' recommendation is remembered; with none left, the stored one stays.
+    if (finished.size > 0) deps.remember(recommend([...finished.values()].map((p) => p.result)).stop, finished.size);
     restart();
   });
   closeBtn.addEventListener('click', () => dlg.close());
@@ -215,13 +225,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     'section',
     { class: 'ss-reveal', hidden: true },
     h('div', { class: 'ss-calib' }, resultHead, resultName, coverage, resultSize, savingsFolder, saved),
-    h(
-      'details',
-      { class: 'sec-details ss-answers-detail' },
-      h('summary', null, 'How you answered on this photo'),
-      roundList,
-      photoResult,
-    ),
+    answersDetail,
     tip,
     h('div', { class: 'cmp-actions' }, nextBtn, useBtn, againBtn, closeBtn),
   );
@@ -259,7 +263,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     for (const b of answerBtns) b.disabled = !ready || !seenB;
     for (const input of showGroup.inputs) input.disabled = !ready;
     // Up to five photos: once they are finished, only Redo this photo starts rounds again.
-    photoSelect.disabled = finished.size >= maxPhotos;
+    photoSelect.disabled = finished.size >= MAX_SWEET_SPOT_PHOTOS && count > MAX_SWEET_SPOT_PHOTOS;
     showGroup.sync();
     stage.refresh();
   }
@@ -307,12 +311,9 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.forgetAll();
     // Each round starts at Fit: the size the photographer normally views at.
     stage.resetView();
-    // Encoding takes longer at some speeds than at the default: say whose it is.
-    const speed = detectSpeed(deps.settings) === 'optimized' ? '' : ' at your speed setting';
-    // From the second photo on, say which photo of the calibration it is.
+    // Which photo of the calibration (a redone one keeps its place), and whose speed when not the default.
     const nth = finished.size + (finished.has(photo) ? 0 : 1);
-    const what = nth > 1 ? `photo ${nth}, round ${spot.rounds.length}` : `round ${spot.rounds.length}`;
-    setText(status, `Preparing A and B for ${what}${speed}…`);
+    setText(status, preparingText(nth, spot.rounds.length, detectSpeed(deps.settings) !== 'optimized'));
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -406,6 +407,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     recommended = rec.stop;
     deps.remember(rec.stop, n);
     const t = resultText(rec.stop, stopSettings(deps.settings, rec.stop));
+    answersDetail.open = false;
     const cover = coverageText(rec, n, maxPhotos);
     const sv = savingsText(savings(photos, rec.stop, deps.toConvert), n);
     setText(resultName, `${t.name} · ${t.detail}`);
@@ -452,15 +454,17 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   }
 
   // A and B anywhere in the dialog but the photo list; Space only on the
-  // stage and the dialog's background (form controls keep their own Space).
+  // stage and the dialog's background (controls, links and the folded
+  // answers keep their own Space).
   dlg.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !ready) return;
-    const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'SELECT') return;
+    const target = e.target as HTMLElement;
+    if (target.closest('select')) return;
     const k = e.key.toLowerCase();
     if (k === 'a' || k === 'b') setShow(k);
-    else if (e.key === ' ' && !['INPUT', 'BUTTON', 'TEXTAREA'].includes(tag)) setShow(show === 'a' ? 'b' : 'a');
-    else return;
+    else if (e.key === ' ' && !target.closest('button, input, select, textarea, summary, a')) {
+      setShow(show === 'a' ? 'b' : 'a');
+    } else return;
     e.preventDefault();
   });
 

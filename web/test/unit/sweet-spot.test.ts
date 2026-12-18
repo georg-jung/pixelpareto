@@ -10,6 +10,7 @@ import {
   nextPhoto,
   type PhotoResult,
   preferred,
+  preparingText,
   recommend,
   resultText,
   roundText,
@@ -158,19 +159,17 @@ describe('sweet spot reveal', () => {
     expect(roundText(2, { pair: UPPER_PAIR, a: 0, answer: 'b' }, [1, 2])).toMatch(/You preferred B\.$/);
   });
 
-  it('gives the result its typical size and the comparison with Balanced where it was measured', () => {
+  it('gives the result its typical size where it was measured', () => {
     const panel = defaultSettings();
     const result = (i: number) => resultText(i, stopSettings(panel, i));
     expect(result(at(87))).toEqual({
       name: 'Balanced',
       detail: 'Quality 87',
       size: '≈3.8 MB per 24 MP photo',
-      vs: '',
       saved: 'Saved as “Your sweet spot”: Simple marks Balanced with it.',
     });
     expect(result(at(78))).toMatchObject({ name: 'Smaller files', size: '≈2.4 MB per 24 MP photo' });
-    expect(result(at(78)).vs).toMatch(/^38\s%\ssmaller\sthan\sBalanced$/);
-    expect(result(at(95)).vs).toMatch(/^78\s%\slarger\sthan\sBalanced$/);
+    expect(result(at(95))).toMatchObject({ name: 'Extra detail', size: '≈6.8 MB per 24 MP photo' });
     expect(result(at(82))).toMatchObject({ name: 'Q82', detail: 'Between Smaller files and Balanced' });
     // Fast speed: no typical size (measured at Optimized); the reveal shows only this photo's sizes.
     const fast = { ...panel, effort: 'fast' as const };
@@ -178,7 +177,6 @@ describe('sweet spot reveal', () => {
       name: 'Q82',
       detail: 'Between Smaller files and Balanced',
       size: '',
-      vs: '',
       saved: 'Saved as “Your sweet spot”: Simple offers it next to the presets.',
     });
   });
@@ -278,7 +276,31 @@ describe('calibration over several photos', () => {
       folder: 'For the 10 photos to convert: ≈19.1 MB (estimate).',
     });
     expect(savingsText(savings([up], at(95), 1), 1).vs).toMatch(/^≈67\s%\slarger\sthan\sBalanced on this photo$/);
+    // Sizes are rounded and formatted; equal at that precision, no "instead of".
+    const tiny = (b82: number, b87: number): PhotoResult => ({
+      result: at(82),
+      bytes: { [at(82)]: b82, [at(87)]: b87 },
+    });
+    expect(savingsText(savings([tiny(300.4, 400.2)], at(82), 2), 1).folder).toBe(
+      'For the 2 photos to convert: ≈601 B instead of ≈800 B (estimate).',
+    );
+    expect(savingsText(savings([tiny(1_000_000, 1_000_400)], at(82), 2), 1)).toEqual({
+      vs: '',
+      folder: 'For the 2 photos to convert: ≈1.9 MB (estimate).',
+    });
+    expect(savingsText(savings([tiny(100_000, 200_000)], at(82), 12_000), 1).folder).toMatch(
+      /^For the 12,000 photos to convert: /,
+    );
     expect(savings([], at(82), 10)).toBeNull();
     expect(savingsText(null, 0)).toEqual({ vs: '', folder: '' });
+  });
+});
+
+describe('sweet spot status', () => {
+  it('says what is being prepared: the round, from the second photo on which photo, and another speed', () => {
+    expect(preparingText(1, 1, false)).toBe('Preparing A and B for round 1…');
+    expect(preparingText(1, 2, true)).toBe('Preparing A and B for round 2 at your speed setting…');
+    expect(preparingText(2, 1, false)).toBe('Preparing A and B for photo 2, round 1…');
+    expect(preparingText(5, 2, true)).toBe('Preparing A and B for photo 5, round 2 at your speed setting…');
   });
 });
