@@ -1,9 +1,9 @@
 /**
  * The Simple and Photographer levels of the settings sidebar (docs/ux.md),
- * plus the preset radios Simple and Expert share. They show named choices
- * over the same Settings as Expert: a level never changes settings by
- * itself, and settings it cannot express show as "Custom" until the user
- * picks something.
+ * plus Expert's shortcuts to the detail stops and the sweet-spot legend.
+ * They show named choices over the same Settings as Expert: a level never
+ * changes settings by itself, and settings it cannot express show as
+ * "Custom" until the user picks something.
  */
 
 import type { ExistingPolicy } from '../batch/naming';
@@ -24,7 +24,6 @@ import {
   type MetadataPresetId,
   nearestStop,
   PRESETS,
-  presetMeta,
   SPEEDS,
   type SpeedId,
   simpleSweetSpot,
@@ -35,7 +34,7 @@ import {
   typicalMb,
   vsBalanced,
 } from '../settings/presets';
-import { type Child, h, nextId, setText } from './dom';
+import { type Child, h, nextId, segFace, setAttr, setText } from './dom';
 import type { Option } from './settings-panel';
 
 /** What the levels need from the panel: state, updates and the shared controls. */
@@ -61,10 +60,11 @@ export interface Kit {
   ): HTMLFieldSetElement;
   toggle(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string): HTMLElement;
   /**
-   * "Compare quality on one of your photos…" and "Find your sweet spot…",
-   * enabled once a folder with images is open.
+   * The comparison entry next to the quality choice: "Find your sweet spot…"
+   * and, with `manual`, "Compare side by side…"; usable once a folder with
+   * images is open, with the reason below while not.
    */
-  compareButtons(): HTMLButtonElement[];
+  compareEntry(manual: boolean): HTMLElement;
 }
 
 export const POLICY_LABEL: Record<ExistingPolicy, string> = { skip: 'Skip', keepBoth: 'Keep both', replace: 'Replace' };
@@ -84,11 +84,11 @@ export function slot(name: 'files' | 'note'): HTMLElement {
 }
 
 /**
- * The quality presets as a radio group: a list with purpose and size
- * (Simple, with a Custom entry when nothing matches) or compact tiles
- * (Expert). Each radio is named by the preset alone; the rest describes it.
+ * Simple's quality presets as a radio group: a list with purpose and size,
+ * "Your sweet spot", and a Custom entry when nothing matches. Each radio is
+ * named by the preset alone; the rest describes it.
  */
-export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: string): HTMLElement {
+function presetRadios(k: Kit, labelledBy: string): HTMLElement {
   const name = nextId('preset');
   // `tags` ("Recommended", "Your sweet spot") are part of the description too.
   const entry = (title: string, tags: HTMLElement[], details: HTMLElement[], onPick?: () => void) => {
@@ -109,65 +109,53 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
         if (input.checked) onPick();
       });
     }
-    const cls = variant === 'list' ? 'choice' : 'preset';
     const face = h(
       'span',
-      { class: `${cls}-face` },
-      h('span', { class: `${cls}-name` }, h('span', { id: `${id}-n` }, title), ...tags),
+      { class: 'choice-face' },
+      h('span', { class: 'choice-name' }, h('span', { id: `${id}-n` }, title), ...tags),
       ...details.filter((d) => !tags.includes(d)),
     );
-    return { input, label: h('label', { class: cls }, input, face) };
+    return { input, label: h('label', { class: 'choice' }, input, face) };
   };
   const presets = PRESETS.map((p) => {
     // Presets are stops measured with their own effort and progressive mode.
     const mb = typicalMb(p.values) as number;
-    const details =
-      variant === 'list'
-        ? [h('span', { class: 'choice-size' }, sizeLine(mb)), h('span', { class: 'choice-sum' }, p.summary)]
-        : [
-            h('span', { class: 'preset-meta mono' }, presetMeta(p.values)),
-            h('span', { class: 'preset-sum' }, sizeText(mb)),
-          ];
-    // Simple only. The mark is filled in when the remembered sweet spot equals
-    // this preset; empty (and not shown) otherwise.
-    const mark = variant === 'list' ? h('span', { class: 'choice-tag' }) : null;
-    const recommended = p.id === 'balanced' && mark ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
+    const details = [h('span', { class: 'choice-size' }, sizeLine(mb)), h('span', { class: 'choice-sum' }, p.summary)];
+    // Filled in when the remembered sweet spot equals this preset; empty (and not shown) otherwise.
+    const mark = h('span', { class: 'choice-tag' });
+    const recommended = p.id === 'balanced' ? h('span', { class: 'choice-tag' }, 'Recommended') : null;
     const tags = [recommended, mark].filter((t) => t !== null);
     return { p, mark, ...entry(p.name, tags, details, () => k.setS(applyPreset(k.st(), p.id))) };
   });
-  // The stop "Find your sweet spot" remembered (Simple only): a choice of its
-  // own unless it is one of the presets, which then carries a tag.
+  // The stop "Find your sweet spot" remembered: a choice of its own unless it
+  // is one of the presets, which then carries a tag.
   const sweetSize = h('span', { class: 'choice-size' });
-  const sweet =
-    variant === 'list'
-      ? entry(
-          'Your sweet spot',
-          [],
-          [sweetSize, h('span', { class: 'choice-sum' }, 'Based on your visual preference.')],
-          () => {
-            // Like a preset: the stop at Optimized speed.
-            const i = sweetSpotStop(k.pf().sweetSpot);
-            if (i >= 0) k.setS(applySpeed(applyStop(k.st(), i), 'optimized'));
-          },
-        )
-      : null;
+  const sweet = entry(
+    'Your sweet spot',
+    [],
+    [sweetSize, h('span', { class: 'choice-sum' }, 'Based on your visual preference.')],
+    () => {
+      // Like a preset: the stop at Optimized speed.
+      const i = sweetSpotStop(k.pf().sweetSpot);
+      if (i >= 0) k.setS(applySpeed(applyStop(k.st(), i), 'optimized'));
+    },
+  );
   // Settings that match no choice: a further, checked entry; choosing it changes nothing.
   const customSum = h('span', { class: 'choice-sum' });
-  const custom = variant === 'list' ? entry('Custom', [], [customSum]) : null;
+  const custom = entry('Custom', [], [customSum]);
   const group = h(
     'div',
-    { class: variant === 'list' ? 'choices' : 'presets', role: 'radiogroup', 'aria-labelledby': labelledBy },
+    { class: 'choices', role: 'radiogroup', 'aria-labelledby': labelledBy },
     ...presets.map((x) => x.label),
-    sweet?.label ?? null,
-    custom?.label ?? null,
+    sweet.label,
+    custom.label,
   );
   k.onSync(() => {
     const s = k.st();
     const id = detectPreset(s);
     for (const { p, input } of presets) input.checked = p.id === id;
-    if (!sweet || !custom) return;
     const ss = simpleSweetSpot(s, k.pf().sweetSpot);
-    for (const { p, mark } of presets) if (mark) setText(mark, ss?.preset === p.id ? 'Your sweet spot' : '');
+    for (const { p, mark } of presets) setText(mark, ss?.preset === p.id ? 'Your sweet spot' : '');
     const own = ss !== null && ss.preset === null;
     const onSweet = ss?.selected ?? false;
     sweet.label.hidden = !own;
@@ -190,6 +178,64 @@ export function presetRadios(k: Kit, variant: 'list' | 'tiles', labelledBy: stri
 function sizeLine(mb: number): string {
   const vs = vsBalanced(mb);
   return vs ? `${sizeText(mb)} (${vs})` : sizeText(mb);
+}
+
+/**
+ * "Your sweet spot: Q82" with the mark that shows it on Photographer's
+ * scale and Expert's stops; hidden while none is remembered.
+ */
+function sweetSpotLegend(k: Kit): HTMLElement {
+  const text = h('span');
+  const el = h(
+    'p',
+    { class: 'sweet-legend', id: nextId('sweet') },
+    h('span', { class: 'sweet-mark', 'aria-hidden': 'true' }),
+    text,
+  );
+  k.onSync(() => {
+    const i = sweetSpotStop(k.pf().sweetSpot);
+    el.hidden = i < 0;
+    setText(text, i < 0 ? '' : `Your sweet spot: ${stopLabel(i)}`);
+  });
+  return el;
+}
+
+/**
+ * Expert: the seven detail stops as one row of radios, the scale of
+ * Photographer's slider with the same names ("Balanced", "Q82"). Choosing
+ * one applies the stop like the slider (quality, chroma auto, target off;
+ * speed stays). One is checked only while the settings are on it.
+ */
+export function stopShortcuts(k: Kit): HTMLElement {
+  const name = nextId('stop');
+  const legend = sweetSpotLegend(k);
+  const stops = DETAIL_STOPS.map((d, i) => {
+    const input = h('input', { type: 'radio', name, class: 'sr-only' });
+    input.addEventListener('change', () => {
+      if (input.checked) k.setS(applyStop(k.st(), i));
+    });
+    const label = h('label', { class: 'seg-opt stop-opt', title: stopMeta(d) }, input, segFace(stopLabel(i)));
+    return { input, label };
+  });
+  k.onSync(() => {
+    const at = detectStop(k.st());
+    const sweet = sweetSpotStop(k.pf().sweetSpot);
+    stops.forEach(({ input, label }, i) => {
+      input.checked = i === at;
+      label.classList.toggle('is-sweet', i === sweet);
+      setAttr(input, 'aria-describedby', i === sweet ? legend.id : null);
+    });
+  });
+  return h(
+    'div',
+    { class: 'stop-shortcuts' },
+    h(
+      'div',
+      { class: 'seg stop-seg', role: 'radiogroup', 'aria-label': 'File size & detail' },
+      ...stops.map((x) => x.label),
+    ),
+    legend,
+  );
 }
 
 /** One line about active settings this level hides that slow conversion down, with a way to turn them off. */
@@ -244,8 +290,9 @@ export function simpleView(k: Kit): HTMLElement {
     'section',
     { class: 'sec' },
     k.sectionHead('JPEG quality', 'preset', null, headId),
-    presetRadios(k, 'list', headId),
+    presetRadios(k, headId),
     h('p', { class: 'hint' }, 'Sizes: typical JPEG of a 24-megapixel photo.'),
+    k.compareEntry(false),
   );
 
   // Photography and Personal library differ in more than GPS but need no
@@ -283,7 +330,8 @@ export function simpleView(k: Kit): HTMLElement {
     setText(output, parts.join(' · '));
   });
 
-  const customize = h('button', { type: 'button', class: 'linkbtn' }, 'Customize settings');
+  // A view change, usable during a batch like the level switch.
+  const customize = h('button', { type: 'button', class: 'linkbtn', dataset: { unlocked: '' } }, 'Customize settings');
   customize.addEventListener('click', () => k.setLevel('photographer'));
 
   return h(
@@ -296,9 +344,14 @@ export function simpleView(k: Kit): HTMLElement {
       slot('note'),
       quality,
       info,
-      h('section', { class: 'sec' }, k.sectionHead('Output', null), output),
+      h(
+        'section',
+        { class: 'sec' },
+        k.sectionHead('Output', null),
+        output,
+        h('p', { class: 'customize' }, customize, ' →'),
+      ),
     ),
-    h('div', { class: 'sec sec-actions' }, ...k.compareButtons(), h('p', { class: 'customize' }, customize, ' →')),
   );
 }
 
@@ -348,7 +401,14 @@ function detailSection(k: Kit): HTMLElement {
     if (describedBy) range.setAttribute('aria-describedby', describedBy);
     else range.removeAttribute('aria-describedby');
   };
+  const ticks = DETAIL_STOPS.map((d, i) =>
+    h('span', { class: 'stop', style: `--at:${i / last}` }, d.preset ? d.name : ''),
+  );
   k.onSync(() => {
+    const sweet = sweetSpotStop(k.pf().sweetSpot);
+    ticks.forEach((t, i) => {
+      t.classList.toggle('is-sweet', i === sweet);
+    });
     const s = k.st();
     const at = detectStop(s);
     const i = at >= 0 ? at : nearestStop(s);
@@ -399,12 +459,10 @@ function detailSection(k: Kit): HTMLElement {
     k.sectionHead('File size & detail', 'detail', null, `${dId}-head`),
     rangeWrap,
     // Seven ticks under the stops; only the three presets are labelled.
-    h(
-      'div',
-      { class: 'stops', 'aria-hidden': 'true' },
-      ...DETAIL_STOPS.map((d, i) => h('span', { class: 'stop', style: `--at:${i / last}` }, d.preset ? d.name : '')),
-    ),
+    h('div', { class: 'stops', 'aria-hidden': 'true' }, ...ticks),
+    sweetSpotLegend(k),
     hint,
+    k.compareEntry(true),
   );
 }
 
@@ -491,6 +549,5 @@ export function photographerView(k: Kit): HTMLElement {
       info,
       h('section', { class: 'sec' }, k.sectionHead('Files', null), slot('files')),
     ),
-    h('div', { class: 'sec sec-actions' }, ...k.compareButtons()),
   );
 }

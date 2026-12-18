@@ -184,6 +184,11 @@ export async function setStoredPrefs(page: Page, prefs: Record<string, unknown>,
   await expect(page.locator('body')).toHaveAttribute('data-engine', 'ready');
 }
 
+/** A button in the settings sidebar (e.g. "Find your sweet spot…", which the plan's invitation repeats). */
+export function sidebarButton(page: Page, name: string) {
+  return page.getByRole('complementary', { name: 'Settings' }).getByRole('button', { name, exact: true });
+}
+
 /** Switch the settings sidebar to a level (Simple, Photographer, Expert). */
 export async function setLevel(page: Page, level: 'Simple' | 'Photographer' | 'Expert'): Promise<void> {
   const group = page.getByRole('group', { name: 'Settings level' });

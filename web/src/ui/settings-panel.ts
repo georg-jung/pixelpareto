@@ -27,7 +27,6 @@ import {
   resolveChroma,
   type Settings,
 } from '../settings/model';
-import { detectPreset } from '../settings/presets';
 import { helpButton } from './dialog';
 import { type Child, h, nextId, segFace, setAttr, setText } from './dom';
 import {
@@ -36,9 +35,9 @@ import {
   type Kit,
   POLICY_LABEL,
   photographerView,
-  presetRadios,
   simpleView,
   slot,
+  stopShortcuts,
 } from './settings-levels';
 
 export interface Option<T extends string> {
@@ -54,9 +53,9 @@ export interface SettingsPanelDeps {
   autoWorkers: number;
   /** JPEGs are downloaded instead of written next to the originals. */
   downloads: boolean;
-  /** Open the comparison view (the button in Simple and Photographer). */
+  /** Open the comparison view ("Compare side by side…", Photographer and Expert). */
   compare(): void;
-  /** Open "Find your sweet spot" (next to the comparison button). */
+  /** Open "Find your sweet spot" (next to the quality choice at every level). */
   sweetSpot(): void;
 }
 
@@ -65,9 +64,15 @@ export interface SettingsPanel {
   sync(): void;
   /** Lock everything that must not change during a batch. */
   setLocked(locked: boolean): void;
-  /** Whether a folder with images is open and the comparison can start. */
-  setCompareEnabled(enabled: boolean): void;
+  /**
+   * Whether the comparisons can start (a folder with images is open, no
+   * batch runs): null, or the reason shown under them while they cannot.
+   */
+  setCompareBlocked(reason: string | null): void;
 }
+
+/** Under the comparison entry while it can start. */
+const ENTRY_HINT = 'Two blind A/B rounds on one of your photos.';
 
 export function qualityHint(q: number): string {
   if (q >= 95) return 'Very high quality, for very close inspection and fine textures.';
@@ -155,7 +160,23 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
   }
 
   // ---------------------------------------------------------- levels kit
-  const compareButtons: HTMLButtonElement[] = [];
+  // The comparison entries of all levels and their reason lines. Unavailable
+  // entries stay focusable (aria-disabled), so the reason is announced too.
+  // The app sets the reason (setCompareBlocked) right after building the panel.
+  interface Entry {
+    hint: HTMLElement;
+    sweet: HTMLButtonElement;
+    side: HTMLButtonElement | null;
+  }
+  const entries: Entry[] = [];
+  let compareBlocked: string | null = null;
+  function applyBlocked({ hint, sweet, side }: Entry): void {
+    // The line keeps its place either way: no jump when the entry becomes available.
+    setText(hint, compareBlocked ?? ENTRY_HINT);
+    for (const b of [sweet, side]) if (b) setAttr(b, 'aria-disabled', compareBlocked ? 'true' : null);
+    // Compare side by side is described by the line only while it gives the reason.
+    if (side) setAttr(side, 'aria-describedby', compareBlocked ? hint.id : null);
+  }
   const kit: Kit = {
     st,
     pf,
@@ -165,44 +186,50 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       updP({ level });
       kit.focusLevel();
     },
-    focusLevel: () => levelSwitch.querySelector<HTMLInputElement>('input:checked')?.focus(),
+    focusLevel: () => {
+      const radio = levelSwitch.querySelector<HTMLInputElement>('input:checked');
+      // No jump to the top: the page stays, and the switch is scrolled to
+      // only if out of view, once the new level is laid out.
+      radio?.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        const r = radio?.getBoundingClientRect();
+        if (r && (r.top < 0 || r.bottom > window.innerHeight)) radio?.scrollIntoView({ block: 'nearest' });
+      });
+    },
     onSync: (f) => syncers.push(f),
     downloads: deps.downloads,
     sectionHead,
     segmented,
     toggle,
-    compareButtons() {
-      const button = (label: string, open: () => void) => {
+    compareEntry(manual) {
+      const hint = h('p', { class: 'entry-hint', id: nextId('entry') });
+      const button = (cls: string, label: string, open: () => void) => {
         const b = h(
           'button',
-          { type: 'button', class: 'btn btn-small', 'aria-haspopup': 'dialog', disabled: true },
+          {
+            type: 'button',
+            class: cls,
+            'aria-haspopup': 'dialog',
+            // Not a setting: available or not by its own rule (setCompareBlocked), not locked.
+            dataset: { unlocked: '' },
+          },
           label,
         );
-        b.addEventListener('click', open);
-        compareButtons.push(b);
+        b.addEventListener('click', () => {
+          if (!compareBlocked) open();
+        });
         return b;
       };
-      return [
-        button('Compare quality on one of your photos…', () => deps.compare()),
-        button('Find your sweet spot…', () => deps.sweetSpot()),
-      ];
+      // One entry for finding the quality, so a later multi-photo calibration can live behind it too.
+      const sweet = button('btn', 'Find your sweet spot…', () => deps.sweetSpot());
+      sweet.setAttribute('aria-describedby', hint.id);
+      const side = manual ? button('linkbtn', 'Compare side by side…', () => deps.compare()) : null;
+      const entry = { hint, sweet, side };
+      entries.push(entry);
+      applyBlocked(entry);
+      return h('div', { class: 'entry' }, sweet, hint, side);
     },
   };
-
-  // ---------------------------------------------------------- presets
-  const presetHead = nextId('preset-h');
-  const customBadge = h('span', { class: 'custom-tag', 'aria-live': 'polite' });
-  const presetSection = h(
-    'section',
-    { class: 'sec' },
-    sectionHead('Preset', 'preset', customBadge, presetHead),
-    presetRadios(kit, 'tiles', presetHead),
-  );
-  syncers.push(() => {
-    const custom = detectPreset(st()) === 'custom';
-    setText(customBadge, custom ? 'Custom' : '');
-    setAttr(customBadge, 'hidden', !custom);
-  });
 
   // ---------------------------------------------------------- quality
   const qId = nextId('q');
@@ -240,8 +267,11 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       h('label', { class: 'label', for: qId }, 'Quality', h('span', { class: 'start-tag' }, ' · start point')),
       helpButton('quality', 'Quality'),
     ),
+    // The detail stops of Photographer as shortcuts, then the continuous value.
+    stopShortcuts(kit),
     h('div', { class: 'quality-row' }, range, num),
     qHint,
+    kit.compareEntry(true),
   );
   syncers.push(() => {
     const q = st().quality;
@@ -436,7 +466,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     'fieldset',
     { class: 'lockable' },
     h('legend', { class: 'sr-only' }, 'Conversion settings'),
-    presetSection,
     qualitySection,
     encoder,
     colorSection,
@@ -550,7 +579,6 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
     views.expert,
   );
 
-  let compareEnabled = false;
   return {
     el,
     sync: syncAll,
@@ -559,7 +587,7 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       locked = on;
       // Disable the settings themselves so the explanation buttons remain usable.
       const controls = el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
-        '.lockable input, .lockable select, .lockable button:not(.help)',
+        '.lockable input, .lockable select, .lockable button:not(.help):not([data-unlocked])',
       );
       for (const control of controls) control.disabled = on;
       resetBtn.disabled = on;
@@ -567,10 +595,10 @@ export function settingsPanel(deps: SettingsPanelDeps): SettingsPanel {
       // Controls disabled for their own reasons (target mode) re-apply them.
       syncAll();
     },
-    setCompareEnabled(enabled: boolean) {
-      if (compareEnabled === enabled) return;
-      compareEnabled = enabled;
-      for (const b of compareButtons) b.disabled = !enabled;
+    setCompareBlocked(reason: string | null) {
+      if (compareBlocked === reason) return;
+      compareBlocked = reason;
+      for (const e of entries) applyBlocked(e);
     },
   };
 }

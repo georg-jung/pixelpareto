@@ -104,11 +104,11 @@ export function migrate(raw: unknown): Stored {
 }
 
 export function serialize(s: Stored): string {
-  const { workers, existingPolicy, recursive, level, sweetSpot, editor } = s.prefs;
+  const { workers, existingPolicy, recursive, level, sweetSpot, inviteDismissed, editor } = s.prefs;
   return JSON.stringify({
     version: STORAGE_VERSION,
     settings: toWireSettings(s.settings),
-    prefs: { workers, existingPolicy, recursive, level, sweetSpot, editor },
+    prefs: { workers, existingPolicy, recursive, level, sweetSpot, inviteDismissed, editor },
   });
 }
 

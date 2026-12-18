@@ -51,6 +51,8 @@ Shows only:
   settings on that stop at that speed select it instead of Custom. A
   remembered stop that equals a preset adds a "Your sweet spot" tag to
   that preset instead (after "Recommended" on Balanced).
+  Directly under the presets: **Find your sweet spot…** (see "Comparing on
+  your own photos"). Simple's sidebar has only this guided comparison.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
   detected with GPS ignored: Photography and Personal library need no
@@ -59,13 +61,10 @@ Shows only:
   coordinates), a hint says so here and in Expert; nothing changes by
   itself.
 - **Output** line: "Full resolution · next to the originals · existing
-  JPEGs: Skip" (the policy and subfolder controls live in Photographer).
-- **Compare quality on one of your photos…** (opens the existing comparison
-  view; enabled once a folder with images is open). The comparison has
-  three preset buttons (Smaller files / Balanced / Extra detail) to flip
-  between the presets on that photo; "Apply to batch" takes the choice.
-- **Find your sweet spot…** next to it (same conditions; see below).
-- Customize settings → Photographer (focus moves to its level radio).
+  JPEGs: Skip" (the policy and subfolder controls live in Photographer),
+  then Customize settings → Photographer (focus moves to its level radio
+  without scrolling the page, which scrolls only if the radio is out of
+  view; usable during a batch, like the level switch).
 - Messages that point to the existing-JPEGs choice say "under Photographer
   → Existing JPEGs" while the level is Simple.
 
@@ -77,7 +76,7 @@ is on.
 
 ## Photographer
 
-Four questions, plus files and the Compare button:
+Four questions, plus files:
 
 1. **File size & detail**: a slider with seven equally spaced stops, each
    a quality with automatic chroma: Minimum Q70, Smaller files Q78, Q82,
@@ -103,7 +102,8 @@ Four questions, plus files and the Compare button:
    the resting stop, chooses a stop (and turns target mode off, like a
    preset). The size and comparison are shown only with Optimized speed and
    standard progressive (how they were measured). A right-click chooses
-   nothing.
+   nothing. Under the hint, the comparison entry: **Find your sweet
+   spot…** and the quiet link **Compare side by side…**.
 2. **Speed**: *Fast* (effort fast) or *Optimized* (effort balanced, the
    default). Progressive scan search is Expert-only: it saved < 0.6 % for
    ~2.5× the encode time. Settings with scan search (or baseline) show the
@@ -129,8 +129,72 @@ Four questions, plus files and the Compare button:
    strict allowlist mode for public sharing is a later step.
 Files: existing JPEGs (Skip / Keep both / Replace), include subfolders
 (the same controls as in Expert, moved between the two levels).
-Below them the same two buttons as in Simple: Compare quality on one of
-your photos… and Find your sweet spot….
+
+## Comparing on your own photos
+
+Choosing a quality is the one decision every user makes, so the way to
+decide it on one's own photos sits with the quality choice at every level,
+not under all the settings:
+
+- **One entry.** Under the quality choice: the button **Find your sweet
+  spot…** (the guided, blind comparison) and, in Photographer and Expert,
+  the quiet link **Compare side by side…** (the manual comparison view):
+  one primary action, not two competing buttons. Simple has only the
+  first. The entry is visible without scrolling at 1280×800 when a folder
+  is open (an e2e check). The manual comparison is also in each file's
+  details ("Compare original and JPEG…"); the plan no longer has a button
+  of its own.
+- **Unavailable, with the reason.** Until a folder with photos is open, the
+  line under the entry says "Open a folder to compare on your own photos."
+  ("Not available while a batch runs.", "Reading the folder…", "No photos
+  to compare in this folder.", "This browser cannot run PixelPareto.", "The
+  encoder could not be started." in the
+  other cases); once it can start, the same line says "Two blind A/B rounds
+  on one of your photos." The buttons stay focusable (`aria-disabled`, and
+  do nothing on click, Enter or Space) and are described by that line, so
+  keyboard and screen-reader users hear the reason (*Compare side by side…*
+  only while the line gives a reason: the available text is about the
+  blind rounds); the line never disappears, so nothing moves when they become
+  available. They are not settings: the batch lock leaves them to their
+  own rule.
+- **The invitation.** When a folder is opened (the plan), a calm card under
+  Start: "**Not sure which quality?** Find your sweet spot on one of these
+  photos. It takes about two minutes." with *Find your sweet spot…* and
+  *No thanks*. Start keeps the focus and is never delayed; the card is not
+  shown while a batch runs or afterwards, and its *Find your sweet spot…*
+  is `aria-disabled` while the folder is read again. *No thanks* hides it for good
+  (`prefs.inviteDismissed`, a boolean; Reset keeps it, like the level) and
+  moves focus to Start; once a sweet spot is remembered it is not shown
+  either.
+- **Room for calibration.** "Find your sweet spot…" names the goal, not the
+  method, and is the single entry (one callback in the panel): a later
+  multi-photo calibration can be offered behind it (e.g. as a choice when
+  the dialog starts) without another button.
+
+## Layout and scrolling
+
+One page scroll. The settings sidebar never scrolls on its own: it is
+sticky (16 px from the top) only while it fits the viewport with 16 px to
+spare, and otherwise scrolls with the page (`app.ts` measures it with a
+ResizeObserver and on window resize and toggles `.is-sticky`; a pure-CSS
+sticky element taller than the viewport would hide its own end). Wheel and
+trackpad over it therefore always scroll the page, and no sticky element
+covers focused controls. When it comes loose (e.g. a level switch from
+Simple to Photographer, or Expert's encoder details opened), the page is
+scrolled by as much as the sidebar moved, so it stays where it was on
+screen and the control just used stays under the pointer, with or without
+focus (Safari and Firefox on macOS do not focus buttons and radios on
+click). Below 900 px it follows the main column.
+
+With a folder open, Simple usually sticks from about 1440×900 up;
+Expert never does.
+
+Only two things scroll on their own, by design: the virtualized file list
+(a fixed-height window over thousands of rows) and the comparison dialogs
+(fixed to the viewport; their side panel scrolls). An e2e check
+(`@layout one page scroll`) asserts this, and the sticky rule, at
+1280×800, 1440×900, 1920×1080, 2560×1440, 1024×768 and 390×844, in the
+empty, ready, running (paused) and finished states.
 
 ## Find your sweet spot
 
@@ -188,10 +252,15 @@ comparison's viewer: Fit/100%/200%, drag and arrow keys to pan.
   the stored preferences (`prefs.sweetSpot`; nothing else, no file names);
   a new comparison overwrites it, "Reset to defaults" forgets it. Simple
   offers it as described above (where Simple selects it, the plan's
-  settings line names it too); in Photographer the hint's name line and
+  settings line names it too; that line names a preset or Custom by
+  Simple's rule at every level, so a stop at another speed, e.g. Balanced
+  at Fast, reads "Custom · Q87 · …" there although Photographer and Expert
+  check the stop); in Photographer the hint's name line and
   the slider's value text say "Your sweet spot · Q82" (or "· Balanced")
-  on that stop.
-- Not in Expert, which has the comparison with all encoder controls.
+  on that stop. Photographer and Expert mark its stop with a small accent
+  square (the tick under the slider, the shortcut) explained by one line,
+  "Your sweet spot: Q82", which is also the shortcut's description.
+- Available at every level (see "Comparing on your own photos").
 
 ## Expert
 
@@ -200,8 +269,27 @@ effort, AQ note, target SSIMULACRA2, "Measure fidelity (SSIMULACRA2 &
 PSNR)", all metadata switches
 (including "Creator and copyright", with the hint that it is kept even with
 EXIF, XMP or IPTC off and removed from all of them when off), color and
-ICC, workers, existing-JPEG policy, subfolders. The preset tiles
-become the same three presets as in Simple.
+ICC, workers, existing-JPEG policy, subfolders.
+
+Quality is one section: above the continuous slider and number, compact
+shortcuts to all seven detail stops in one segmented row (radios named
+like Photographer's scale: "Q70", "Smaller files", "Q82", "Balanced",
+"Q90", "Extra detail", "Q98"; in the 348 px sidebar (901–1180 px) and
+below 420 px viewport width the row wraps into two rows of four and
+three in the same order, so no label is clipped or broken whatever the
+system font (e2e checks at 1024, 360 and 320 px); quality and chroma in
+the tooltip). Choosing one is Photographer's `applyStop`:
+quality and automatic chroma, target mode off; effort, progressive mode
+and everything else stay. One is checked only while the settings are on
+that stop (quality and effective chroma, target off), whatever the speed;
+otherwise none is (no separate "Custom" tag: the number says what is
+set). The remembered sweet spot is marked (the accent square, with a
+thin ring in the background color so it shows on the checked face too
+and stays apart from the focus ring). They replace the three preset
+tiles, which set effort and progressive mode too and so disagreed with
+the slider about what "Balanced" means; Simple's presets still choose
+Optimized speed, because Simple has no speed control.
+Under the quality hint, the comparison entry as in Photographer.
 
 Measurement is worded "Measure fidelity" in the UI (section, switch,
 hidden-settings note, help); the settings, protocol and report fields keep

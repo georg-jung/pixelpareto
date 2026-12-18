@@ -60,6 +60,11 @@ export interface Prefs {
    * "Your sweet spot" in Simple), or null. Only this number is stored.
    */
   sweetSpot: number | null;
+  /**
+   * "No thanks" on the invitation to find the sweet spot (shown when a folder
+   * is opened): it is not shown again. Only this boolean is stored.
+   */
+  inviteDismissed: boolean;
   /** Only this short choice is stored, never anything about the user's files. */
   editor: Editor;
 }
@@ -141,6 +146,7 @@ export function defaultPrefs(): Prefs {
     recursive: false,
     level: 'simple',
     sweetSpot: null,
+    inviteDismissed: false,
     editor: 'lightroomClassic',
   };
 }
@@ -237,6 +243,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
       raw.sweetSpot <= MAX_QUALITY
         ? raw.sweetSpot
         : d.sweetSpot,
+    inviteDismissed: bool(raw.inviteDismissed, d.inviteDismissed),
     editor: oneOf(EDITOR_VALUES, raw.editor, d.editor),
   };
 }

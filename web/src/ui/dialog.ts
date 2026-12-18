@@ -65,9 +65,10 @@ export function openDialog(opts: DialogOptions): HTMLDialogElement {
   });
   dlg.addEventListener('close', () => {
     dlg.remove();
-    // The opener may be gone (e.g. the landing page was replaced meanwhile).
+    // The opener may be gone or hidden (e.g. the landing page was replaced
+    // meanwhile, or the invitation that opened it was answered).
     if (opener?.isConnected) opener.focus();
-    else document.getElementById('main')?.focus();
+    if (document.activeElement !== opener) document.getElementById('main')?.focus();
   });
   document.body.append(dlg);
   dlg.showModal();
