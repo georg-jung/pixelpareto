@@ -368,7 +368,7 @@ export const HELP: Record<string, HelpTopic> = {
       ),
       p(
         b('Next photo'),
-        ' picks another photo spread across the folder (you can also choose one from the list). Try 3 to 5 different ones: portraits, foliage, night scenes, fine detail. Your sweet spot is the level that was enough on every photo; from 4 photos on, one photo may ask for more (the result says which level it preferred). You also see how much smaller or larger it is than Balanced on these photos, and an estimate for the whole folder; sizes of levels that were not compared on a photo are estimated from its Balanced size.',
+        ' picks another photo spread across the folder (you can also choose one from the list). Try 3 to 5 different ones: portraits, foliage, night scenes, fine detail. Your sweet spot is the level that was enough on every photo; with 5 photos, one photo may ask for more (the result says which level it preferred). You also see how much smaller or larger it is than Balanced on these photos, and an estimate for the other photos to convert; sizes of levels that were not compared on a photo are estimated from its Balanced size. "Redo this photo" asks again on the current photo; to start a new calibration, close and reopen.',
       ),
       p(
         'The result is saved as ',

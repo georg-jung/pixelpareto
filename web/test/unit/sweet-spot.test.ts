@@ -4,7 +4,6 @@ import { applyStop, DETAIL_STOPS, detectStop, stopLabel } from '../../src/settin
 import {
   type Answer,
   answer,
-  bytesAt,
   coverageText,
   FIRST_PAIR,
   LOWER_PAIR,
@@ -220,63 +219,65 @@ describe('calibration over several photos', () => {
     }
   });
 
-  it('recommends the largest result up to 3 photos, from 4 with one exception', () => {
+  it('recommends the largest result up to 4 photos, at 5 with one exception', () => {
     const r = (...q: number[]) => recommend(q.map(at));
-    const of = (x: ReturnType<typeof recommend>) => ({ q: DETAIL_STOPS[x.stop]?.quality, short: x.short });
-    expect(of(r(82))).toEqual({ q: 82, short: 0 });
-    expect(of(r(78, 87))).toEqual({ q: 87, short: 0 });
-    expect(of(r(78, 82, 95))).toEqual({ q: 95, short: 0 });
-    expect(of(r(78, 82, 82, 95))).toEqual({ q: 82, short: 1 });
-    expect(of(r(78, 78, 78, 78, 87))).toEqual({ q: 78, short: 1 });
-    // Ties: two photos at the top are no exception.
-    expect(of(r(78, 82, 95, 95))).toEqual({ q: 95, short: 0 });
-    expect(of(r(82, 82, 82, 82, 82))).toEqual({ q: 82, short: 0 });
-    expect(r(78, 82, 82, 95).above).toBe(at(95));
-    expect(r(82, 82).above).toBeNull();
-  });
-
-  it('says on how many photos it is enough', () => {
-    const t = (...q: number[]) => coverageText(recommend(q.map(at)), q.length);
-    expect(t(82)).toBe('Enough on this photo.');
-    expect(t(82, 78)).toBe('Enough on both photos.');
-    expect(t(82, 78, 87)).toBe('Enough on all 3 photos.');
-    expect(t(82, 82, 82, 87)).toBe('Enough on 3 of 4 photos; on one you preferred Balanced.');
-    expect(t(82, 82, 82, 78, 95)).toBe('Enough on 4 of 5 photos; on one you preferred Extra detail.');
-  });
-
-  it('sizes at a stop: encoded if it was, else from the photo’s Balanced size by the typical ratio', () => {
-    const p: PhotoResult = { result: at(82), bytes: { [at(82)]: 300, [at(87)]: 400, [at(78)]: 250 } };
-    expect(bytesAt(p, at(82))).toBe(300);
-    const ratio = (DETAIL_STOPS[at(95)]?.mb ?? 0) / (DETAIL_STOPS[at(87)]?.mb ?? 1);
-    expect(bytesAt(p, at(95))).toBeCloseTo(400 * ratio);
-  });
-
-  it('compares the recommendation with Balanced on the photos and estimates the folder', () => {
-    const photos: PhotoResult[] = [
-      { result: at(82), bytes: { [at(82)]: 700_000, [at(87)]: 1_000_000, [at(78)]: 600_000 } },
-      // Went up: Q82 was not encoded for it.
-      { result: at(87), bytes: { [at(82)]: 2_000_000, [at(87)]: 3_000_000, [at(95)]: 5_000_000 } },
-      { result: at(82), bytes: { [at(87)]: 1_000_000, [at(95)]: 2_000_000 } },
-    ];
-    // n = 3: the largest result, Balanced; the same size as Balanced.
-    const same = savings(photos, at(87), 152);
-    expect(same).toMatchObject({ atStop: 5_000_000, atBalanced: 5_000_000 });
-    expect(savingsText(same, 3)).toEqual({ vs: '', folder: 'For this folder’s 152 photos: ≈242 MB (estimate).' });
-    // At Q82: the third photo is estimated.
-    const q82 = savings(photos, at(82), 152);
-    const est = (1_000_000 * (DETAIL_STOPS[at(82)]?.mb ?? 0)) / (DETAIL_STOPS[at(87)]?.mb ?? 1);
-    expect(q82?.atStop).toBeCloseTo(2_700_000 + est);
-    expect(q82?.folder?.atBalanced).toBeCloseTo((5_000_000 / 3) * 152);
-    const text = savingsText(q82, 3);
-    expect(text.vs).toMatch(/^≈32\s%\ssmaller\sthan\sBalanced on your photos$/);
-    expect(text.folder).toBe('For this folder’s 152 photos: ≈164 MB instead of ≈242 MB (estimate).');
-    expect(savingsText(savings(photos.slice(1, 2), at(95), 1), 1)).toEqual({
-      vs: expect.stringMatching(/^≈67\s%\slarger\sthan\sBalanced on this photo$/),
-      folder: 'For this folder’s photo: ≈4.8 MB instead of ≈2.9 MB (estimate).',
+    const of = (x: ReturnType<typeof recommend>) => ({
+      q: DETAIL_STOPS[x.stop]?.quality,
+      above: x.above === null ? null : DETAIL_STOPS[x.above]?.quality,
     });
-    // No folder count, no photos.
-    expect(savings(photos, at(82), null)?.folder).toBeNull();
-    expect(savingsText(savings(photos, at(82), null), 3).folder).toBe('');
+    expect(of(r(82))).toEqual({ q: 82, above: null });
+    expect(of(r(78, 87))).toEqual({ q: 87, above: null });
+    expect(of(r(78, 82, 95))).toEqual({ q: 95, above: null });
+    expect(of(r(78, 82, 82, 95))).toEqual({ q: 95, above: null });
+    expect(of(r(78, 82, 82, 82, 95))).toEqual({ q: 82, above: 95 });
+    expect(of(r(78, 78, 78, 78, 87))).toEqual({ q: 78, above: 87 });
+    // Ties: two photos at the top are no exception.
+    expect(of(r(78, 82, 82, 95, 95))).toEqual({ q: 95, above: null });
+    expect(of(r(82, 82, 82, 82, 82))).toEqual({ q: 82, above: null });
+  });
+
+  it('says on how many photos it is enough, and how many the calibration can take', () => {
+    const t = (max: number, ...q: number[]) => coverageText(recommend(q.map(at)), q.length, max);
+    expect(t(1, 82)).toBe('Enough on this photo.');
+    expect(t(5, 82)).toBe('Enough on this photo (1 of up to 5).');
+    expect(t(2, 82, 78)).toBe('Enough on both photos (2 of 2).');
+    expect(t(5, 82, 78)).toBe('Enough on both photos (2 of up to 5).');
+    expect(t(5, 82, 78, 87, 82)).toBe('Enough on all 4 photos (4 of up to 5).');
+    expect(t(5, 82, 82, 82, 78, 87)).toBe('Enough on 4 of 5 photos; on one you preferred Balanced.');
+    expect(t(5, 82, 82, 82, 78, 95)).toBe('Enough on 4 of 5 photos; on one you preferred Extra detail.');
+    expect(t(5, 82, 82, 82, 82, 82)).toBe('Enough on all 5 photos (5 of 5).');
+  });
+
+  it('compares the recommendation with Balanced on the photos and estimates the photos to convert', () => {
+    // What the staircase encodes: a photo that went down has Q78, Q82 and Balanced (Q95 estimated),
+    // one that went up Q82, Balanced and Q95 (Q78 estimated).
+    const down: PhotoResult = { result: at(82), bytes: { [at(78)]: 600_000, [at(82)]: 700_000, [at(87)]: 1_000_000 } };
+    const up: PhotoResult = {
+      result: at(87),
+      bytes: { [at(82)]: 2_000_000, [at(87)]: 3_000_000, [at(95)]: 5_000_000 },
+    };
+    const ratio = (q: number) => (DETAIL_STOPS[at(q)]?.mb ?? 0) / (DETAIL_STOPS[at(87)]?.mb ?? 1);
+
+    // Encoded sizes where there are any.
+    expect(savings([down, up], at(82), 0)).toEqual({ atStop: 2_700_000, atBalanced: 4_000_000, folder: null });
+    // Estimated from the photo's Balanced size by the typical ratio: Q95 on `down`, Q78 on `up`.
+    expect(savings([down, up], at(95), 0)?.atStop).toBeCloseTo(5_000_000 + 1_000_000 * ratio(95));
+    expect(savings([down, up], at(78), 0)?.atStop).toBeCloseTo(600_000 + 3_000_000 * ratio(78));
+
+    // The folder: mean per tested photo times the photos to convert, only when there are more of them.
+    const s = savings([down, up], at(82), 152);
+    expect(s?.folder).toEqual({ count: 152, atStop: 1_350_000 * 152, atBalanced: 2_000_000 * 152 });
+    expect(savingsText(s, 2)).toEqual({
+      vs: expect.stringMatching(/^≈32\s%\ssmaller\sthan\sBalanced on your photos$/),
+      folder: 'For the 152 photos to convert: ≈196 MB instead of ≈290 MB (estimate).',
+    });
+    expect(savings([down, up], at(82), 2)?.folder).toBeNull();
+    // Balanced: no comparison, just the estimate.
+    expect(savingsText(savings([down, up], at(87), 10), 2)).toEqual({
+      vs: '',
+      folder: 'For the 10 photos to convert: ≈19.1 MB (estimate).',
+    });
+    expect(savingsText(savings([up], at(95), 1), 1).vs).toMatch(/^≈67\s%\slarger\sthan\sBalanced on this photo$/);
     expect(savings([], at(82), 10)).toBeNull();
     expect(savingsText(null, 0)).toEqual({ vs: '', folder: '' });
   });

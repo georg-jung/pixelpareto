@@ -230,55 +230,60 @@ photo's rounds.
   follows each flip ("Round 1: showing A."), and the first flip to B adds
   "You can answer now."; at the reveal flips are announced by the stage's
   own line ("Showing B"). While encoding it says "Preparing A and B for
-  round 1…", with "at your speed setting" when the speed is not the
+  round 1…" ("…for photo 2, round 1…" from the second photo on), with "at your speed setting" when the speed is not the
   default (Optimized).
 - **Flipping.** A "Show" radio group (A, B) in the toolbar; keys A and B
   anywhere in the dialog (not in the photo list), Space switches on the
   stage and the dialog's background (form controls keep their own Space).
   The tag on the stage says A or B. Documented in the hint under the stage
-  and in the side panel. When the answer (or Start over, Try again) that
+  and in the side panel. When the answer (or Redo this photo, Try again) that
   had focus is disabled or hidden, focus moves to the stage, so the keys
   keep working.
-- **Reveal.** After each photo: "Your sweet spot" with the running
-  calibration on top ("Photo 2 of up to 5"; "Photo 2 of 2" when the folder
-  has no more), the recommended stop over all finished photos ("Extra
-  detail · Quality 95"; unnamed stops "Q82 · Between Smaller files and
-  Balanced"), on how many photos it is enough ("Enough on this photo.",
-  "Enough on both photos.", "Enough on all 3 photos.", "Enough on 4 of 5
-  photos; on one you preferred Balanced."), its typical size per 24 MP
-  photo and "N % smaller/larger than Balanced" (only with the speed and
-  progressive mode those sizes were measured with), the same comparison on
-  the tested photos ("≈27 % smaller than Balanced on your photos") and an
-  estimate for the folder ("For this folder's 152 photos: ≈106 MB instead
-  of ≈152 MB (estimate)."), where it is saved ("Saved as “Your sweet
-  spot”: Simple offers it next to the presets." or, for a preset, "Saved as
-  “Your sweet spot”: Simple marks Balanced with it."); then "This photo:
-  Q82" and per round which side was which with this photo's JPEG sizes and
-  the answer ("Round 1: A was Balanced (412 KB), B was Q82 (350 KB). You
-  preferred A."). Until three photos are done, one line: "3 to 5
-  different photos make it reliable: portraits, foliage, night scenes,
-  fine detail." Buttons: "Next photo" (primary, while fewer than five
-  photos are done and the folder has another), "Use my sweet spot"
-  (primary once there is no next photo; the slider's applyStop for the
-  recommendation: quality and chroma auto, target mode off; speed and
-  everything else stay), "Start over" (a new calibration on the current
-  photo), "Close". Each reveal is announced once in the status line
-  ("Photo 2 of up to 5. Your sweet spot: Q82, ≈2.6 MB per 24 MP photo.
-  Enough on both photos.") and focus moves to its heading; "Next photo",
-  like "Start over", hides with the reveal and focus moves to the stage.
+- **Reveal.** After each photo, under "Your sweet spot": the recommended
+  stop over all finished photos ("Extra detail · Quality 95"; unnamed
+  stops "Q82 · Between Smaller files and Balanced"); on how many photos it
+  is enough, with the running calibration ("Enough on this photo (1 of up
+  to 5).", "Enough on both photos (2 of up to 5).", "Enough on all 4
+  photos (4 of up to 5).", "Enough on 4 of 5 photos; on one you preferred
+  Balanced."; "(2 of 2)" when the folder has no more photos, no count in
+  a folder of one); one size line, measured on the tested photos first,
+  then the typical size where it was measured (speed and progressive mode
+  as in the benchmark): "≈27 % smaller than Balanced on your photos ·
+  ≈2.6 MB per 24 MP photo"; an estimate only when the plan converts more
+  photos than were tested ("For the 152 photos to convert: ≈106 MB
+  instead of ≈152 MB (estimate)."; photos the batch skips are not
+  counted); where it is saved ("Saved as “Your sweet spot”: Simple offers
+  it next to the presets." or, for a preset, "Saved as “Your sweet spot”:
+  Simple marks Balanced with it."). This photo's rounds are folded in
+  "How you answered on this photo": which side was which with this
+  photo's JPEG sizes and the answer ("Round 1: A was Balanced (412 KB), B
+  was Q82 (350 KB). You preferred A.") and "On this photo alone: Q82.".
+  Until three photos are done, and only in folders of three or more, one
+  line: "3 to 5 different photos make it reliable: portraits, foliage,
+  night scenes, fine detail." Buttons: "Next photo" (primary, while fewer
+  than five photos are done and the folder has another), "Use my sweet
+  spot" (primary once there is no next photo; the slider's applyStop for
+  the recommendation: quality and chroma auto, target mode off; speed and
+  everything else stay), "Redo this photo" (drops this photo's result
+  and starts its rounds again; a new calibration is closing and
+  reopening the dialog), "Close". Each reveal is announced once in the
+  status line ("Your sweet spot: Q82. Enough on both photos (2 of up to
+  5)."), which is visually hidden at the reveal, and focus moves to its
+  heading; "Next photo", like "Redo this photo", hides with the reveal
+  and focus moves to the stage.
 - **Calibration.** "Next photo" picks a spread over the folder by the
-  plan's order: five evenly spaced slots (the middles of five equal
-  parts), the one farthest from every photo used so far first; a slot
-  next to a photo the user chose counts as covered. The photo list still
-  switches to any photo; finished photos stay in the calibration (doing
-  one again replaces its result). With five photos done the list is
-  locked until "Start over". The recommendation is the largest result (a
-  stop enough on every photo) up to three photos; from four photos one
+  plan's order: of five evenly spaced slots (the middles of five equal
+  parts), the one whose nearest photo used so far is farthest away; a
+  slot next to a photo the user chose counts as covered. The photo list
+  still switches to any photo; finished photos stay in the calibration
+  (doing one again replaces its result); with five done it is disabled
+  until a photo is redone. The recommendation is the largest result (a
+  stop enough on every photo) up to four photos; at five photos one
   exception is allowed, so it is the second largest. Sizes on the tested
   photos are the JPEGs encoded in their rounds; a stop not encoded for a
   photo is estimated from its Balanced size (always encoded in round 1)
-  by the ratio of the typical sizes. The folder estimate is the mean per
-  tested photo times the plan's number of photos.
+  by the ratio of the typical sizes. The estimate for the photos to
+  convert is the mean per tested photo times their number.
 - **Your sweet spot.** Each finished photo remembers the recommendation's
   quality and how many photos it rests on in the stored preferences
   (`prefs.sweetSpot`, `prefs.sweetSpotPhotos`, 1–5; nothing else, no file

@@ -286,7 +286,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     const p = comparePhotos();
     if (!p) return;
     openSweetSpot({
-      ...p,
+      photos: p.photos,
+      toConvert: controller.summary?.toConvert ?? 0,
       settings,
       remember(stop, photos) {
         // Only the stop's quality and how many photos it rests on are stored (no file or folder names).

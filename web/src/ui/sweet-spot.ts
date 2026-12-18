@@ -151,16 +151,17 @@ export function resultText(i: number, settings: Settings): ResultText {
 /** A finished photo: its result and the JPEG size of every stop encoded for it in its rounds. */
 export interface PhotoResult {
   result: number;
-  /** Bytes per stop index; always has Balanced (round 1). */
+  /** Bytes per stop index; always has Q82 and Balanced (round 1). */
   bytes: Readonly<Record<number, number>>;
 }
 
 /**
  * The next photo (index in the plan's order) for the calibration: a spread
- * over the folder. The MAX_SWEET_SPOT_PHOTOS evenly spaced slots (the middles of equal
- * parts of the list) are visited farthest from every used photo first, the
- * earlier slot on a tie; once each slot has a used photo on it, the unused
- * photo farthest from the used ones. Null when every photo is used.
+ * over the folder. Of the MAX_SWEET_SPOT_PHOTOS evenly spaced slots (the
+ * middles of equal parts of the list), the one whose nearest used photo is
+ * farthest away, the earlier slot on a tie; once each slot has a used
+ * photo on it, the unused photo farthest from the used ones. Null when
+ * every photo is used.
  */
 export function nextPhoto(count: number, used: readonly number[]): number | null {
   const taken = new Set(used);
@@ -177,39 +178,42 @@ export function nextPhoto(count: number, used: readonly number[]): number | null
 export interface Recommendation {
   /** The recommended stop. */
   stop: number;
-  /** Photos it is not enough for (0 or 1). */
-  short: number;
-  /** The stop preferred on that photo, or null. */
+  /** The stop preferred on the one photo it is not enough for, or null (enough on all). */
   above: number | null;
 }
 
 /**
  * The stop for the whole calibration from the photos' results: the largest
- * (enough on every photo) up to 3 photos; from 4 photos one exception is
+ * (enough on every photo) up to 4 photos; at 5 photos one exception is
  * allowed, so it is the second largest.
  */
 export function recommend(results: readonly number[]): Recommendation {
   const desc = [...results].sort((a, b) => b - a);
-  const stop = (desc.length >= 4 ? desc[1] : desc[0]) ?? -1;
-  const above = desc.filter((r) => r > stop);
-  return { stop, short: above.length, above: above[0] ?? null };
+  const stop = (desc.length >= MAX_SWEET_SPOT_PHOTOS ? desc[1] : desc[0]) ?? -1;
+  const top = desc[0] ?? -1;
+  return { stop, above: top > stop ? top : null };
 }
 
-/** "Enough on all 3 photos." / "Enough on 4 of 5 photos; on one you preferred Balanced." */
-export function coverageText(r: Recommendation, n: number): string {
-  if (r.short > 0 && r.above !== null) {
-    return `Enough on ${n - r.short} of ${n} photos; on one you preferred ${stopLabel(r.above)}.`;
-  }
-  return n === 1 ? 'Enough on this photo.' : n === 2 ? 'Enough on both photos.' : `Enough on all ${n} photos.`;
+/**
+ * "Enough on both photos (2 of up to 5)." / "Enough on 4 of 5 photos; on
+ * one you preferred Balanced." `max` is how many photos the calibration
+ * can take in this folder; with 1 there is no count.
+ */
+export function coverageText(r: Recommendation, n: number, max: number): string {
+  if (r.above !== null) return `Enough on ${n - 1} of ${n} photos; on one you preferred ${stopLabel(r.above)}.`;
+  const on = n === 1 ? 'this photo' : n === 2 ? 'both photos' : `all ${n} photos`;
+  const of = max <= 1 ? '' : ` (${n} of ${n < max ? 'up to ' : ''}${max})`;
+  return `Enough on ${on}${of}.`;
 }
 
 const BALANCED = stopAt(87);
 
 /**
  * A photo's JPEG size at stop `at`: as encoded in its rounds, else estimated
- * from its Balanced size by the ratio of the typical sizes (DETAIL_STOPS).
+ * from its Balanced size by the ratio of the typical sizes (DETAIL_STOPS,
+ * measured at Optimized speed; used at any speed).
  */
-export function bytesAt(p: PhotoResult, at: number): number {
+function bytesAt(p: PhotoResult, at: number): number {
   const own = p.bytes[at];
   if (own !== undefined) return own;
   return ((p.bytes[BALANCED] ?? 0) * stop(at).mb) / stop(BALANCED).mb;
@@ -219,28 +223,28 @@ export interface Savings {
   /** Summed sizes on the tested photos at the stop and at Balanced. */
   atStop: number;
   atBalanced: number;
-  /** The same per photo of the folder times its count; null without a count. */
+  /** The same per tested photo times the photos the batch will write; null unless there are more of those. */
   folder: { count: number; atStop: number; atBalanced: number } | null;
 }
 
-/** What `stop` writes on the tested photos against Balanced, and estimated for the folder's `count` photos. */
-export function savings(photos: readonly PhotoResult[], stop: number, count: number | null): Savings | null {
+/** What `stop` writes on the tested photos against Balanced, and estimated for the `toConvert` photos of the plan. */
+export function savings(photos: readonly PhotoResult[], stop: number, toConvert: number): Savings | null {
   if (photos.length === 0) return null;
   const sum = (s: number) => photos.reduce((t, p) => t + bytesAt(p, s), 0);
   const atStop = sum(stop);
   const atBalanced = sum(BALANCED);
   if (!(atBalanced > 0)) return null;
-  const per = (x: number) => (x / photos.length) * (count ?? 0);
+  const per = (x: number) => (x / photos.length) * toConvert;
   return {
     atStop,
     atBalanced,
-    folder: count && count > 0 ? { count, atStop: per(atStop), atBalanced: per(atBalanced) } : null,
+    folder: toConvert > photos.length ? { count: toConvert, atStop: per(atStop), atBalanced: per(atBalanced) } : null,
   };
 }
 
 /**
  * "≈31 % smaller than Balanced on your photos" (no-break spaces, like
- * vsBalanced; "on this photo" for one) and "For this folder’s 152 photos:
+ * vsBalanced; "on this photo" for one) and "For the 152 photos to convert:
  * ≈106 MB instead of ≈152 MB (estimate)."; "" where there is nothing to say.
  */
 export function savingsText(s: Savings | null, n: number): { vs: string; folder: string } {
@@ -251,7 +255,6 @@ export function savingsText(s: Savings | null, n: number): { vs: string; folder:
     pct === 0 ? '' : `≈${Math.abs(pct)}\u00a0%\u00a0${pct < 0 ? 'smaller' : 'larger'}\u00a0than\u00a0Balanced ${on}`;
   const f = s.folder;
   if (!f) return { vs, folder: '' };
-  const photos = f.count === 1 ? 'this folder’s photo' : `this folder’s ${f.count} photos`;
   const instead = f.atStop === f.atBalanced ? '' : ` instead of ≈${fmt.bytes(f.atBalanced)}`;
-  return { vs, folder: `For ${photos}: ≈${fmt.bytes(f.atStop)}${instead} (estimate).` };
+  return { vs, folder: `For the ${f.count} photos to convert: ≈${fmt.bytes(f.atStop)}${instead} (estimate).` };
 }

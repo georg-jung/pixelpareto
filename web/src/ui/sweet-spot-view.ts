@@ -38,6 +38,8 @@ import {
 export interface SweetSpotDeps {
   /** The planned photos, in the plan's order (the first one is picked like the next ones). */
   photos: ComparePhoto[];
+  /** How many photos the batch will write (skipped ones not counted), for the folder estimate. */
+  toConvert: number;
   /** The settings panel's settings: everything of the encodes but the stop's quality (stopSettings). */
   settings: Settings;
   /** A photo was finished: remember the recommended stop, based on this many photos, as "Your sweet spot". */
@@ -102,7 +104,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       if (!ready || closed) return;
       const message = `The view could not be drawn: ${r.message}`;
       // At the reveal the answers are given: say so, but don't encode round 2
-      // again behind it; Start over or another photo begins with a fresh worker.
+      // again behind it; Redo this photo or another photo begins with a fresh worker.
       if (spot.result !== null) {
         broken = true;
         showError(message);
@@ -176,15 +178,13 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   );
 
   const resultHead = h('h3', { class: 'label', tabindex: '-1' }, 'Your sweet spot');
-  const progress = h('p', { class: 'ss-progress', dataset: { result: 'progress' } });
   const resultName = h('p', { class: 'ss-result-name', dataset: { result: 'name' } });
   const coverage = h('p', { class: 'ss-coverage', dataset: { result: 'coverage' } });
-  const resultSize = h('p', { class: 'ss-result-size mono', dataset: { result: 'size' } });
-  const savingsVs = h('p', { class: 'ss-result-size', dataset: { result: 'savings' } });
+  const resultSize = h('p', { class: 'ss-result-size', dataset: { result: 'size' } });
   const savingsFolder = h('p', { class: 'ss-result-size', dataset: { result: 'folder' } });
   const saved = h('p', { class: 'ss-saved' });
-  const photoHead = h('h4', { class: 'ss-photo-head' });
   const roundList = h('ul', { class: 'ss-rounds' });
+  const photoResult = h('p', { class: 'ss-result-size' });
   const tip = h(
     'p',
     { class: 'cmp-note' },
@@ -192,7 +192,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   );
   const nextBtn = h('button', { type: 'button', class: 'btn btn-primary' }, 'Next photo');
   const useBtn = h('button', { type: 'button', class: 'btn' }, 'Use my sweet spot');
-  const againBtn = h('button', { type: 'button', class: 'btn' }, 'Start over');
+  const againBtn = h('button', { type: 'button', class: 'btn' }, 'Redo this photo');
   const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Close');
   /** The recommendation over the finished photos, while the reveal shows. */
   let recommended: number | null = null;
@@ -205,27 +205,23 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     deps.use(recommended);
     dlg.close();
   });
+  // This photo's result leaves the calibration; its rounds start again. (A new calibration: close and reopen.)
   againBtn.addEventListener('click', () => {
-    finished.clear();
+    finished.delete(photo);
     restart();
   });
   closeBtn.addEventListener('click', () => dlg.close());
   const reveal = h(
     'section',
     { class: 'ss-reveal', hidden: true },
+    h('div', { class: 'ss-calib' }, resultHead, resultName, coverage, resultSize, savingsFolder, saved),
     h(
-      'div',
-      { class: 'ss-calib' },
-      resultHead,
-      progress,
-      resultName,
-      coverage,
-      resultSize,
-      savingsVs,
-      savingsFolder,
-      saved,
+      'details',
+      { class: 'sec-details ss-answers-detail' },
+      h('summary', null, 'How you answered on this photo'),
+      roundList,
+      photoResult,
     ),
-    h('div', { class: 'ss-calib' }, photoHead, roundList),
     tip,
     h('div', { class: 'cmp-actions' }, nextBtn, useBtn, againBtn, closeBtn),
   );
@@ -258,9 +254,11 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     setText(roundHead, `Round ${n} of 2`);
     roundView.hidden = done;
     reveal.hidden = !done;
+    // At the reveal the status line only announces (the reveal shows the same).
+    status.classList.toggle('sr-only', done);
     for (const b of answerBtns) b.disabled = !ready || !seenB;
     for (const input of showGroup.inputs) input.disabled = !ready;
-    // Up to five photos: once they are finished, Start over begins a new calibration.
+    // Up to five photos: once they are finished, only Redo this photo starts rounds again.
     photoSelect.disabled = finished.size >= maxPhotos;
     showGroup.sync();
     stage.refresh();
@@ -311,7 +309,10 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     stage.resetView();
     // Encoding takes longer at some speeds than at the default: say whose it is.
     const speed = detectSpeed(deps.settings) === 'optimized' ? '' : ' at your speed setting';
-    setText(status, `Preparing A and B for round ${spot.rounds.length}${speed}…`);
+    // From the second photo on, say which photo of the calibration it is.
+    const nth = finished.size + (finished.has(photo) ? 0 : 1);
+    const what = nth > 1 ? `photo ${nth}, round ${spot.rounds.length}` : `round ${spot.rounds.length}`;
+    setText(status, `Preparing A and B for ${what}${speed}…`);
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -359,7 +360,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   }
 
   /**
-   * The control that had focus (an answer, the Show radios, Start over, Try
+   * The control that had focus (an answer, the Show radios, Redo this photo, Try
    * again) is now disabled or hidden: move focus to the stage, so the A and
    * B keys keep working and Tab continues from there.
    */
@@ -405,30 +406,29 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     recommended = rec.stop;
     deps.remember(rec.stop, n);
     const t = resultText(rec.stop, stopSettings(deps.settings, rec.stop));
-    const progressText = `Photo ${n} of ${n < maxPhotos ? 'up to ' : ''}${maxPhotos}`;
-    const cover = coverageText(rec, n);
-    const sv = savingsText(savings(photos, rec.stop, count), n);
-    setText(progress, progressText);
+    const cover = coverageText(rec, n, maxPhotos);
+    const sv = savingsText(savings(photos, rec.stop, deps.toConvert), n);
     setText(resultName, `${t.name} · ${t.detail}`);
     setText(coverage, cover);
-    setText(resultSize, t.vs ? `${t.size} · ${t.vs}` : t.size);
-    resultSize.hidden = !t.size;
-    setText(savingsVs, sv.vs);
-    savingsVs.hidden = !sv.vs;
+    // Measured on these photos first; the typical size only where it was measured (resultText).
+    const size = [sv.vs, t.size].filter(Boolean).join(' · ');
+    setText(resultSize, size);
+    resultSize.hidden = !size;
     setText(savingsFolder, sv.folder);
     savingsFolder.hidden = !sv.folder;
     setText(saved, t.saved);
-    setText(photoHead, `This photo: ${stopLabel(result)}`);
     roundList.replaceChildren(
       ...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, [sizes[r.pair[0]] ?? 0, sizes[r.pair[1]] ?? 0]))),
     );
-    tip.hidden = n >= 3;
-    const more = n < maxPhotos && nextPhoto(count, [...finished.keys()]) !== null;
+    setText(photoResult, `On this photo alone: ${stopLabel(result)}.`);
+    tip.hidden = n >= 3 || count < 3;
+    // Fewer finished photos than the folder has: there is always another one.
+    const more = n < maxPhotos;
     nextBtn.hidden = !more;
     // One primary action: Next photo while there is one, then Use my sweet spot.
     useBtn.classList.toggle('btn-primary', !more);
-    // Announced once per photo (the polite status line).
-    setText(status, `${progressText}. Your sweet spot: ${t.name}${t.size ? `, ${t.size}` : ''}. ${cover}`);
+    // Announced once per photo (the polite status line, visually hidden at the reveal).
+    setText(status, `Your sweet spot: ${t.name}. ${cover}`);
     sync();
     resultHead.focus();
   }

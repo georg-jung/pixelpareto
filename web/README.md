@@ -166,9 +166,9 @@ flipping only draws; which of them is A is random. The candidates use the
 panel's settings with only the stop's quality and chroma (what "Use my
 sweet spot" then writes). Nothing is measured. The answers unlock once B
 was shown. After each photo the recommendation over the finished photos
-(the largest result, from four photos the second largest) is remembered as
-"Your sweet spot" (Simple's fourth choice). The browser test chooses the sides by stubbing `Math.random`
-(0: the smaller stop is A).
+(the largest result, at five photos the second largest) is remembered as
+"Your sweet spot" (Simple's fourth choice). The browser test chooses the
+sides by stubbing `Math.random` (0: the smaller stop is A).
 
 ## File safety
 
@@ -250,12 +250,12 @@ accepts handles that page script already holds.
   comparison geometry (fit, 100% = device pixel, clamping, zoom anchor,
   crops) and session (debounce, outdated encodes shown but not measured, worker restart
   for outdated target searches, measuring in a second worker, Apply to batch); the
-  sweet-spot staircase (every answer path, injected randomness) and reveal texts; the
-  calibration (picking order over the folder, around chosen photos; the
-  recommendation for 1–5 photos with ties and the exception count; savings
-  with estimated sizes and the folder estimate; `sweetSpotPhotos`
-  validation and migration); the
-  FSA adapter against a contract-faithful in-memory file system with
+  sweet-spot staircase (every answer path, injected randomness) and reveal
+  texts; the calibration (picking order over the folder, around chosen
+  photos; the recommendation for 1–5 photos with ties and the exception;
+  coverage texts; savings with estimated sizes and the estimate for the
+  photos to convert; `sweetSpotPhotos` validation and migration); the FSA
+  adapter against a contract-faithful in-memory file system with
   per-step failures and interleavings (a competing writer, cancellation at
   each awaited step, missing or failing `move()`, empty reservations, long
   names, stale vs. fresh partials); the WASM wrapper (size limit before
@@ -286,9 +286,10 @@ accepts handles that page script already holds.
   displayed like its sRGB conversion, keyboard zoom/pan/split/modes, axe in
   split and difference views at all three sizes); Find your sweet spot (two
   blind rounds with keyboard flipping, answers locked until B is seen, the
-  reveal, Next photo picks the other photo and the calibration over both,
-  "Use my sweet spot" changes the stored settings and Simple offers
-  it "on 2 photos", the mark on a preset, Reset forgets it, axe).
+  reveal and axe on it, Next photo picks the other photo and the
+  calibration over both, Redo this photo replaces that photo's result,
+  "Use my sweet spot" changes the stored settings and Simple offers it "on
+  2 photos", the mark on a preset, Reset forgets it, axe).
 
 ## Manual checks (not automatable)
 

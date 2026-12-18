@@ -2618,14 +2618,15 @@ fieldset {
   display: grid;
   gap: 4px;
 }
-.ss-progress {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.ss-photo-head {
-  margin: 0;
+/* This photo's rounds, folded (the +/− summary of .sec-details). */
+.ss-answers-detail {
   font-size: 13.5px;
+}
+.ss-answers-detail > summary {
   font-weight: 600;
+}
+.ss-answers-detail > :not(summary) {
+  margin-top: 8px;
 }
 .ss-rounds {
   display: grid;
