@@ -186,6 +186,11 @@ pub struct MetadataSettings {
     /// `iptc` is off, removed from all of them when off. The full list is in
     /// docs/metadata.md. Missing from older settings JSON: on.
     pub copyright: bool,
+    /// People: names of people shown and face or other image regions in XMP
+    /// (`Iptc4xmpExt:PersonInImage`, `PersonInImageWDetails`, `ImageRegion`,
+    /// MWG `mwg-rs:Regions`, Microsoft `MP:RegionInfo`). Only matters with
+    /// `xmp` on. Missing from older settings JSON: off, like the default.
+    pub people: bool,
 }
 
 impl Default for MetadataSettings {
@@ -200,6 +205,7 @@ impl Default for MetadataSettings {
             dpi: true,
             serial_numbers: false,
             copyright: true,
+            people: false,
         }
     }
 }
@@ -269,6 +275,15 @@ mod tests {
         let s = Settings::from_json(r#"{"metadata": {"copyright": false}}"#).unwrap();
         assert!(!s.metadata.copyright && s.metadata.exif);
         assert!(Settings::from_json(r#"{"metadata": {"copyRight": false}}"#).is_err());
+    }
+
+    /// Settings JSON from before the `people` switch drops people (the default).
+    #[test]
+    fn metadata_without_people_drops_them() {
+        let s = Settings::from_json(r#"{"metadata": {"xmp": true}}"#).unwrap();
+        assert!(!s.metadata.people);
+        let s = Settings::from_json(r#"{"metadata": {"people": true}}"#).unwrap();
+        assert!(s.metadata.people);
     }
 
     #[test]

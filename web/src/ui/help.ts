@@ -171,7 +171,7 @@ export const HELP: Record<string, HelpTopic> = {
     title: 'Metadata',
     body: () => [
       p(
-        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus serial numbers; it also turns GPS location on) and Minimal (color profile, creator and copyright only: no capture data). GPS location has its own switch next to them.',
+        'Choose what is copied from each source image into its JPEG. Photographer offers three combinations of the switches below: Photography (the defaults), Personal library (Photography plus serial numbers and people; it also turns GPS location on) and Minimal (color profile, creator and copyright only: no capture data). GPS location has its own switch next to them.',
       ),
       h(
         'ul',
@@ -198,6 +198,10 @@ export const HELP: Record<string, HelpTopic> = {
         li(
           b('Serial numbers'),
           ' — camera body and lens serial numbers. They can identify you across photos; off by default.',
+        ),
+        li(
+          b('People'),
+          ' — names of people shown and the face areas tagged in your photo editor (XMP person and region fields, as written by Lightroom, digiKam or Windows). Off by default, on in Personal library. Names your editor also writes as keywords are keywords and stay with XMP.',
         ),
         li(
           b('Creator and copyright'),

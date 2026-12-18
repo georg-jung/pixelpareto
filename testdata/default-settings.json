@@ -14,7 +14,8 @@
     "iptc": true,
     "dpi": true,
     "serialNumbers": false,
-    "copyright": true
+    "copyright": true,
+    "people": false
   },
   "measure": "off",
   "targetSsimulacra2": null

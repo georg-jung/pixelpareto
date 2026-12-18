@@ -21,7 +21,7 @@ import {
   sanitizeSettings,
   toWireSettings,
 } from './model';
-import { detectPreset, isLegacyDefault, sweetSpotStop } from './presets';
+import { detectMetadataPreset, detectPreset, isLegacyDefault, sweetSpotStop } from './presets';
 
 /** The key keeps its name across document versions; `version` inside says which. */
 export const STORAGE_KEY = 'pixelpareto:settings:v1';
@@ -81,6 +81,19 @@ function copyrightForV1(m: MetadataSettings): boolean {
   return m.exif || m.xmp || m.iptc;
 }
 
+/**
+ * `people` came later within version 2 (version 1 had none either): names
+ * and face areas went wherever XMP went. A document without it keeps them
+ * when it is otherwise Personal library, so that choice stays as it was;
+ * every other one takes the new default (removed).
+ */
+function withPeople(settings: Settings, raw: unknown): Settings {
+  const meta = (raw as { metadata?: unknown } | null)?.metadata;
+  if (typeof meta === 'object' && meta !== null && 'people' in meta) return settings;
+  const people = detectMetadataPreset({ ...settings.metadata, people: true }) === 'personal';
+  return { ...settings, metadata: { ...settings.metadata, people } };
+}
+
 /** Bring any stored shape to the current version. */
 export function migrate(raw: unknown): Stored {
   if (typeof raw !== 'object' || raw === null) {
@@ -89,8 +102,9 @@ export function migrate(raw: unknown): Stored {
   const r = raw as Record<string, unknown>;
   if (r.version === 1) {
     // Missing fields meant the defaults of that time.
-    const settings = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
-    settings.metadata.copyright = copyrightForV1(settings.metadata);
+    const legacy = sanitizeSettings(r.settings, { ...defaultSettings(), ...LEGACY_ENCODER });
+    legacy.metadata.copyright = copyrightForV1(legacy.metadata);
+    const settings = withPeople(legacy, r.settings);
     const prefs = { ...sanitizePrefs(r.prefs), level: levelForV1(settings), sweetSpot: null, sweetSpotPhotos: null };
     return { settings, prefs };
   }
@@ -101,7 +115,7 @@ export function migrate(raw: unknown): Stored {
     const prefs = sanitizePrefs(r.prefs);
     if (sweetSpotStop(prefs.sweetSpot) < 0) prefs.sweetSpot = null;
     prefs.sweetSpotPhotos = prefs.sweetSpot === null ? null : (prefs.sweetSpotPhotos ?? 1);
-    return { settings: sanitizeSettings(r.settings), prefs };
+    return { settings: withPeople(sanitizeSettings(r.settings), r.settings), prefs };
   }
   return { settings: defaultSettings(), prefs: defaultPrefs() };
 }

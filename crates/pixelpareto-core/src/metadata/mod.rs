@@ -234,6 +234,7 @@ pub fn prepare(
             serial_numbers: settings.serial_numbers,
             edit_history: settings.edit_history,
             dpi: settings.dpi,
+            people: settings.people,
             color_space: facts.color_space,
             axes_swapped: facts.axes_swapped,
         };
@@ -263,6 +264,9 @@ pub fn prepare(
             }
             if r.removed.history {
                 removed.add("Edit history");
+            }
+            if r.removed.people {
+                removed.add("People");
             }
         }
         // Unparsable XMP counts as content the switch would have dropped.
@@ -533,6 +537,7 @@ mod tests {
             dpi: false,
             serial_numbers: false,
             copyright: false,
+            people: false,
         };
         let p = prepare(&src, &s, &FACTS);
         assert!(

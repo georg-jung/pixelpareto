@@ -604,6 +604,7 @@ fn minimal_keeps_profile_and_copyright_but_no_capture_data() {
         dpi: false,
         serial_numbers: false,
         copyright: true,
+        people: false,
     };
     let input = rights_fixture(&et, "minimal");
     let c = convert_file(&input, &minimal, "minimal");
@@ -796,6 +797,7 @@ fn all_off_writes_only_jfif() {
         dpi: false,
         serial_numbers: false,
         copyright: false,
+        people: false,
     };
     let c = convert("lr-le.tif", &off, "all-off");
     let m = read_json(&et, &c.path, &[]);
@@ -975,6 +977,105 @@ fn darktable_develop_history_follows_the_edit_history_switch() {
         warnings.iter().any(|w| w.contains("edit history dropped")),
         "{warnings:?}"
     );
+}
+
+/// A copy of bare-le.tif with people tags as photo editors write them
+/// (fictional names): Lightroom's face regions (`mwg-rs:Regions`) and
+/// IPTC Extension persons, plus Windows Photo Gallery regions.
+fn people_fixture(et: &str) -> PathBuf {
+    let dir = scratch_dir();
+    let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+    xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
+    xmlns:stDim="http://ns.adobe.com/xap/1.0/sType/Dimensions#"
+    xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#"
+    xmlns:MP="http://ns.microsoft.com/photo/1.2/"
+    xmlns:MPRI="http://ns.microsoft.com/photo/1.2/t/RegionInfo#"
+    xmlns:MPReg="http://ns.microsoft.com/photo/1.2/t/Region#"
+   xmp:Rating="4">
+   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Picnic by the lighthouse</rdf:li></rdf:Alt></dc:title>
+   <dc:subject><rdf:Bag><rdf:li>picnic</rdf:li></rdf:Bag></dc:subject>
+   <Iptc4xmpExt:PersonInImage><rdf:Bag><rdf:li>Erika Muster</rdf:li></rdf:Bag></Iptc4xmpExt:PersonInImage>
+   <mwg-rs:Regions rdf:parseType="Resource">
+    <mwg-rs:AppliedToDimensions stDim:w="64" stDim:h="48" stDim:unit="pixel"/>
+    <mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType="Resource">
+     <mwg-rs:Name>Erika Muster</mwg-rs:Name>
+     <mwg-rs:Type>Face</mwg-rs:Type>
+     <mwg-rs:Area stArea:x="0.5" stArea:y="0.4" stArea:w="0.1" stArea:h="0.2" stArea:unit="normalized"/>
+    </rdf:li></rdf:Bag></mwg-rs:RegionList>
+   </mwg-rs:Regions>
+   <MP:RegionInfo rdf:parseType="Resource"><MPRI:Regions><rdf:Bag><rdf:li rdf:parseType="Resource">
+    <MPReg:PersonDisplayName>Erika Muster</MPReg:PersonDisplayName>
+    <MPReg:Rectangle>0.45, 0.3, 0.1, 0.2</MPReg:Rectangle>
+   </rdf:li></rdf:Bag></MPRI:Regions></MP:RegionInfo>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>"#;
+    let xmp = dir.join("people.xmp");
+    std::fs::write(&xmp, packet).unwrap();
+    let path = dir.join("people.tif");
+    std::fs::copy(Path::new(FIXTURES).join("bare-le.tif"), &path).unwrap();
+    let st = Command::new(et)
+        .args(["-q", "-m", "-overwrite_original"])
+        .arg(format!("-XMP<={}", xmp.display()))
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    // ExifTool reads every kind of people tag from the fixture.
+    let m = read_json(et, &path, &[]);
+    assert_eq!(s(&m, "XMP-iptcExt:PersonInImage"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-mwg-rs:RegionName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
+    path
+}
+
+#[test]
+fn people_tags_follow_the_people_switch() {
+    let Some(et) = exiftool() else { return };
+    let src = people_fixture(&et);
+    let run = |people: bool| {
+        let settings = Settings {
+            metadata: MetadataSettings {
+                people,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let out = pixelpareto_core::convert(&std::fs::read(&src).unwrap(), &settings).unwrap();
+        let path = src.with_extension(format!("people-{people}.jpg"));
+        std::fs::write(&path, &out.jpeg).unwrap();
+        let m = read_json(&et, &path, &[]);
+        assert_no_exiftool_problems(&et, &path, &m);
+        (m, out.report.metadata.removed)
+    };
+
+    // Default (off): no name and no region anywhere; the rest of the XMP stays.
+    let (m, removed) = run(false);
+    let all = serde_json::to_string(&m).unwrap();
+    assert!(!all.contains("Erika"), "{}", keys(&m));
+    assert_absent(
+        &m,
+        |k| k.starts_with("XMP-mwg-rs:") || k.starts_with("XMP-MP:") || k.contains("Person"),
+        "people tags",
+    );
+    assert_eq!(s(&m, "XMP-dc:Title"), "Picnic by the lighthouse");
+    assert_eq!(s(&m, "XMP-dc:Subject"), "picnic");
+    assert_eq!(num(&m, "XMP-xmp:Rating"), 4.0);
+    assert!(removed.contains(&"People".to_string()), "{removed:?}");
+
+    // On: kept as written.
+    let (m, removed) = run(true);
+    assert_eq!(s(&m, "XMP-iptcExt:PersonInImage"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-mwg-rs:RegionName"), "Erika Muster");
+    assert_eq!(s(&m, "XMP-mwg-rs:RegionType"), "Face");
+    assert_eq!(num(&m, "XMP-mwg-rs:RegionAreaX"), 0.5);
+    assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
+    assert!(!removed.contains(&"People".to_string()), "{removed:?}");
 }
 
 #[test]

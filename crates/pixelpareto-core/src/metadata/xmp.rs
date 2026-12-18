@@ -47,6 +47,10 @@ pub mod ns {
     pub const PLUS: &[u8] = b"http://ns.useplus.org/ldf/xmp/1.0/";
     /// Creative Commons rights expression (`cc:license`, `cc:attributionName`, ...).
     pub const CC: &[u8] = b"http://creativecommons.org/ns#";
+    /// Metadata Working Group regions (`mwg-rs:Regions`: faces, pets, focus).
+    pub const MWG_RS: &[u8] = b"http://www.metadataworkinggroup.com/schemas/regions/";
+    /// Microsoft Photo 1.2 (`MP:RegionInfo`: people tags of Windows Photo Gallery).
+    pub const MS_PHOTO_1_2: &[u8] = b"http://ns.microsoft.com/photo/1.2/";
     pub const XMP_META: &[u8] = b"adobe:ns:meta/";
     pub const XML: &[u8] = b"http://www.w3.org/XML/1998/namespace";
 }
@@ -73,6 +77,9 @@ pub struct XmpPolicy {
     pub edit_history: bool,
     /// `tiff:XResolution/YResolution/ResolutionUnit`.
     pub dpi: bool,
+    /// Names of people shown and image regions (`Iptc4xmpExt:PersonInImage`,
+    /// `PersonInImageWDetails`, `ImageRegion`, `mwg-rs:*`, `MP:RegionInfo`).
+    pub people: bool,
     pub color_space: OutputColorSpace,
     pub axes_swapped: bool,
 }
@@ -86,6 +93,8 @@ pub struct Categories {
     pub location_names: bool,
     pub serials: bool,
     pub history: bool,
+    /// Names of people shown and image regions.
+    pub people: bool,
     /// Camera/capture mirrors.
     pub camera: bool,
     /// Creator and copyright properties.
@@ -124,6 +133,7 @@ struct Class {
     location_name: bool,
     serial: bool,
     history: bool,
+    people: bool,
     camera: bool,
     resolution: bool,
     swapped_name: Option<&'static str>,
@@ -222,6 +232,12 @@ fn classify(ns: &[u8], local: &[u8]) -> Class {
             &[b"History", b"DerivedFrom", b"Ingredients", b"Pantry"],
         )
         || is(ns::PHOTOSHOP, &[b"DocumentAncestors"]);
+    // Who is in the picture, and where: face and other image regions.
+    c.people = is(
+        ns::IPTC_EXT,
+        &[b"PersonInImage", b"PersonInImageWDetails", b"ImageRegion"],
+    ) || ns == ns::MWG_RS
+        || is(ns::MS_PHOTO_1_2, &[b"RegionInfo"]);
     c.camera =
         is(ns::TIFF, &[b"Make", b"Model"]) || ns == ns::EXIF || ns == ns::EXIF_EX || ns == ns::AUX;
     c.resolution = is(
@@ -357,6 +373,7 @@ impl Stats {
         f.location_names |= c.location_name;
         f.serials |= c.serial;
         f.history |= c.history;
+        f.people |= c.people;
         f.camera |= c.camera;
 
         if hidden
@@ -367,6 +384,7 @@ impl Stats {
             || (c.location_name && !p.location)
             || (c.serial && (!p.serial_numbers || !p.exif))
             || (c.history && !p.edit_history)
+            || (c.people && !p.people)
             || (c.camera && !p.exif)
             || (c.resolution && !p.dpi)
         {
@@ -374,6 +392,7 @@ impl Stats {
             r.location_names |= c.location_name;
             r.serials |= c.serial;
             r.history |= c.history;
+            r.people |= c.people;
             r.camera |= c.camera && !p.exif;
             r.copyright |= copyright && !hidden && !p.copyright;
             return Action::Remove;
@@ -789,6 +808,7 @@ mod tests {
         serial_numbers: true,
         edit_history: true,
         dpi: true,
+        people: true,
         color_space: OutputColorSpace::Other,
         axes_swapped: false,
     };
@@ -796,6 +816,7 @@ mod tests {
         location: false,
         serial_numbers: false,
         edit_history: false,
+        people: false,
         ..ALL_ON
     };
 
@@ -1130,6 +1151,72 @@ mod tests {
         let r = filter(x, &ALL_ON);
         let s = String::from_utf8(r.packet.unwrap()).unwrap();
         assert!(s.contains("darktable:history_end") && s.contains("darktable:operation"));
+    }
+
+    /// Lightroom-style people tags and face regions, IPTC Extension
+    /// persons and Windows Photo Gallery regions (fictional names).
+    /// `{history}` is a Camera Raw attribute of the given size.
+    fn people_packet(history_bytes: usize) -> String {
+        format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+ xmlns:ext="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+ xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
+ xmlns:stDim="http://ns.adobe.com/xap/1.0/sType/Dimensions#"
+ xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#"
+ xmlns:MP="http://ns.microsoft.com/photo/1.2/"
+ xmlns:MPRI="http://ns.microsoft.com/photo/1.2/t/RegionInfo#"
+ xmlns:MPReg="http://ns.microsoft.com/photo/1.2/t/Region#" crs:Big="{}">
+ <dc:subject><rdf:Bag><rdf:li>lighthouse</rdf:li></rdf:Bag></dc:subject>
+ <ext:PersonInImage><rdf:Bag><rdf:li>Erika Muster</rdf:li></rdf:Bag></ext:PersonInImage>
+ <ext:PersonInImageWDetails><rdf:Bag><rdf:li ext:PersonName="Erika Muster"/></rdf:Bag></ext:PersonInImageWDetails>
+ <mwg-rs:Regions rdf:parseType="Resource">
+  <mwg-rs:AppliedToDimensions stDim:w="320" stDim:h="240" stDim:unit="pixel"/>
+  <mwg-rs:RegionList><rdf:Bag><rdf:li><rdf:Description mwg-rs:Name="Erika Muster" mwg-rs:Type="Face">
+   <mwg-rs:Area stArea:x="0.5" stArea:y="0.4" stArea:w="0.1" stArea:h="0.2" stArea:unit="normalized"/>
+  </rdf:Description></rdf:li></rdf:Bag></mwg-rs:RegionList>
+ </mwg-rs:Regions>
+ <MP:RegionInfo rdf:parseType="Resource"><MPRI:Regions><rdf:Bag><rdf:li MPReg:PersonDisplayName="Erika Muster" MPReg:Rectangle="0.45, 0.3, 0.1, 0.2"/></rdf:Bag></MPRI:Regions></MP:RegionInfo>
+</rdf:Description></rdf:RDF></x:xmpmeta>"#,
+            "h".repeat(history_bytes)
+        )
+    }
+
+    #[test]
+    fn people_and_regions_follow_the_people_switch() {
+        let x = people_packet(10);
+        let r = filter(x.as_bytes(), &DEFAULTS);
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        for gone in [
+            "Erika",
+            "PersonInImage",
+            "mwg-rs:",
+            "MP:RegionInfo",
+            "MPReg:",
+        ] {
+            assert!(!s.contains(gone), "{gone}: {s}");
+        }
+        assert!(s.contains("lighthouse"), "{s}");
+        assert!(r.found.people && r.removed.people);
+
+        let r = filter(x.as_bytes(), &ALL_ON);
+        let s = String::from_utf8(r.packet.unwrap()).unwrap();
+        assert_eq!(s.matches("Erika Muster").count(), 4, "{s}");
+        assert!(s.contains("mwg-rs:Regions") && s.contains("MP:RegionInfo"));
+        assert!(r.found.people && !r.removed.people);
+
+        // The retry without edit history keeps people off.
+        let x = people_packet(70_000);
+        let p = XmpPolicy {
+            people: false,
+            ..ALL_ON
+        };
+        let r = filter(x.as_bytes(), &p);
+        let s = String::from_utf8(r.packet.expect("history dropped, rest fits")).unwrap();
+        assert!(!s.contains("Erika") && !s.contains("crs:Big") && s.contains("lighthouse"));
+        assert!(r.removed.people && r.removed.history);
+        assert_eq!(r.warnings, ["XMP larger than 64 KB: edit history dropped"]);
     }
 
     fn big_packet(history_bytes: usize, other_bytes: usize) -> String {

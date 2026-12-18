@@ -82,6 +82,7 @@ describe('settings model', () => {
         dpi: true,
         serialNumbers: false,
         copyright: true,
+        people: false,
       },
       measure: 'off',
       targetSsimulacra2: null,
@@ -129,6 +130,8 @@ describe('settings model', () => {
     expect(s.metadata.exif).toBe(true);
     expect(s.metadata.copyright).toBe(true);
     expect(sanitizeSettings({ metadata: { copyright: false } }).metadata.copyright).toBe(false);
+    expect(s.metadata.people).toBe(false);
+    expect(sanitizeSettings({ metadata: { people: true } }).metadata.people).toBe(true);
     expect('gps' in s.metadata).toBe(false);
     expect('unknown' in s).toBe(false);
     expect(s.measure).toBe('full');
@@ -304,21 +307,21 @@ describe('settings store', () => {
 });
 
 describe('migration from version 1', () => {
-  /** Version 1 had no `copyright` switch. */
-  const { copyright: _, ...v1Metadata } = defaultSettings().metadata;
-  /** A version-1 document as the old app wrote it (every field present, no `copyright`). */
+  /** Version 1 had no `copyright` or `people` switch. */
+  const { copyright: _, people: _p, ...v1Metadata } = defaultSettings().metadata;
+  /** A version-1 document as the old app wrote it (every field present, no `copyright` or `people`). */
   const v1 = (settings: Partial<Settings>, prefs: Record<string, unknown> = {}) => {
-    const { copyright: _c, ...metadata } = { ...v1Metadata, ...settings.metadata };
+    const { copyright: _c, people: _q, ...metadata } = { ...v1Metadata, ...settings.metadata };
     return {
       version: 1,
       settings: { ...defaultSettings(), ...settings, metadata },
       prefs: { workers: 'auto', existingPolicy: 'skip', recursive: false, ...prefs },
     };
   };
-  /** What a version-1 document's settings become: `copyright` from its containers. */
+  /** What a version-1 document's settings become: `copyright` from its containers, people removed (none was Personal library). */
   const migrated = (doc: ReturnType<typeof v1>): Settings => {
     const m = doc.settings.metadata;
-    return { ...doc.settings, metadata: { ...m, copyright: m.exif || m.xmp || m.iptc } };
+    return { ...doc.settings, metadata: { ...m, copyright: m.exif || m.xmp || m.iptc, people: false } };
   };
   const oldDefaults: Partial<Settings> = { quality: 90, chroma: 'auto', progressive: 'standard', effort: 'balanced' };
 
@@ -404,6 +407,23 @@ describe('migration from version 1', () => {
     const { copyright: _c, ...metadata } = { ...defaultSettings().metadata, exif: false, xmp: false, iptc: false };
     const m = migrate({ version: 2, settings: { ...defaultSettings(), metadata }, prefs: {} });
     expect(m.settings.metadata.copyright).toBe(true);
+  });
+
+  it('a document without people keeps them only where it is otherwise Personal library', () => {
+    const { people: _p, ...photography } = defaultSettings().metadata;
+    const personal = { ...photography, location: true, serialNumbers: true };
+    const v2 = (metadata: object) => migrate({ version: 2, settings: { ...defaultSettings(), metadata }, prefs: {} });
+    expect(v2(photography).settings.metadata.people).toBe(false);
+    expect(v2(personal).settings.metadata).toEqual(metadataPreset('personal'));
+    // GPS is not part of the preset: Personal library with GPS off too.
+    expect(v2({ ...personal, location: false }).settings.metadata.people).toBe(true);
+    expect(v2({ ...personal, editHistory: true }).settings.metadata.people).toBe(false);
+    // A stored value is kept as it is.
+    expect(v2({ ...personal, people: false }).settings.metadata.people).toBe(false);
+    expect(v2({ ...photography, people: true }).settings.metadata.people).toBe(true);
+    // Version 1 had no people either.
+    const m = migrate(v1({ metadata: { ...defaultSettings().metadata, location: true, serialNumbers: true } }));
+    expect(m.settings.metadata).toEqual(metadataPreset('personal'));
   });
 
   it('the migrated document is written as version 2 and reads back the same', () => {
@@ -633,11 +653,13 @@ describe('Photographer choices', () => {
       dpi: true,
       serialNumbers: false,
       copyright: true,
+      people: false,
     });
     expect(metadataPreset('personal')).toEqual({
       ...defaultSettings().metadata,
       location: true,
       serialNumbers: true,
+      people: true,
     });
     expect(metadataPreset('minimal')).toEqual({
       icc: true,
@@ -649,14 +671,18 @@ describe('Photographer choices', () => {
       dpi: false,
       serialNumbers: false,
       copyright: true,
+      people: false,
     });
     for (const p of METADATA_PRESETS) {
       const s = applyMetadataPreset({ ...defaultSettings(), quality: 70 }, p.id);
       expect(detectMetadataPreset(s.metadata)).toBe(p.id);
       expect(s.quality).toBe(70);
     }
-    // Serial numbers are the difference between Photography and Personal library.
-    expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('personal');
+    // Serial numbers and people are the difference between Photography and Personal library.
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true, people: true })).toBe('personal');
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('custom');
+    expect(detectMetadataPreset({ ...defaultSettings().metadata, people: true })).toBe('custom');
+    expect(detectMetadataPreset({ ...metadataPreset('personal'), people: false })).toBe('custom');
     expect(detectMetadataPreset({ ...defaultSettings().metadata, editHistory: true })).toBe('custom');
     // GPS is a switch of its own next to the presets: ignored.
     expect(detectMetadataPreset({ ...defaultSettings().metadata, location: true })).toBe('photography');

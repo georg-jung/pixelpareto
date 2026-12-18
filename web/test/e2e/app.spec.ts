@@ -228,7 +228,7 @@ test('@layout landing: the editor choice switches the actions, keeps the layout 
   const section = page.getByRole('region', { name: 'Exporting from your editor' });
   await expect(section).toBeVisible();
   await expect(section).toContainText(
-    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers and edit history itself.',
+    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and people tags itself.',
   );
   const editor = section.getByRole('combobox', { name: 'Your photo editor' });
   await expect(editor).toHaveValue('lightroomClassic');
@@ -292,9 +292,11 @@ test('@layout export guide: every editor has its own steps; switching inside upd
     await noHorizontalOverflow(page);
     expect(await seriousViolations(page)).toEqual([]);
   }
-  // Settings are named where the current level shows them; people are not filtered.
+  // Settings are named where the current level shows them.
   await expect(dlg).toContainText('Convert to sRGB under Color in Photographer');
-  await expect(dlg).toContainText('Names of people and face areas tagged in your editor are kept');
+  await expect(dlg).toContainText(
+    'By default, PixelPareto removes names of people and face areas tagged in your editor; to keep them, choose Personal library under Photo information in Photographer.',
+  );
   await editor.selectOption('captureOne');
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();

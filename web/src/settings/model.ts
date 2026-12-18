@@ -23,6 +23,8 @@ export interface MetadataSettings {
   serialNumbers: boolean;
   /** Creator and copyright in every container, whatever exif/xmp/iptc say (docs/metadata.md). */
   copyright: boolean;
+  /** Names of people shown and face areas in XMP (docs/metadata.md). Off by default; Personal library keeps them. */
+  people: boolean;
 }
 
 export interface Settings {
@@ -109,6 +111,7 @@ export const METADATA_KEYS: readonly (keyof MetadataSettings)[] = [
   'dpi',
   'serialNumbers',
   'copyright',
+  'people',
 ];
 
 export function defaultMetadata(): MetadataSettings {
@@ -122,6 +125,7 @@ export function defaultMetadata(): MetadataSettings {
     dpi: true,
     serialNumbers: false,
     copyright: true,
+    people: false,
   };
 }
 
