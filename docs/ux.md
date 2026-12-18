@@ -274,11 +274,11 @@ ICC, workers, existing-JPEG policy, subfolders.
 Quality is one section: above the continuous slider and number, compact
 shortcuts to all seven detail stops in one segmented row (radios named
 like Photographer's scale: "Q70", "Smaller files", "Q82", "Balanced",
-"Q90", "Extra detail", "Q98"; in the 348 px sidebar the named ones wrap
-to two lines; below 420 px viewport width the row wraps into two rows
-of four and three in the same order, at the same type size, so no label
-is clipped or broken (an e2e check at 360 and 320 px); quality and
-chroma in the tooltip). Choosing one is Photographer's `applyStop`:
+"Q90", "Extra detail", "Q98"; in the 348 px sidebar (901–1180 px) and
+below 420 px viewport width the row wraps into two rows of four and
+three in the same order, so no label is clipped or broken whatever the
+system font (e2e checks at 1024, 360 and 320 px); quality and chroma in
+the tooltip). Choosing one is Photographer's `applyStop`:
 quality and automatic chroma, target mode off; effort, progressive mode
 and everything else stay. One is checked only while the settings are on
 that stop (quality and effective chroma, target off), whatever the speed;

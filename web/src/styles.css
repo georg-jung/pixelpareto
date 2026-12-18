@@ -1526,14 +1526,14 @@ fieldset {
   font-size: 13px;
 }
 
-/* Expert: the seven detail stops as one segmented row. Named stops wrap to
-   two lines; the others are short ("Q82"). */
+/* Expert: the seven detail stops as one segmented row (two rows where the
+   sidebar is narrow, below). Named stops may wrap to two lines; the others
+   are short ("Q82"). */
 .seg.stop-seg {
   grid-template-columns: repeat(7, auto);
   margin-bottom: 6px;
 }
 
-/* Narrow enough for a 348 px sidebar: "Balanced" is the widest word. */
 .stop-seg .seg-face {
   min-height: 40px;
   padding: 3px 2px;
@@ -1541,10 +1541,12 @@ fieldset {
   white-space: normal;
 }
 
-/* Phones (WCAG reflow): two rows of 4 and 3 in the same order, so every
-   label fits whole at the same size. The second row gets a top divider
-   instead of a left one at its start; the last stop closes off the empty cell. */
-@media (max-width: 420px) {
+/* Two rows of 4 and 3 in the same order wherever one row is tight: the
+   348 px sidebar (901–1180 px) and phones (WCAG reflow). Every label then
+   fits whole at the same size, whatever the system font. The second row gets
+   a top divider instead of a left one at its start; the last stop closes off
+   the empty cell. */
+@media (max-width: 420px), (min-width: 901px) and (max-width: 1180px) {
   .seg.stop-seg {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -1561,6 +1563,15 @@ fieldset {
 
 .stop-opt {
   position: relative;
+}
+
+/* Small phones (320–380 px): every segmented label a little tighter, so the
+   longest words ("Sequential") fit whole with wider system fonts. */
+@media (max-width: 380px) {
+  .seg-face {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
 }
 
 /* The remembered sweet spot: a small accent square (explained by the legend). */
