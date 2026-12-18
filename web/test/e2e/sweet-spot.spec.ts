@@ -121,7 +121,8 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   );
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
   await expect(rounds.nth(1)).toBeVisible();
-  await expect(dlg.getByText('On this photo alone: Q82.')).toBeVisible();
+  // One photo: the recommendation is this photo's result, said once.
+  await expect(dlg.getByText(/^On this photo alone/)).toBeHidden();
   await expect(dlg.locator('[data-result="size"]')).toHaveText(
     /^≈\d+\s%\ssmaller\sthan\sBalanced on this photo · ≈2\.6 MB per 24 MP photo$/,
   );
@@ -182,6 +183,10 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   await expect(dlg.locator('[data-result="size"]')).toHaveText(
     /^≈\d+\s%\ssmaller\sthan\sBalanced on your photos · ≈2\.6 MB per 24 MP photo$/,
   );
+  // Folded again at each reveal; from the second photo on it names this photo's own result.
+  await expect(dlg.locator('details.ss-answers-detail')).not.toHaveAttribute('open');
+  await answered.click();
+  await expect(dlg.getByText('On this photo alone: Q82.')).toBeVisible();
   // Every photo to convert was tested: no estimate.
   await expect(dlg.locator('[data-result="folder"]')).toBeHidden();
   expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 2 });

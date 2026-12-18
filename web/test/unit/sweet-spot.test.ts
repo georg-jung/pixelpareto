@@ -297,10 +297,8 @@ describe('calibration over several photos', () => {
 });
 
 describe('sweet spot status', () => {
-  it('says what is being prepared: the round, from the second photo on which photo, and another speed', () => {
-    expect(preparingText(1, 1, false)).toBe('Preparing A and B for round 1…');
-    expect(preparingText(1, 2, true)).toBe('Preparing A and B for round 2 at your speed setting…');
-    expect(preparingText(2, 1, false)).toBe('Preparing A and B for photo 2, round 1…');
-    expect(preparingText(5, 2, true)).toBe('Preparing A and B for photo 5, round 2 at your speed setting…');
+  it('says which round is being prepared, and when at another speed', () => {
+    expect(preparingText(1, false)).toBe('Preparing A and B for round 1…');
+    expect(preparingText(2, true)).toBe('Preparing A and B for round 2 at your speed setting…');
   });
 });

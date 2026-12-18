@@ -656,10 +656,10 @@ photos instead of explaining quality numbers (docs/ux.md).
   skipped ones not counted) is labelled as one and shown only when there
   are more of those than were tested. "Redo this photo" drops just that
   photo's result; a fresh calibration is closing and reopening the
-  dialog, so one button cannot discard several photos' answers. Stored: only
-  `prefs.sweetSpotPhotos` (1–5) next to `prefs.sweetSpot`, for Simple's
-  "Based on your visual preference on 4 photos."; a sweet spot stored
-  before it counts as one photo.
+  dialog, so one button cannot discard several photos' answers. Stored:
+  only `prefs.sweetSpotPhotos` (1–5) next to `prefs.sweetSpot`, for
+  Simple's "Based on your visual preference on 4 photos."; a sweet spot
+  stored before it counts as one photo.
 - **The comparison's viewer, two decodes.** The stage (pan, zoom, crops,
   renders in the comparison worker) is shared with the comparison view
   (`compare-stage.ts`). To flip without re-encoding the worker keeps two

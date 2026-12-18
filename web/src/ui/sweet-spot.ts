@@ -250,11 +250,9 @@ export function savingsText(s: Savings | null, n: number): { vs: string; folder:
 }
 
 /**
- * "Preparing A and B for round 1…"; from the second photo of the
- * calibration on "…for photo 2, round 1…"; " at your speed setting" when
+ * "Preparing A and B for round 1…", with " at your speed setting" when
  * encoding at another speed than the default (it may take longer).
  */
-export function preparingText(photo: number, round: number, otherSpeed: boolean): string {
-  const what = photo > 1 ? `photo ${photo}, round ${round}` : `round ${round}`;
-  return `Preparing A and B for ${what}${otherSpeed ? ' at your speed setting' : ''}…`;
+export function preparingText(round: number, otherSpeed: boolean): string {
+  return `Preparing A and B for round ${round}${otherSpeed ? ' at your speed setting' : ''}…`;
 }

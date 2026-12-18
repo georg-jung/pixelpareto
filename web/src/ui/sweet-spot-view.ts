@@ -202,22 +202,24 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   const useBtn = h('button', { type: 'button', class: 'btn' }, 'Use my sweet spot');
   const againBtn = h('button', { type: 'button', class: 'btn' }, 'Redo this photo');
   const closeBtn = h('button', { type: 'button', class: 'btn btn-quiet' }, 'Close');
-  /** The recommendation over the finished photos, while the reveal shows. */
-  let recommended: number | null = null;
+  /** The recommendation over the finished photos, or null before the first. */
+  const recommendation = () => (finished.size === 0 ? null : recommend([...finished.values()].map((p) => p.result)));
   nextBtn.addEventListener('click', () => {
     const next = nextPhoto(count, [...finished.keys()]);
     if (next !== null) openPhoto(next);
   });
   useBtn.addEventListener('click', () => {
-    if (recommended === null) return;
-    deps.use(recommended);
+    const rec = recommendation();
+    if (!rec) return;
+    deps.use(rec.stop);
     dlg.close();
   });
   // This photo's result leaves the calibration; its rounds start again. (A new calibration: close and reopen.)
   againBtn.addEventListener('click', () => {
     finished.delete(photo);
     // The remaining photos' recommendation is remembered; with none left, the stored one stays.
-    if (finished.size > 0) deps.remember(recommend([...finished.values()].map((p) => p.result)).stop, finished.size);
+    const rec = recommendation();
+    if (rec) deps.remember(rec.stop, finished.size);
     restart();
   });
   closeBtn.addEventListener('click', () => dlg.close());
@@ -262,8 +264,9 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     status.classList.toggle('sr-only', done);
     for (const b of answerBtns) b.disabled = !ready || !seenB;
     for (const input of showGroup.inputs) input.disabled = !ready;
-    // Up to five photos: once they are finished, only Redo this photo starts rounds again.
-    photoSelect.disabled = finished.size >= MAX_SWEET_SPOT_PHOTOS && count > MAX_SWEET_SPOT_PHOTOS;
+    // Up to five photos: once they are finished, the list offers only those (choosing one redoes it).
+    const full = finished.size >= MAX_SWEET_SPOT_PHOTOS;
+    for (const o of photoSelect.options) o.disabled = full && !finished.has(Number(o.value));
     showGroup.sync();
     stage.refresh();
   }
@@ -312,8 +315,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     // Each round starts at Fit: the size the photographer normally views at.
     stage.resetView();
     // Which photo of the calibration (a redone one keeps its place), and whose speed when not the default.
-    const nth = finished.size + (finished.has(photo) ? 0 : 1);
-    setText(status, preparingText(nth, spot.rounds.length, detectSpeed(deps.settings) !== 'optimized'));
+    setText(status, preparingText(spot.rounds.length, detectSpeed(deps.settings) !== 'optimized'));
     stage.setBusy(0);
     sync();
     keepFocus();
@@ -403,8 +405,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
     finished.set(photo, { result, bytes: { ...sizes } });
     const photos = [...finished.values()];
     const n = photos.length;
-    const rec = recommend(photos.map((p) => p.result));
-    recommended = rec.stop;
+    const rec = recommendation() ?? recommend([result]); // never null: this photo was just added
     deps.remember(rec.stop, n);
     const t = resultText(rec.stop, stopSettings(deps.settings, rec.stop));
     answersDetail.open = false;
@@ -423,6 +424,7 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
       ...spot.rounds.map((r, i) => h('li', null, roundText(i + 1, r, [sizes[r.pair[0]] ?? 0, sizes[r.pair[1]] ?? 0]))),
     );
     setText(photoResult, `On this photo alone: ${stopLabel(result)}.`);
+    photoResult.hidden = n === 1; // the recommendation then is this photo's result
     tip.hidden = n >= 3 || count < 3;
     // Fewer finished photos than the folder has: there is always another one.
     const more = n < maxPhotos;
@@ -448,7 +450,6 @@ export function openSweetSpot(deps: SweetSpotDeps): HTMLDialogElement {
   function restart(): void {
     spot = start(random);
     sizes = {};
-    recommended = null;
     show = 'a';
     void prepare();
   }
