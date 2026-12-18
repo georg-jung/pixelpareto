@@ -3,7 +3,8 @@
  * small synthetic photo, the reveal, Next photo and the calibration over two
  * photos, and "Use my sweet spot" choosing the stop from Simple; switching
  * photos while a round is prepared, Redo this photo; how Simple shows a
- * remembered sweet spot.
+ * remembered sweet spot; a photo that cannot be read; a full calibration over
+ * five photos with one exception.
  * Which side shows which stop is fixed by stubbing Math.random.
  */
 
@@ -33,6 +34,23 @@ const shownLayer = (page: Page) =>
       .filter((l) => !l.hidden)
       .map((l) => l.dataset.layer),
   );
+
+/**
+ * Both rounds of the current photo, answers given as buttons after seeing B
+ * (Math.random 0: the smaller stop is A). Expects focus on the A/B stage,
+ * where it lands by itself after an answer, Next photo or Redo.
+ */
+async function play(page: Page, first: string, second: string): Promise<void> {
+  const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
+  await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await expect(dlg.getByRole('group', { name: /^A and B/ })).toBeFocused();
+  await page.keyboard.press('b');
+  await dlg.getByRole('button', { name: first }).click();
+  await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  await page.keyboard.press('b');
+  await dlg.getByRole('button', { name: second }).click();
+  await expect(dlg).toHaveAttribute('data-state', 'result');
+}
 
 test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spot, which Simple then offers', async ({
   page,
@@ -145,24 +163,12 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 1 });
   await expect(invite).toBeHidden();
 
-  /** Both rounds of a photo, answers given as buttons (Math.random 0: the smaller stop is A). */
-  const play = async (first: string, second: string) => {
-    await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-    await expect(stage).toBeFocused();
-    await page.keyboard.press('b');
-    await dlg.getByRole('button', { name: first }).click();
-    await expect(dlg).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
-    await page.keyboard.press('b');
-    await dlg.getByRole('button', { name: second }).click();
-    await expect(dlg).toHaveAttribute('data-state', 'result');
-  };
-
   // Next photo picks the other photo; its rounds start, the first photo stays in the calibration.
   await dlg.getByRole('button', { name: 'Next photo' }).click();
   await expect(dlg.getByLabel('Photo')).toHaveValue('1');
   await expect(dlg).toHaveAttribute('data-round', '1');
   // Up to Balanced on this one (B, then A): the larger result counts.
-  await play('Prefer B', 'Prefer A');
+  await play(page, 'Prefer B', 'Prefer A');
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Balanced · Quality 87');
   await expect(dlg.locator('[data-result="coverage"]')).toHaveText('Enough on both photos (2 of 2).');
   await expect(status).toHaveText('Your sweet spot: Balanced. Enough on both photos (2 of 2).');
@@ -177,7 +183,7 @@ test('@layout two blind rounds, the reveal, a second photo, and Use my sweet spo
   await expect(dlg.getByLabel('Photo')).toHaveValue('1');
   // Until it is done again, the other photo's result is remembered.
   expect((await stored()).prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 1 });
-  await play('Prefer A', 'Prefer B');
+  await play(page, 'Prefer A', 'Prefer B');
   await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
   await expect(dlg.locator('[data-result="coverage"]')).toHaveText('Enough on both photos (2 of 2).');
   await expect(dlg.locator('[data-result="size"]')).toHaveText(
@@ -357,4 +363,82 @@ test('Simple: the sweet spot tags its preset; its own choice is picked like a pr
   await expect(radio('Balanced')).toBeChecked();
   await expect(page.locator('.choice').filter({ hasText: 'Your sweet spot' })).toBeHidden();
   expect((await stored()).prefs).toMatchObject({ sweetSpot: null, sweetSpotPhotos: null, inviteDismissed: true });
+});
+
+test('a photo that cannot be read: the error and Try again, no answers; another photo works', async ({ page }) => {
+  await gotoApp(page);
+  await writeFolder(page, 'ssbad', [
+    { path: 'a.tif', text: 'not a tiff at all' },
+    { path: 'b.tif', tiff: { width: 64, height: 48, seed: 3 } },
+  ]);
+  await openFolder(page, 'ssbad');
+  await fixRandom(page, 0);
+  await sidebarButton(page, 'Find your sweet spot…').click();
+  const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
+  await expect(dlg.getByLabel('Photo')).toHaveValue('0');
+  await expect(dlg).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  const error = dlg.getByRole('alert');
+  await expect(error).toContainText('Not a supported image file');
+  const retry = dlg.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  const answers = dlg.getByRole('group', { name: 'Your answer' }).getByRole('button');
+  await expect(answers).toHaveCount(3);
+  for (const b of await answers.all()) await expect(b).toBeDisabled();
+  // Try again reads it again: still broken. The button hides while it does,
+  // so focus moves to the stage (it would stay on a button that did nothing).
+  await retry.click();
+  await expect(dlg.getByRole('group', { name: /^A and B/ })).toBeFocused();
+  await expect(dlg).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await expect(error).toContainText('Not a supported image file');
+  await expect(retry).toBeVisible();
+
+  // Another photo clears the error and can be compared.
+  await dlg.getByLabel('Photo').selectOption('b.tif');
+  await expect(error).toBeHidden();
+  await expect(retry).toBeHidden();
+  await dlg.getByRole('group', { name: /^A and B/ }).focus();
+  await play(page, 'Prefer A', 'Prefer B');
+  await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
+});
+
+test('five photos: one exception is allowed, then only those five can be chosen', async ({ page }) => {
+  await gotoApp(page);
+  const names = ['p1.tif', 'p2.tif', 'p3.tif', 'p4.tif', 'p5.tif', 'p6.tif'];
+  await writeFolder(
+    page,
+    'ss5',
+    names.map((path, i) => ({ path, tiff: { width: 48, height: 32, seed: i + 1 } })),
+  );
+  await openFolder(page, 'ss5');
+  await fixRandom(page, 0);
+  await sidebarButton(page, 'Find your sweet spot…').click();
+  const dlg = page.getByRole('dialog', { name: 'Find your sweet spot' });
+  const coverage = dlg.locator('[data-result="coverage"]');
+
+  // Balanced on the first photo (B, then A), Q82 on the next four (A, then B).
+  await dlg.getByRole('group', { name: /^A and B/ }).focus();
+  await play(page, 'Prefer B', 'Prefer A');
+  for (let i = 0; i < 4; i++) {
+    await dlg.getByRole('button', { name: 'Next photo' }).click();
+    await play(page, 'Prefer A', 'Prefer B');
+    if (i === 2) {
+      // After the fourth photo the largest result (Balanced) still counts.
+      await expect(dlg.locator('[data-result="name"]')).toHaveText('Balanced · Quality 87');
+      await expect(coverage).toHaveText('Enough on all 4 photos (4 of up to 5).');
+    }
+  }
+  // Up to four photos the largest result counts; at five one exception is allowed.
+  await expect(dlg.locator('[data-result="name"]')).toHaveText('Q82 · Between Smaller files and Balanced');
+  await expect(coverage).toHaveText('Enough on 4 of 5 photos; on one you preferred Balanced.');
+  await expect(dlg.getByRole('button', { name: 'Next photo' })).toBeHidden();
+  await expect(dlg.getByRole('button', { name: 'Use my sweet spot' })).toHaveClass(/btn-primary/);
+  // Only the five finished photos can be chosen (the spread left out p3).
+  const photo = dlg.getByLabel('Photo');
+  await expect(photo.locator('option:disabled')).toHaveText(['p3.tif']);
+
+  await dlg.getByRole('button', { name: 'Use my sweet spot' }).click();
+  await expect(dlg).toBeHidden();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('pixelpareto:settings:v1') ?? '{}'));
+  expect(stored.prefs).toMatchObject({ sweetSpot: 82, sweetSpotPhotos: 5 });
+  expect(stored.settings).toMatchObject({ quality: 82 });
 });
