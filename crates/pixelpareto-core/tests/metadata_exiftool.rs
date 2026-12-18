@@ -982,9 +982,7 @@ fn darktable_develop_history_follows_the_edit_history_switch() {
 /// A copy of bare-le.tif with people tags as photo editors write them
 /// (fictional names): Lightroom's face regions (`mwg-rs:Regions`) and
 /// IPTC Extension persons and regions, plus Windows Photo Gallery and
-/// ACDSee regions. Older ExifTool releases (CI's) do not read ACDSee
-/// regions, so only the "no name left" check covers them here; the XMP unit
-/// test checks them directly.
+/// ACDSee regions.
 fn people_fixture(et: &str) -> PathBuf {
     let dir = scratch_dir();
     let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -1042,12 +1040,31 @@ fn people_fixture(et: &str) -> PathBuf {
     assert!(st.success());
     // ExifTool reads every kind of people tag from the fixture.
     let m = read_json(et, &path, &[]);
-    assert_eq!(s(&m, "XMP-iptcExt:PersonInImage"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-mwg-rs:RegionName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
+    assert_people_named(&m);
     path
+}
+
+/// Every kind of people tag in the fixture names Erika Muster, counted per
+/// ExifTool group by value: tag names differ between ExifTool releases
+/// (CI's 12.76 names ACDSee regions `RegionsRegionListName`, 13.x
+/// `ACDSeeRegionName`).
+fn assert_people_named(m: &Map<String, Value>) {
+    let named = |group: &str| {
+        m.iter()
+            .filter(|(k, v)| {
+                k.starts_with(group)
+                    && match v {
+                        Value::Array(a) => a.iter().any(|x| x == "Erika Muster"),
+                        v => *v == "Erika Muster",
+                    }
+            })
+            .count()
+    };
+    // PersonInImage, PersonInImageWDetails and ImageRegion.
+    assert_eq!(named("XMP-iptcExt:"), 3, "{}", keys(m));
+    for group in ["XMP-mwg-rs:", "XMP-MP:", "XMP-acdsee-rs:"] {
+        assert_eq!(named(group), 1, "{group}\n{}", keys(m));
+    }
 }
 
 #[test]
@@ -1092,13 +1109,9 @@ fn people_tags_follow_the_people_switch() {
 
     // On: kept as written.
     let (m, removed) = run(true);
-    assert_eq!(s(&m, "XMP-iptcExt:PersonInImage"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-mwg-rs:RegionName"), "Erika Muster");
+    assert_people_named(&m);
     assert_eq!(s(&m, "XMP-mwg-rs:RegionType"), "Face");
     assert_eq!(num(&m, "XMP-mwg-rs:RegionAreaX"), 0.5);
-    assert_eq!(s(&m, "XMP-MP:RegionPersonDisplayName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-iptcExt:PersonInImageName"), "Erika Muster");
-    assert_eq!(s(&m, "XMP-iptcExt:ImageRegionName"), "Erika Muster");
     assert!(!removed.contains(&"People tags".to_string()), "{removed:?}");
 }
 
