@@ -23,6 +23,7 @@ import {
 import { applyStop, DETAIL_STOPS, presetName, simpleSweetSpot } from '../settings/presets';
 import * as store from '../settings/store';
 import { WorkerClient } from '../worker/client';
+import type { WasmInfo } from '../worker/protocol';
 import { batchView } from './batch-view';
 import { applyCompare } from './compare-session';
 import type { ComparePhoto } from './compare-stage';
@@ -30,8 +31,9 @@ import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h, nextId } from './dom';
 import { openExportGuide } from './export-guide';
+import { diagnosticsReport, feedbackUrl, siteUrl } from './feedback';
 import { fileTable } from './file-table';
-import { footer } from './footer';
+import { footer, openDiagnostics } from './footer';
 import * as fmt from './format';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -59,7 +61,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const controller = new BatchController({
     createWorker: () => WorkerClient.spawn(),
     poolSize,
-    budgetBytes: memoryBudget(caps.deviceMemory),
+    // Phones and tablets rarely say how much memory they have, and have little.
+    budgetBytes: memoryBudget(caps.deviceMemory ?? (caps.mobile ? 2 : undefined)),
   });
 
   const persist = () => store.save({ settings, prefs });
@@ -336,7 +339,13 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       // The level, the editor and a dismissed invitation are view choices,
       // not settings: they stay. The sweet spot is forgotten.
       settings = defaultSettings();
-      prefs = { ...defaultPrefs(), level: prefs.level, editor: prefs.editor, inviteDismissed: prefs.inviteDismissed };
+      prefs = {
+        ...defaultPrefs(),
+        level: prefs.level,
+        editor: prefs.editor,
+        inviteDismissed: prefs.inviteDismissed,
+        desktopNoteDismissed: prefs.desktopNoteDismissed,
+      };
       persist();
       panel.sync();
       if (controller.phase === 'ready' || controller.phase === 'scanning') void controller.rescan(prefs);
@@ -371,10 +380,35 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
         persist();
       },
     },
+    desktopNote: {
+      show: () => !prefs.desktopNoteDismissed,
+      dismiss() {
+        prefs = { ...prefs, desktopNoteDismissed: true };
+        persist();
+      },
+    },
+    feedbackUrl: () => feedbackUrl(prefs.level, navigator.userAgent),
+    openDiagnostics: () => openDiagnostics(diagnostics()),
   });
   const table = fileTable(controller, { compare });
 
-  const engine = h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
+  const engine = unsupported
+    ? h('span', { class: 'engine', 'data-state': 'failed' }, 'engine unavailable')
+    : h('span', { class: 'engine', 'data-state': 'loading' }, 'engine loading…');
+  /** The engine probe's result, for the diagnostics report. */
+  let engineInfo: WasmInfo | 'failed' | null = null;
+  const diagnostics = () =>
+    diagnosticsReport({
+      userAgent: navigator.userAgent,
+      caps,
+      engine: engineInfo,
+      settings,
+      prefs,
+      phase: controller.phase,
+      summary: controller.summary,
+      items: controller.items,
+      stats: controller.stats(),
+    });
   const guideBtn = h(
     'button',
     { type: 'button', class: 'btn btn-quiet btn-small', 'aria-haspopup': 'dialog' },
@@ -383,20 +417,45 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   guideBtn.addEventListener('click', () => openExportGuide(prefs.editor, prefs.level, setEditor));
 
   const banners = h('div', { class: 'banners' });
+  const compareLink = (text: string) =>
+    h('a', { href: siteUrl('/compare/'), target: '_blank', rel: 'noopener noreferrer' }, text);
   if (unsupported) {
     banners.append(
       h(
         'div',
         { class: 'banner banner-error', role: 'alert' },
-        h('strong', null, 'This browser cannot run PixelPareto. '),
-        !caps.wasm || !caps.workers
-          ? 'It lacks WebAssembly or Web Workers.'
-          : 'It lacks WebAssembly SIMD, which the encoder needs.',
-        ' Use a current version of Chrome, Edge, Firefox or Safari (16.4+).',
+        h(
+          'p',
+          null,
+          h('strong', null, 'This browser cannot run PixelPareto. '),
+          !caps.wasm || !caps.workers
+            ? 'It lacks WebAssembly or Web Workers.'
+            : 'It lacks WebAssembly SIMD, which the encoder needs.',
+        ),
+        h(
+          'p',
+          null,
+          'Use a current desktop browser: Chrome or Edge write the JPEGs straight into your folder; Firefox and Safari (16.4+) download them one by one. ',
+          compareLink('Meanwhile, test your eyes in the blind comparison →'),
+        ),
       ),
     );
-  }
-  if (!caps.directoryPicker) {
+  } else if (caps.mobile) {
+    // Not an error: the app may work, but it is not made for this device.
+    banners.append(
+      h(
+        'div',
+        { class: 'banner', role: 'note' },
+        h(
+          'p',
+          null,
+          h('strong', null, 'PixelPareto is made for a computer. '),
+          'It converts folders of full-resolution TIFF exports from your photo editor. Phones and tablets cannot choose such folders or write next to them, and may run out of memory. Open this page on a desktop computer, ideally in Chrome or Edge.',
+        ),
+        h('p', null, compareLink('On this device: can you see the difference? Try the blind comparison →')),
+      ),
+    );
+  } else if (!caps.directoryPicker) {
     banners.append(
       h(
         'div',
@@ -420,16 +479,16 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     ),
     h('div', { class: 'topbar-actions' }, guideBtn),
   );
-  const foot = footer(engine);
+  const foot = footer({ engine, feedbackUrl: () => feedbackUrl(prefs.level, navigator.userAgent), diagnostics });
   root.replaceChildren(
     h('a', { class: 'skip', href: '#main' }, 'Skip to content'),
     header,
     banners,
     h('div', { class: 'layout' }, main, panel.el),
-    foot,
+    foot.el,
     ...(fallbackInput ? [fallbackInput] : []),
   );
-  void registerPwa(controller, banners, foot);
+  void registerPwa(controller, banners, foot.el);
   panel.sync();
   stickWhenFits(panel.el, main, 16);
 
@@ -455,6 +514,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     panel.setCompareBlocked(compareBlocked());
     table.el.dataset.level = prefs.level;
     table.el.hidden = controller.items.length === 0;
+    foot.sync();
     document.body.dataset.phase = controller.phase;
   }
   controller.subscribe(() => schedule());
@@ -493,6 +553,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     const probe = WorkerClient.spawn();
     probe.ready.then(
       (info) => {
+        engineInfo = info;
         engine.textContent = `${info.encoder}${info.relaxedSimd ? ' · relaxed SIMD' : info.simd128 ? ' · SIMD' : ''}`;
         engine.dataset.state = 'ready';
         document.body.dataset.engine = 'ready';
@@ -500,6 +561,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       },
       (e: unknown) => {
         engineFailed = true;
+        engineInfo = 'failed';
         // The comparison entries' reason and the invitation follow.
         schedule(true);
         engine.textContent = 'engine failed';

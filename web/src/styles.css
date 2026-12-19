@@ -364,6 +364,19 @@ code {
   background: var(--danger-tint);
 }
 
+.banner p + p {
+  margin-top: 6px;
+}
+
+.banner a {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.banner a:hover {
+  color: var(--accent);
+}
+
 .layout {
   flex: 1;
   display: grid;
@@ -419,6 +432,53 @@ code {
 .footer-meta a:hover,
 .footer-meta .linkbtn:hover {
   color: var(--accent);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.footer-links a,
+.footer-links .linkbtn {
+  color: var(--text);
+}
+
+.footer-links a:hover,
+.footer-links .linkbtn:hover {
+  color: var(--accent);
+}
+
+.beta-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  font: 600 11px / 1.5 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The diagnostics report: shown read-only before it is copied. */
+.diag-text {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--line-2);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  white-space: pre;
+}
+
+.diag-status {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .engine[data-state="ready"]::before {
@@ -780,6 +840,11 @@ code {
 
 .invite strong {
   color: var(--text);
+}
+
+.feedback-line {
+  margin-top: 14px;
+  color: var(--muted);
 }
 
 .bar-row {

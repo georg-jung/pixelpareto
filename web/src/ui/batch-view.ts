@@ -11,6 +11,7 @@ import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { type Child, h, nextId, replace, setAttr, setText } from './dom';
 import { editorSelect, openExportGuide, presetLink, UNIVERSAL_ADVICE } from './export-guide';
+import { siteUrl } from './feedback';
 import * as fmt from './format';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -42,6 +43,15 @@ export interface BatchViewDeps {
     /** "No thanks": never shown again. */
     dismiss(): void;
   };
+  /** The planned desktop app, after a successful batch until "No thanks". */
+  desktopNote: {
+    show(): boolean;
+    dismiss(): void;
+  };
+  /** The voluntary feedback form (a link the user clicks). */
+  feedbackUrl(): string;
+  /** Open the diagnostics report (shown before anything is copied). */
+  openDiagnostics(): void;
 }
 
 export interface BatchView {
@@ -649,6 +659,32 @@ export function batchView(deps: BatchViewDeps): BatchView {
           )
         : null;
 
+    const diagnostics = h(
+      'button',
+      { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
+      'Copy diagnostics',
+    );
+    diagnostics.addEventListener('click', () => deps.openDiagnostics());
+    const feedback = h(
+      'p',
+      { class: 'feedback-line small' },
+      st.failed > 0 ? 'Something wrong? ' : 'How did it go? ',
+      h(
+        'a',
+        {
+          href: deps.feedbackUrl(),
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          // The level may have changed since the summary was built.
+          onclick: (e: Event) => (e.currentTarget as HTMLAnchorElement).setAttribute('href', deps.feedbackUrl()),
+        },
+        'Send feedback',
+      ),
+      ' · ',
+      diagnostics,
+    );
+    // Only after a batch that wrote everything it planned: never on errors or a cancel.
+    const success = !cancelled && st.done > 0 && st.failed === 0;
     const el = h(
       'section',
       { class: `phase panel summary${cancelled ? ' is-cancelled' : ''}`, 'aria-labelledby': 'sum-h' },
@@ -661,6 +697,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
       failedBox,
       verify,
       sizeNote,
+      feedback,
+      success && deps.desktopNote.show() ? desktopNote() : null,
     );
     return {
       el,
@@ -669,6 +707,43 @@ export function batchView(deps: BatchViewDeps): BatchView {
         for (const b of buttons) b.disabled = starting;
       },
     };
+  }
+
+  /**
+   * The planned Mac app: a preview, not a product. Shown under a successful
+   * summary; "No thanks" hides it for good.
+   */
+  function desktopNote(): HTMLElement {
+    const textId = nextId('desktop');
+    const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
+    const el = h(
+      'aside',
+      { class: 'invite desktop-note', 'aria-labelledby': textId },
+      h(
+        'p',
+        null,
+        h('strong', { id: textId }, 'Make this part of your Lightroom workflow.'),
+        ' We’re exploring PixelPareto for Mac, with native performance, direct export from Lightroom Classic and background processing. Planned as a one-time purchase of $29; this browser app stays free.',
+      ),
+      h(
+        'div',
+        { class: 'btn-row' },
+        h(
+          'a',
+          { class: 'btn btn-small', href: siteUrl('/desktop/'), target: '_blank', rel: 'noopener noreferrer' },
+          'Tell me more →',
+        ),
+        noThanks,
+      ),
+    );
+    noThanks.addEventListener('click', () => {
+      deps.desktopNote.dismiss();
+      // The note is gone: keep keyboard users at the summary's actions.
+      const next = el.closest('.summary')?.querySelector<HTMLElement>('.folder-head button:not([disabled])');
+      el.remove();
+      (next ?? document.getElementById('main'))?.focus();
+    });
+    return el;
   }
 
   function group(phase: Phase): { key: string; make: () => PhaseView } {

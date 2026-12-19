@@ -401,6 +401,7 @@ test('an old version-1 document with custom settings opens in Expert, unchanged'
       sweetSpotPhotos: null,
       inviteDismissed: false,
       editor: 'lightroomClassic',
+      desktopNoteDismissed: false,
     },
   });
 });

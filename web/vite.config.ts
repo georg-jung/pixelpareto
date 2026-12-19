@@ -32,6 +32,11 @@ function gitInfo(): { commit: string; modified: boolean } {
 
 const build = gitInfo();
 
+/** An origin from the environment without a trailing slash (docs: the beta contract). */
+function origin(name: string, fallback: string): string {
+  return (process.env[name] || fallback).replace(/\/+$/, '');
+}
+
 const serviceWorker: Plugin = {
   name: 'pixelpareto-service-worker',
   apply: 'build',
@@ -63,6 +68,9 @@ export default defineConfig(({ mode }) => ({
     __GIT_MODIFIED__: JSON.stringify(build.modified),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
     __TEST_HOOKS__: JSON.stringify(mode === 'test' || mode === 'development'),
+    // Only for links the user clicks; the app never fetches from them.
+    __SITE_URL__: JSON.stringify(origin('PP_SITE_URL', 'https://pixelpareto.com')),
+    __APP_URL__: JSON.stringify(origin('PP_APP_URL', 'https://pixelpareto.app')),
   },
   build: {
     target: 'es2022',

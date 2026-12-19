@@ -36,12 +36,28 @@ export interface Capabilities {
   hardwareConcurrency: number | undefined;
   /** GB, as reported by navigator.deviceMemory (Chromium only, capped at 8). */
   deviceMemory: number | undefined;
+  /** A phone or tablet: no folders of TIFF exports, little memory (the app says so). */
+  mobile: boolean;
+}
+
+/**
+ * Phones and tablets, from what the browser says about itself. iPadOS
+ * Safari reports a Mac, but one with a touch screen.
+ */
+export function isMobile(nav: {
+  userAgent: string;
+  maxTouchPoints?: number;
+  userAgentData?: { mobile?: boolean };
+}): boolean {
+  if (nav.userAgentData?.mobile) return true;
+  const ua = nav.userAgent;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1);
 }
 
 export function detectCapabilities(): Capabilities {
   const wasm = typeof WebAssembly === 'object' && typeof WebAssembly.validate === 'function';
   const simd = validates(SIMD_PROBE);
-  const nav = navigator as Navigator & { deviceMemory?: number };
+  const nav = navigator as Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } };
   const w = window as Window & { showDirectoryPicker?: unknown };
   return {
     wasm,
@@ -51,5 +67,6 @@ export function detectCapabilities(): Capabilities {
     dropHandles: typeof DataTransferItem !== 'undefined' && 'getAsFileSystemHandle' in DataTransferItem.prototype,
     hardwareConcurrency: nav.hardwareConcurrency || undefined,
     deviceMemory: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : undefined,
+    mobile: isMobile(nav),
   };
 }

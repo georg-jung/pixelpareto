@@ -151,10 +151,13 @@ describe('settings model', () => {
       sweetSpotPhotos: null,
       inviteDismissed: false,
       editor: 'lightroomClassic',
+      desktopNoteDismissed: false,
     });
     expect(sanitizePrefs({ level: 'guru' }).level).toBe('simple');
     expect(sanitizePrefs({ inviteDismissed: true }).inviteDismissed).toBe(true);
     expect(sanitizePrefs({ inviteDismissed: 'yes' }).inviteDismissed).toBe(false);
+    expect(sanitizePrefs({ desktopNoteDismissed: true }).desktopNoteDismissed).toBe(true);
+    expect(sanitizePrefs({ desktopNoteDismissed: 1 }).desktopNoteDismissed).toBe(false);
     expect(sanitizePrefs({ workers: 0 }).workers).toBe('auto');
     expect(sanitizePrefs({ workers: 17 }).workers).toBe('auto');
     expect(sanitizePrefs({ workers: 2.5 }).workers).toBe('auto');
@@ -197,6 +200,7 @@ describe('settings store', () => {
       sweetSpotPhotos: null,
       inviteDismissed: true,
       editor: 'darktable' as const,
+      desktopNoteDismissed: true,
     };
     const text = serialize({ settings: defaultSettings(), prefs });
     expect(JSON.parse(text).prefs).toEqual(prefs);
@@ -215,6 +219,7 @@ describe('settings store', () => {
       sweetSpotPhotos: 4,
       inviteDismissed: false,
       editor: 'captureOne' as const,
+      desktopNoteDismissed: false,
     };
     save({ settings, prefs }, st);
     expect(JSON.parse(st.getItem(STORAGE_KEY) ?? '')).toMatchObject({ version: 2, prefs: { level: 'photographer' } });
@@ -383,6 +388,7 @@ describe('migration from version 1', () => {
         sweetSpotPhotos: null,
         inviteDismissed: false,
         editor: 'lightroomClassic',
+        desktopNoteDismissed: false,
       });
       expect(m.settings).toEqual(migrated(doc));
     }

@@ -1,0 +1,149 @@
+/**
+ * Voluntary feedback (a GitHub issue form) and the diagnostics report the
+ * user can copy into it. Both are only ever sent by the user: the app
+ * fetches nothing, it only links (docs/architecture.md, invariant 7).
+ *
+ * The report is built from an allowlist of numbers and short enum values.
+ * It never contains file or folder names, paths, error messages (they can
+ * name files), metadata values (camera, lens, dates, places, profile
+ * descriptions) or image content. test/unit/feedback.test.ts checks this.
+ */
+
+import type { BatchItem, Phase, PlanSummary, Stats } from '../batch/controller';
+import type { Capabilities } from '../capabilities';
+import { type Prefs, type Settings, toWireSettings } from '../settings/model';
+import type { WasmInfo } from '../worker/protocol';
+
+/** The beta feedback issue form (.github/ISSUE_TEMPLATE/beta-feedback.yml); its field ids are prefilled. */
+export const FEEDBACK_FORM = 'https://github.com/georg-jung/pixelpareto/issues/new?template=beta-feedback.yml';
+
+/** A page of the product website (`/technology/`, `/desktop/`, ...). */
+export function siteUrl(path: string): string {
+  return `${__SITE_URL__}${path}`;
+}
+
+export type BrowserFamily = 'Chrome' | 'Edge' | 'Opera' | 'Firefox' | 'Safari' | 'Other';
+
+/** Browser family and major version from the user agent string. */
+export function browserFamily(ua: string): { family: BrowserFamily; major: string | null } {
+  const m = (re: RegExp) => ua.match(re)?.[1] ?? null;
+  if (/Edg(e|A|iOS)?\//.test(ua)) return { family: 'Edge', major: m(/Edg(?:e|A|iOS)?\/(\d+)/) };
+  if (/OPR\//.test(ua)) return { family: 'Opera', major: m(/OPR\/(\d+)/) };
+  if (/Firefox\/|FxiOS\//.test(ua)) return { family: 'Firefox', major: m(/(?:Firefox|FxiOS)\/(\d+)/) };
+  if (/Chrome\/|CriOS\//.test(ua)) return { family: 'Chrome', major: m(/(?:Chrome|CriOS)\/(\d+)/) };
+  if (/Safari\//.test(ua) && /Version\//.test(ua)) return { family: 'Safari', major: m(/Version\/(\d+)/) };
+  return { family: 'Other', major: null };
+}
+
+/** Operating system family from the user agent string (no versions). */
+export function osFamily(ua: string, mobile: boolean): string {
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && mobile)) return 'iOS/iPadOS';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Mac OS X|Macintosh/.test(ua)) return 'macOS';
+  if (/Windows/.test(ua)) return 'Windows';
+  if (/CrOS/.test(ua)) return 'ChromeOS';
+  if (/Linux/.test(ua)) return 'Linux';
+  return 'Other';
+}
+
+/** The issue form, prefilled with the app version, the settings level and the browser family only. */
+export function feedbackUrl(level: Prefs['level'], ua: string): string {
+  const q = new URLSearchParams({ version: __APP_VERSION__, level, browser: browserFamily(ua).family });
+  return `${FEEDBACK_FORM}&${q.toString()}`;
+}
+
+/** A short code-like value (error codes, formats) or a placeholder: never free text. */
+function token(v: unknown): string {
+  return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(v) ? v : 'other';
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function median(xs: number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
+}
+
+/** "name×3, other×1", sorted by name. */
+function counts(values: string[]): string {
+  const c = new Map<string, number>();
+  for (const v of values) c.set(v, (c.get(v) ?? 0) + 1);
+  return [...c.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, n]) => `${k}×${n}`)
+    .join(', ');
+}
+
+export interface DiagnosticsInput {
+  userAgent: string;
+  caps: Capabilities;
+  /** The engine probe: its info, 'failed', or null while loading / unsupported. */
+  engine: WasmInfo | 'failed' | null;
+  settings: Settings;
+  prefs: Prefs;
+  phase: Phase;
+  summary: PlanSummary | null;
+  items: readonly BatchItem[];
+  stats: Stats;
+}
+
+/** The plain-text report shown (read-only) before the user copies it. */
+export function diagnosticsReport(d: DiagnosticsInput): string {
+  const b = browserFamily(d.userAgent);
+  const c = d.caps;
+  const engine =
+    d.engine === 'failed'
+      ? 'failed to start'
+      : d.engine === null
+        ? 'not started'
+        : `${token(d.engine.encoder.replace(/\s+/g, '-'))} · ${d.engine.relaxedSimd ? 'relaxed SIMD build' : d.engine.simd128 ? 'SIMD128 build' : 'scalar build'}`;
+  const p = d.prefs;
+  const lines = [
+    'PixelPareto diagnostics (no file names, paths, metadata or image content)',
+    `app: ${__APP_VERSION__} · ${__GIT_COMMIT__ ? __GIT_COMMIT__.slice(0, 12) : __GIT_MODIFIED__ ? 'local build (modified)' : 'local build'} · built ${__BUILD_DATE__}`,
+    `browser: ${b.family}${b.major ? ` ${b.major}` : ''} · ${osFamily(d.userAgent, c.mobile)}${c.mobile ? ' · mobile' : ''}`,
+    `capabilities: wasm=${c.wasm} simd=${c.simd} workers=${c.workers} directoryPicker=${c.directoryPicker} dropHandles=${c.dropHandles} cores=${num(c.hardwareConcurrency) ?? '?'} memoryGB=${num(c.deviceMemory) ?? '?'}`,
+    `engine: ${engine}`,
+    `level: ${p.level} · workers=${p.workers} · existing=${p.existingPolicy} · subfolders=${p.recursive} · sweetSpot=${p.sweetSpot ?? 'none'}${p.sweetSpot !== null ? ` (${p.sweetSpotPhotos ?? 1} photos)` : ''}`,
+    `settings: ${JSON.stringify(toWireSettings(d.settings))}`,
+    `phase: ${d.phase}`,
+  ];
+  const s = d.summary;
+  if (s) {
+    lines.push(
+      `plan: toConvert=${s.toConvert} alreadyConverted=${s.alreadyConverted} replacing=${s.replacing} emptyLeftovers=${s.emptyLeftovers} renamed=${s.renamed} ignored=${s.ignored} folders=${s.directories} inputMB=${(s.totalInputBytes / 1e6).toFixed(1)}`,
+    );
+  }
+  const st = d.stats;
+  if (st.total > 0) {
+    lines.push(
+      `result: done=${st.done} failed=${st.failed} skipped=${st.skipped} remaining=${st.remaining} warnings=${st.warnings}`,
+    );
+    const done = d.items.filter((i) => i.status === 'done');
+    const formats = done.map((i) => {
+      const r = i.report?.input;
+      return r ? `${token(r.format)}-${num(r.bitsPerSample) ?? '?'}bit-${token(r.compression)}` : 'unknown';
+    });
+    if (formats.length) lines.push(`inputs: ${counts(formats)}`);
+    const errors = d.items.filter((i) => i.status === 'failed').map((i) => token(i.error?.code));
+    if (errors.length) lines.push(`errors: ${counts(errors)}`);
+    const mp = done.map((i) => ((i.report?.output.width ?? 0) * (i.report?.output.height ?? 0)) / 1e6);
+    if (done.length) {
+      lines.push(
+        `sizes: inputMB=${(st.inputBytesDone / 1e6).toFixed(1)} outputMB=${(st.outputBytesDone / 1e6).toFixed(1)} medianMP=${(median(mp) ?? 0).toFixed(1)} convertedToSrgb=${done.filter((i) => i.report?.color.convertedToSrgb).length}`,
+      );
+      const stages = ['decode', 'color', 'encode', 'metadata', 'measure'] as const;
+      const perStage = stages.map(
+        (k) => `${k}=${Math.round(median(done.map((i) => num(i.report?.timingsMs[k]) ?? 0)) ?? 0)}`,
+      );
+      lines.push(
+        `timings: elapsedS=${(st.elapsedMs / 1000).toFixed(1)} MPperS=${st.mpPerSecond === null ? '?' : st.mpPerSecond.toFixed(2)} medianMs ${perStage.join(' ')}`,
+      );
+    }
+  }
+  return lines.join('\n');
+}

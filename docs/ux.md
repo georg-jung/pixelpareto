@@ -490,6 +490,58 @@ Stored preferences move from version 1 to 2 (same localStorage key):
   an old preset are kept as they are; if they match a new preset by
   effective values (chroma `auto` resolved), they show as that preset.
 
+## Public beta
+
+Everything here is a link the user clicks or text the user copies: the app
+fetches nothing (docs/architecture.md, invariant 7). Site links use
+`__SITE_URL__` (`PP_SITE_URL`, default `https://pixelpareto.com`) and open
+in a new tab with `rel="noopener noreferrer"`.
+
+- **Footer**: "Public beta", *Feedback*, *Copy diagnostics*, *How it works*
+  (`/technology/`) and *Privacy* (`/privacy/`) on the site, above the build
+  line.
+- **Feedback**: the GitHub issue form `beta-feedback.yml`, prefilled with
+  exactly three fields (ids `version`, `level`, `browser`: the app version,
+  the current level and the browser family, e.g. "Chrome"; no version
+  number, OS or anything else). Also under every summary: "How did it go?"
+  ("Something wrong?" when files failed) *Send feedback* · *Copy
+  diagnostics*.
+- **Copy diagnostics** opens a dialog with the report in a read-only text
+  area, so it can be read before anything is copied; *Copy to clipboard*
+  copies exactly that text (or selects it where the clipboard is not
+  available). The report is built from an allowlist (`ui/feedback.ts`):
+  app version, commit and build date; browser family and major version, OS
+  family, mobile; capabilities; engine build (relaxed SIMD or SIMD128); level
+  and file options; the settings JSON; the plan's and the result's counts;
+  input formats as `tiff-16bit-zip×N`; error codes with counts (codes only,
+  never messages, which can name files; anything that is not a short code
+  becomes `other`); sizes in MB, median megapixels and median stage timings.
+  Never file or folder names, paths, error messages, metadata values
+  (camera, lens, dates, places, profile names) or image content (unit
+  tested).
+- **Desktop preview**: under the summary of a batch that converted at least
+  one photo with no failures (never on errors, a cancel, in the plan or
+  mid-batch), a quiet card: "**Make this part of your Lightroom workflow.**
+  We're exploring PixelPareto for Mac, with native performance, direct
+  export from Lightroom Classic and background processing. Planned as a
+  one-time purchase of $29; this browser app stays free." with *Tell me
+  more →* (`/desktop/` on the site) and *No thanks*, which hides it for good
+  (`prefs.desktopNoteDismissed`, a boolean; Reset keeps it) and moves focus
+  to the summary's first action. It says "exploring" and "planned": nothing
+  can be bought.
+- **Phones and tablets** (user agent, or iPadOS's touch "Mac"): instead of
+  the Download mode banner, a note: "PixelPareto is made for a computer."
+  (folders of full-resolution TIFF exports, which phones and tablets cannot
+  choose or write next to, and may not have the memory for; open it on a
+  desktop computer, ideally Chrome or Edge) and a link to the site's blind
+  comparison (`/compare/`), which works there. The app stays usable; its
+  memory budget assumes 2 GB where the device does not say.
+- **Unsupported browsers** (no WebAssembly SIMD, WebAssembly or workers):
+  the error banner says what is missing and what works (Chrome or Edge
+  write into the folder; Firefox and Safari 16.4+ download), with the same
+  comparison link. The footer says "engine unavailable" instead of
+  "engine loading…".
+
 ## Not now
 
 Interactive Pareto frontier, automatic quality calibration across speeds,
