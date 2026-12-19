@@ -787,3 +787,28 @@ per-image table search (slow, metric-optimized), decoder-side deblocking (we
 don't control viewers), zenjpeg's experimental `boundary-rd` (gains are at
 low quality). Sharp-YUV downsampling for 4:2:0 may be revisited with an A/B
 benchmark.
+
+## 24. Public beta: privacy-safe presets, outreach without network
+
+- **Only the GPS switch turns GPS on.** Photo-information presets may turn
+  GPS off (Photography, Minimal) but never on; Personal library leaves it as
+  it is. A preset click must not undo a privacy choice. Simple names any
+  photo information beyond the default, so the simplest level never hides
+  that serial numbers or names of people are written.
+- **Feedback and diagnostics never leave the app by themselves.** Feedback
+  is a link to a GitHub issue form, prefilled with app version, level and
+  browser family only, and labelled as a public issue that needs an account.
+  "Copy diagnostics" builds an allowlisted plain-text report (versions,
+  capabilities, settings, counts, error codes, timings), shows it read-only
+  and copies it only on request. Allowlist over redaction: error messages
+  and report fields can contain file names and metadata.
+- **Site links only when a site exists.** The build-time `PP_SITE_URL` is
+  empty by default (GitHub Pages builds); then the app shows no links to the
+  product website and no desktop note.
+- **Desktop preview after a clean batch, on macOS only**, worded as
+  exploration ("exploring", "planned one-time purchase"), dismissible for
+  good, never on errors, cleanup problems or mid-batch. It measures interest
+  in a native app without interrupting the work or implying it exists.
+- **Phones and tablets** get an explanation and a link to the website's blind
+  comparison instead of a broken desktop flow; the memory budget assumes
+  2 GB when the device does not report its memory.
