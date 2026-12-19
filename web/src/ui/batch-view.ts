@@ -12,6 +12,7 @@ import { openHelp } from './dialog';
 import { type Child, h, nextId, replace, setAttr, setText } from './dom';
 import { editorSelect, openExportGuide, presetLink, UNIVERSAL_ADVICE } from './export-guide';
 import { siteUrl } from './feedback';
+import { feedbackLink } from './feedback-view';
 import * as fmt from './format';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -50,8 +51,8 @@ export interface BatchViewDeps {
   };
   /** The voluntary feedback form (a link the user clicks). */
   feedbackUrl(): string;
-  /** Open the diagnostics report (shown before anything is copied). */
-  openDiagnostics(): void;
+  /** Show the diagnostics report (read before anything is copied). */
+  showDiagnostics(): void;
 }
 
 export interface BatchView {
@@ -110,6 +111,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
 
   // ------------------------------------------------------------ empty/drop
   function dropView(scanning: boolean): PhaseView {
+    const canRun = deps.caps.wasm && deps.caps.simd && deps.caps.workers;
     const btn = h('button', { type: 'button', class: 'btn btn-primary btn-large' }, 'Choose folder…');
     btn.addEventListener('click', () => deps.chooseFolder());
     const zone = h(
@@ -124,7 +126,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
           ? '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
           : '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
         // The signature feature, before a folder makes it available.
-        scanning ? null : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you.',
+        // Not where it can never run.
+        scanning || !canRun
+          ? null
+          : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you: choose a folder to start it.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       h(
@@ -666,23 +671,13 @@ export function batchView(deps: BatchViewDeps): BatchView {
       { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
       'Copy diagnostics',
     );
-    diagnostics.addEventListener('click', () => deps.openDiagnostics());
+    diagnostics.addEventListener('click', deps.showDiagnostics);
     const feedback = h(
       'p',
       { class: 'feedback-line small' },
       st.failed > 0 ? 'Something wrong? ' : 'How did it go? ',
-      h(
-        'a',
-        {
-          href: deps.feedbackUrl(),
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          // The level may have changed since the summary was built.
-          onclick: (e: Event) => (e.currentTarget as HTMLAnchorElement).setAttribute('href', deps.feedbackUrl()),
-        },
-        'Send feedback',
-      ),
-      ' · ',
+      feedbackLink('Send feedback', deps.feedbackUrl),
+      ' (a public GitHub issue; needs a GitHub account) · ',
       diagnostics,
     );
     // Only after a batch that wrote everything it planned: never on errors or a cancel.
@@ -712,8 +707,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
   }
 
   /**
-   * The planned Mac app: a preview, not a product. Shown under a successful
-   * summary; "No thanks" hides it for good.
+   * The planned Mac app: a preview, not a product. Shown to Mac users under a
+   * successful summary; "No thanks" or "Tell me more" ends it for good.
    */
   function desktopNote(): HTMLElement {
     const textId = nextId('desktop');
@@ -732,7 +727,14 @@ export function batchView(deps: BatchViewDeps): BatchView {
         { class: 'btn-row' },
         h(
           'a',
-          { class: 'btn btn-small', href: siteUrl('/desktop/'), target: '_blank', rel: 'noopener noreferrer' },
+          {
+            class: 'btn btn-small',
+            href: siteUrl('/desktop/'),
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            // Interest shown: not asked again (the note stays until the next summary).
+            onclick: () => deps.desktopNote.dismiss(),
+          },
           'Tell me more →',
         ),
         noThanks,

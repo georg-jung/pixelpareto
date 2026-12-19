@@ -89,8 +89,8 @@ const caps: Capabilities = {
 function report(i: number): ConversionReport {
   return {
     input: {
-      format: 'tiff',
-      compression: 'zip',
+      format: 'TIFF',
+      compression: 'None',
       bitsPerSample: 16,
       colorModel: 'rgb',
       alphaFlattened: false,
@@ -200,8 +200,8 @@ describe('diagnostics report', () => {
       item(2, 'failed', {
         error: { code: 'write-failed', message: 'C:\\Users\\jane\\Secret Folder\\IMG_0042.jpg is locked' },
       }),
-      // A code that is not a code (free text) is never copied.
-      item(3, 'failed', { error: { code: 'IMG_0042 in Secret Folder', message: '/Users/jane/Clients' } }),
+      // Only known error codes are copied: a file-name-shaped "code" is not.
+      item(3, 'failed', { error: { code: 'IMG_0042.tif', message: '/Users/jane/Clients' } }),
     ],
     stats,
   });
@@ -214,13 +214,13 @@ describe('diagnostics report', () => {
     expect(text).toContain(`app: ${__APP_VERSION__}`);
     expect(text).toContain('browser: Chrome 143 · macOS');
     expect(text).toContain('directoryPicker=true');
-    expect(text).toContain('engine: zenjpeg-0.9 · relaxed SIMD build');
+    expect(text).toContain('engine: zenjpeg 0.9 · relaxed SIMD build');
     expect(text).toContain('level: photographer');
     expect(text).toContain('sweetSpot=82 (3 photos)');
     expect(text).toContain('"quality":82');
     expect(text).toContain('plan: toConvert=4 alreadyConverted=1');
     expect(text).toContain('result: done=2 failed=2');
-    expect(text).toContain('inputs: tiff-16bit-zip×2');
+    expect(text).toContain('inputs: TIFF-16bit-None×2');
     expect(text).toContain('errors: other×1, write-failed×1');
     expect(text).toContain('medianMP=24.0');
     expect(text).toContain('medianMs decode=101 color=5 encode=900');

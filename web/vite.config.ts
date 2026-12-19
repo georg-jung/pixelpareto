@@ -70,7 +70,6 @@ export default defineConfig(({ mode }) => ({
     __TEST_HOOKS__: JSON.stringify(mode === 'test' || mode === 'development'),
     // Only for links the user clicks; the app never fetches from them.
     __SITE_URL__: JSON.stringify(origin('PP_SITE_URL', 'https://pixelpareto.com')),
-    __APP_URL__: JSON.stringify(origin('PP_APP_URL', 'https://pixelpareto.app')),
   },
   build: {
     target: 'es2022',

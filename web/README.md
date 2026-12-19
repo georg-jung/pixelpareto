@@ -64,7 +64,8 @@ src/
     compare-geometry.ts zoom, pan, visible region, crop requests (no DOM)
     sweet-spot.ts      "Find your sweet spot": rounds, calibration, reveal texts (no DOM)
     sweet-spot-view.ts its dialog: two encodes per round, A/B flipping, reveal, next photo
-    feedback.ts        beta: feedback link, the allowlisted diagnostics report (no DOM)
+    feedback.ts        beta: feedback URL, the allowlisted diagnostics report (no DOM)
+    feedback-view.ts   the feedback link and the diagnostics dialog
 test/
   unit/                Vitest
   e2e/                 Playwright
@@ -218,9 +219,8 @@ materializing the same name, could.
 - The browser tests assert that no request leaves the origin during load and
   conversion, and that the worker is started from a fetched blob.
 - No web fonts, CDNs or analytics. Only the app's own static files are
-  fetched. Links to the product site (`__SITE_URL__`, from `PP_SITE_URL`)
-  and to the feedback form are ordinary links the user clicks; the
-  diagnostics report is only shown and copied, never sent. Vite checks for the license list at build time so the link
+  fetched. Links to the site and the feedback form are ordinary links
+  (docs/ux.md, "Public beta"). Vite checks for the license list at build time so the link
   also works offline.
 - Download mode (Firefox, Safari): choosing a folder may be called an
   "upload" by the browser; the files are only read locally.

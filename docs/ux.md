@@ -350,8 +350,9 @@ Before a folder is open (the same at every level):
   → perceptually optimized JPEGs, written next to the originals or, in
   download mode, downloaded one by one; no editor is named), then "Not
   sure how much quality you need? A two-minute blind test on your own
-  photos shows you." (Find your sweet spot is the signature feature, but
-  its entry stays unavailable until a folder is open), the Choose
+  photos shows you: choose a folder to start it." (Find your sweet spot
+  is the signature feature, but its entry stays unavailable until a folder
+  is open; not shown where the browser cannot run the encoder), the Choose
   folder… button, and directly below it the privacy guarantee in one
   sentence: "Your photos never leave this device: everything runs in your
   browser, nothing is uploaded." (no network at runtime,
@@ -500,15 +501,20 @@ fetches nothing (docs/architecture.md, invariant 7). Site links use
 `__SITE_URL__` (`PP_SITE_URL`, default `https://pixelpareto.com`) and open
 in a new tab with `rel="noopener noreferrer"`.
 
-- **Footer**: "Public beta", *Feedback*, *Copy diagnostics*, *How it works*
+- **Footer** (navigation "About and feedback"): "Public beta", *Feedback
+  (public GitHub issue)*, *Copy diagnostics*, *How it works*
   (`/technology/`) and *Privacy* (`/privacy/`) on the site, above the build
   line.
-- **Feedback**: the GitHub issue form `beta-feedback.yml`, prefilled with
-  exactly three fields (ids `version`, `level`, `browser`: the app version,
-  the current level and the browser family, e.g. "Chrome"; no version
-  number, OS or anything else). Also under every summary: "How did it go?"
-  ("Something wrong?" when files failed) *Send feedback* · *Copy
-  diagnostics*.
+- **Feedback**: the GitHub issue form `.github/ISSUE_TEMPLATE/beta-feedback.yml`,
+  prefilled with exactly three fields (ids `version`, `level`, `browser`: the
+  app version, the current level and the browser family, e.g. "Chrome"; no
+  version number, OS or anything else; an e2e test checks that the form has
+  these ids). Where feedback goes is visible: the footer link says "public
+  GitHub issue", and under every summary: "How did it go?" ("Something
+  wrong?" when files failed) *Send feedback* (a public GitHub issue; needs
+  a GitHub account) · *Copy diagnostics*. The link's prefill is refreshed
+  when it is about to be used (pointer down, focus). The form itself asks
+  for no photos, file names or names of people; `bug-report.yml` likewise.
 - **Copy diagnostics** opens a dialog with the report in a read-only text
   area, so it can be read before anything is copied; *Copy to clipboard*
   copies exactly that text (or selects it where the clipboard is not
@@ -516,21 +522,21 @@ in a new tab with `rel="noopener noreferrer"`.
   app version, commit and build date; browser family and major version, OS
   family, mobile; capabilities; engine build (relaxed SIMD or SIMD128); level
   and file options; the settings JSON; the plan's and the result's counts;
-  input formats as `tiff-16bit-zip×N`; error codes with counts (codes only,
-  never messages, which can name files; anything that is not a short code
-  becomes `other`); sizes in MB, median megapixels and median stage timings.
+  input formats as `TIFF-16bit-None×N`; error codes with counts (only the known codes of
+  the core and the app, never messages, which can name files; anything
+  else becomes `other`); sizes in MB, median megapixels and median stage timings.
   Never file or folder names, paths, error messages, metadata values
   (camera, lens, dates, places, profile names) or image content (unit
   tested).
-- **Desktop preview**: under the summary of a batch that converted at least
-  one photo with no failures (never on errors, a cancel, in the plan or
-  mid-batch), a quiet card: "**Make this part of your Lightroom workflow.**
+- **Desktop preview**: on macOS only (whatever the editor), under the
+  summary of a batch that converted at least one photo with no failures
+  (never on errors, a cancel, in the plan or mid-batch), a quiet card: "**Make this part of your Lightroom workflow.**
   We're exploring PixelPareto for Mac, with native performance, direct
   export from Lightroom Classic and background processing. Planned as a
   one-time purchase of $29; this browser app stays free." with *Tell me
-  more →* (`/desktop/` on the site) and *No thanks*, which hides it for good
-  (`prefs.desktopNoteDismissed`, a boolean; Reset keeps it) and moves focus
-  to the summary's first action. It says "exploring" and "planned": nothing
+  more →* (`/desktop/` on the site; following it counts as an answer too) and
+  *No thanks*, which hides it for good (`prefs.desktopNoteDismissed`, a
+  boolean; Reset keeps it) and moves focus to the summary's first action. It says "exploring" and "planned": nothing
   can be bought.
 - **Phones and tablets** (user agent, or iPadOS's touch "Mac"): instead of
   the Download mode banner, a note: "PixelPareto is made for a computer."

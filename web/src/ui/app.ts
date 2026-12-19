@@ -31,9 +31,10 @@ import { openCompare } from './compare-view';
 import { openDialog } from './dialog';
 import { h, nextId } from './dom';
 import { openExportGuide } from './export-guide';
-import { diagnosticsReport, feedbackUrl, siteUrl } from './feedback';
+import { diagnosticsReport, feedbackUrl, osFamily, siteUrl } from './feedback';
+import { openDiagnostics } from './feedback-view';
 import { fileTable } from './file-table';
-import { footer, openDiagnostics } from './footer';
+import { footer } from './footer';
 import * as fmt from './format';
 import { logoMark } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -62,10 +63,13 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     createWorker: () => WorkerClient.spawn(),
     poolSize,
     // Phones and tablets rarely say how much memory they have, and have little.
-    budgetBytes: memoryBudget(caps.deviceMemory ?? (caps.mobile ? 2 : undefined)),
+    budgetBytes: memoryBudget(caps.deviceMemory, caps.mobile),
   });
 
   const persist = () => store.save({ settings, prefs });
+  /** The feedback form, prefilled for the current level; the diagnostics dialog (footer and summary). */
+  const feedback = () => feedbackUrl(prefs.level, navigator.userAgent);
+  const showDiagnostics = () => openDiagnostics(diagnostics());
   /** Which export guide the landing page and the header button show. */
   const setEditor = (editor: Editor) => {
     prefs = { ...prefs, editor };
@@ -381,14 +385,15 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       },
     },
     desktopNote: {
-      show: () => !prefs.desktopNoteDismissed,
+      // A Mac app: only Mac users are asked.
+      show: () => !prefs.desktopNoteDismissed && osFamily(navigator.userAgent, caps.mobile) === 'macOS',
       dismiss() {
         prefs = { ...prefs, desktopNoteDismissed: true };
         persist();
       },
     },
-    feedbackUrl: () => feedbackUrl(prefs.level, navigator.userAgent),
-    openDiagnostics: () => openDiagnostics(diagnostics()),
+    feedbackUrl: feedback,
+    showDiagnostics,
   });
   const table = fileTable(controller, { compare });
 
@@ -479,16 +484,16 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     ),
     h('div', { class: 'topbar-actions' }, guideBtn),
   );
-  const foot = footer({ engine, feedbackUrl: () => feedbackUrl(prefs.level, navigator.userAgent), diagnostics });
+  const foot = footer({ engine, feedbackUrl: feedback, showDiagnostics });
   root.replaceChildren(
     h('a', { class: 'skip', href: '#main' }, 'Skip to content'),
     header,
     banners,
     h('div', { class: 'layout' }, main, panel.el),
-    foot.el,
+    foot,
     ...(fallbackInput ? [fallbackInput] : []),
   );
-  void registerPwa(controller, banners, foot.el);
+  void registerPwa(controller, banners, foot);
   panel.sync();
   stickWhenFits(panel.el, main, 16);
 
@@ -514,7 +519,6 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
     panel.setCompareBlocked(compareBlocked());
     table.el.dataset.level = prefs.level;
     table.el.hidden = controller.items.length === 0;
-    foot.sync();
     document.body.dataset.phase = controller.phase;
   }
   controller.subscribe(() => schedule());

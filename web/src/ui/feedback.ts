@@ -52,13 +52,33 @@ export function feedbackUrl(level: Prefs['level'], ua: string): string {
   return `${FEEDBACK_FORM}&${q.toString()}`;
 }
 
-/** A short code-like value (error codes, formats) or a placeholder: never free text. */
-function token(v: unknown): string {
-  return typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(v) ? v : 'other';
-}
+/**
+ * Error codes that may appear in the report: the core's (error.rs
+ * `Error::code`) and the web app's own. Anything else, e.g. a message or a
+ * file name in the code field, becomes "other".
+ */
+const ERROR_CODES = new Set([
+  'unsupported-format',
+  'unsupported-tiff',
+  'unsupported-color',
+  'malformed',
+  'too-large',
+  'out-of-memory',
+  'invalid-settings',
+  'metadata',
+  'encoder',
+  'cancelled',
+  'crashed',
+  'worker-failed',
+  'not-open',
+  'not-found',
+  'read-failed',
+  'write-failed',
+]);
 
-function num(v: unknown): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+/** A short enum-like report value (format, compression) or "other": never free text. */
+function token(v: string): string {
+  return /^[A-Za-z0-9-]{1,16}$/.test(v) ? v : 'other';
 }
 
 function median(xs: number[]): number | null {
@@ -100,13 +120,13 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
       ? 'failed to start'
       : d.engine === null
         ? 'not started'
-        : `${token(d.engine.encoder.replace(/\s+/g, '-'))} · ${d.engine.relaxedSimd ? 'relaxed SIMD build' : d.engine.simd128 ? 'SIMD128 build' : 'scalar build'}`;
+        : `${d.engine.encoder} · ${d.engine.relaxedSimd ? 'relaxed SIMD build' : d.engine.simd128 ? 'SIMD128 build' : 'scalar build'}`;
   const p = d.prefs;
   const lines = [
-    'PixelPareto diagnostics (no file names, paths, metadata or image content)',
+    'PixelPareto diagnostics (no file or folder names, paths, metadata values or image content)',
     `app: ${__APP_VERSION__} · ${__GIT_COMMIT__ ? __GIT_COMMIT__.slice(0, 12) : __GIT_MODIFIED__ ? 'local build (modified)' : 'local build'} · built ${__BUILD_DATE__}`,
     `browser: ${b.family}${b.major ? ` ${b.major}` : ''} · ${osFamily(d.userAgent, c.mobile)}${c.mobile ? ' · mobile' : ''}`,
-    `capabilities: wasm=${c.wasm} simd=${c.simd} workers=${c.workers} directoryPicker=${c.directoryPicker} dropHandles=${c.dropHandles} cores=${num(c.hardwareConcurrency) ?? '?'} memoryGB=${num(c.deviceMemory) ?? '?'}`,
+    `capabilities: wasm=${c.wasm} simd=${c.simd} workers=${c.workers} directoryPicker=${c.directoryPicker} dropHandles=${c.dropHandles} cores=${c.hardwareConcurrency ?? '?'} memoryGB=${c.deviceMemory ?? '?'}`,
     `engine: ${engine}`,
     `level: ${p.level} · workers=${p.workers} · existing=${p.existingPolicy} · subfolders=${p.recursive} · sweetSpot=${p.sweetSpot ?? 'none'}${p.sweetSpot !== null ? ` (${p.sweetSpotPhotos ?? 1} photos)` : ''}`,
     `settings: ${JSON.stringify(toWireSettings(d.settings))}`,
@@ -126,10 +146,12 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
     const done = d.items.filter((i) => i.status === 'done');
     const formats = done.map((i) => {
       const r = i.report?.input;
-      return r ? `${token(r.format)}-${num(r.bitsPerSample) ?? '?'}bit-${token(r.compression)}` : 'unknown';
+      return r ? `${token(r.format)}-${r.bitsPerSample}bit-${token(r.compression)}` : 'unknown';
     });
     if (formats.length) lines.push(`inputs: ${counts(formats)}`);
-    const errors = d.items.filter((i) => i.status === 'failed').map((i) => token(i.error?.code));
+    const errors = d.items
+      .filter((i) => i.status === 'failed')
+      .map((i) => (i.error && ERROR_CODES.has(i.error.code) ? i.error.code : 'other'));
     if (errors.length) lines.push(`errors: ${counts(errors)}`);
     const mp = done.map((i) => ((i.report?.output.width ?? 0) * (i.report?.output.height ?? 0)) / 1e6);
     if (done.length) {
@@ -138,7 +160,7 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
       );
       const stages = ['decode', 'color', 'encode', 'metadata', 'measure'] as const;
       const perStage = stages.map(
-        (k) => `${k}=${Math.round(median(done.map((i) => num(i.report?.timingsMs[k]) ?? 0)) ?? 0)}`,
+        (k) => `${k}=${Math.round(median(done.map((i) => i.report?.timingsMs[k] ?? 0)) ?? 0)}`,
       );
       lines.push(
         `timings: elapsedS=${(st.elapsedMs / 1000).toFixed(1)} MPperS=${st.mpPerSecond === null ? '?' : st.mpPerSecond.toFixed(2)} medianMs ${perStage.join(' ')}`,

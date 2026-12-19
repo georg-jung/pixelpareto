@@ -199,6 +199,9 @@ describe('budget and worker cap', () => {
     expect(memoryBudget(2)).toBe(gib);
     expect(memoryBudget(0.5)).toBe(gib);
     expect(memoryBudget(undefined)).toBe(4 * gib);
+    // Phones and tablets that do not say: the 1 GiB floor, not 4 GiB.
+    expect(memoryBudget(undefined, true)).toBe(gib);
+    expect(memoryBudget(8, true)).toBe(4 * gib);
     expect(memoryBudget(0)).toBe(4 * gib);
   });
 

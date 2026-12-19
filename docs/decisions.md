@@ -528,8 +528,12 @@ switch) and a wizard (configures once, hides what is active afterwards).
   copyright in every delivered file; with copyright tied to the container
   switches that needed EXIF on (and so all capture data). The photo
   information presets: Photography = the defaults (copyright on), Personal
-  library = Photography + location + serial numbers (a personal archive
+  library = Photography + serial numbers (a personal archive
   wants to know which body took a photo) + people (see below), Minimal = ICC + copyright only.
+  GPS location is its own switch and the only way to turn it on: Photography
+  and Minimal turn it off, Personal library leaves it as it is, so choosing a
+  preset can never add a location to delivered files.
+  (changed for the public beta: presets never turn GPS on)
   The core's serde default for the field is on, so settings JSON without
   it still parses; unknown fields stay rejected. Version-1 documents,
   which had no such switch, get `copyright = exif || xmp || iptc`: creator

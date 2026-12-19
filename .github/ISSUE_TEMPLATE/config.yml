@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/georg-jung/pixelpareto/tree/main/docs
+    about: How PixelPareto works, its settings and metadata policy.

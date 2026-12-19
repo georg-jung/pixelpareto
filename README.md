@@ -123,7 +123,7 @@ automatic chroma, which gives the subsampling shown.
 | Location | removed | GPS and location names, from EXIF, XMP and IPTC. |
 | People | removed | Names of people and face areas tagged in your editor (XMP); kept in Personal library. |
 | Creator and copyright | kept | Artist, copyright, rights, credit, creator contact, in EXIF, XMP and IPTC, even when those are off. |
-| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ GPS location, serial numbers and people), *Minimal* (ICC profile, creator and copyright only). |
+| Photo information | Photography | Photographer level: *Photography* (defaults), *Personal library* (+ serial numbers and people; GPS only with its own switch), *Minimal* (ICC profile, creator and copyright only). |
 
 The CLI uses the same defaults (`Settings::default()`, checked against
 `testdata/default-settings.json` by the Rust and the web tests).

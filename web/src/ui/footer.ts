@@ -1,8 +1,9 @@
 /** Footer with build info, source link, licenses and the privacy statement. */
 
 import { openDialog } from './dialog';
-import { h, nextId } from './dom';
+import { h } from './dom';
 import { siteUrl } from './feedback';
+import { feedbackLink } from './feedback-view';
 
 export const REPO_URL = 'https://github.com/georg-jung/pixelpareto';
 /** Generated in CI by scripts/third-party-licenses.sh (cargo-about); absent in dev. */
@@ -92,90 +93,38 @@ export function openLicenses(): void {
   });
 }
 
-/**
- * The diagnostics report, shown read-only before anything is copied. The
- * user decides whether to paste it anywhere; nothing is sent.
- */
-export function openDiagnostics(report: string): void {
-  const hintId = nextId('diag-hint');
-  const text = h('textarea', {
-    class: 'diag-text mono',
-    readonly: true,
-    rows: 14,
-    spellcheck: 'false',
-    'aria-label': 'Diagnostics report',
-    'aria-describedby': hintId,
-  });
-  text.value = report;
-  const status = h('span', { class: 'diag-status', role: 'status' });
-  const copy = h('button', { type: 'button', class: 'btn btn-primary' }, 'Copy to clipboard');
-  copy.addEventListener('click', () => {
-    const done = () => {
-      status.textContent = 'Copied. Paste it into your feedback if you like.';
-    };
-    const manual = () => {
-      text.focus();
-      text.select();
-      status.textContent = 'Selected: press Ctrl+C or ⌘C to copy.';
-    };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(report).then(done, manual);
-    else manual();
-  });
-  openDialog({
-    title: 'Diagnostics',
-    wide: true,
-    describedBy: hintId,
-    body: [
-      h(
-        'p',
-        { id: hintId },
-        'Technical details that help with a bug report: app version, browser, settings, counts, error codes and timings. No file or folder names, paths, photo information or image content. Nothing is sent: copy it and paste it where you like.',
-      ),
-      text,
-    ],
-    actions: [status, copy],
-  });
-}
-
 export interface FooterDeps {
   engine: HTMLElement;
   /** The feedback form, prefilled for the current level. */
   feedbackUrl(): string;
-  /** The current diagnostics report. */
-  diagnostics(): string;
-}
-
-export interface Footer {
-  el: HTMLElement;
-  /** Keep the feedback link's prefilled level current. */
-  sync(): void;
+  /** Show the diagnostics report. */
+  showDiagnostics(): void;
 }
 
 const external = { target: '_blank', rel: 'noopener noreferrer' };
 
-export function footer(deps: FooterDeps): Footer {
+export function footer(deps: FooterDeps): HTMLElement {
   const { engine } = deps;
   const build = __GIT_COMMIT__
     ? h('a', { href: sourceUrl(), ...external, title: `Built ${__BUILD_DATE__}` }, __GIT_COMMIT__.slice(0, 7))
     : h('span', { title: `Built ${__BUILD_DATE__}` }, __GIT_MODIFIED__ ? 'local build (modified)' : 'local build');
   const licensesBtn = h('button', { type: 'button', class: 'linkbtn' }, 'Licenses');
   licensesBtn.addEventListener('click', openLicenses);
-  const feedback = h('a', { href: deps.feedbackUrl(), ...external }, 'Feedback');
   const diagnosticsBtn = h(
     'button',
     { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
     'Copy diagnostics',
   );
-  diagnosticsBtn.addEventListener('click', () => openDiagnostics(deps.diagnostics()));
-  const el = h(
+  diagnosticsBtn.addEventListener('click', deps.showDiagnostics);
+  return h(
     'footer',
     { class: 'footer' },
     h('p', { class: 'privacy' }, 'Everything runs on this device. Your photos never leave it.'),
     h(
       'nav',
-      { class: 'footer-links', 'aria-label': 'PixelPareto' },
+      { class: 'footer-links', 'aria-label': 'About and feedback' },
       h('span', { class: 'beta-tag' }, 'Public beta'),
-      feedback,
+      feedbackLink('Feedback (public GitHub issue)', deps.feedbackUrl),
       diagnosticsBtn,
       h('a', { href: siteUrl('/technology/'), ...external }, 'How it works'),
       h('a', { href: siteUrl('/privacy/'), ...external }, 'Privacy'),
@@ -191,11 +140,4 @@ export function footer(deps: FooterDeps): Footer {
       __HAS_LICENSES__ && h('a', { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener' }, 'Third-party licenses'),
     ),
   );
-  return {
-    el,
-    sync() {
-      const href = deps.feedbackUrl();
-      if (feedback.getAttribute('href') !== href) feedback.setAttribute('href', href);
-    },
-  };
 }

@@ -12,5 +12,3 @@ declare const __BUILD_DATE__: string;
 declare const __TEST_HOOKS__: boolean;
 /** Product website origin, no trailing slash (PP_SITE_URL). Only for user-clicked links. */
 declare const __SITE_URL__: string;
-/** App origin, no trailing slash (PP_APP_URL). */
-declare const __APP_URL__: string;
