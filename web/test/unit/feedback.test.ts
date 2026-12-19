@@ -46,9 +46,9 @@ describe('browser and device detection', () => {
 });
 
 describe('site links', () => {
-  it('are absent in a build without a site (PP_SITE_URL unset, as in unit tests and GitHub Pages)', () => {
-    expect(__SITE_URL__).toBe('');
-    expect(siteUrl('/compare/')).toBeNull();
+  it('are absent without a site origin, and point into the site with one', () => {
+    expect(siteUrl('/compare/', '')).toBeNull();
+    expect(siteUrl('/compare/', 'https://example.test')).toBe('https://example.test/compare/');
   });
 });
 

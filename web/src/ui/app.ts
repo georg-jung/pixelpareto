@@ -450,6 +450,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       ),
     );
   } else if (caps.mobile) {
+    const mobileCompare = compareLink('On this device: can you see the difference? Try the blind comparison →');
     // Not an error: the app may work, but it is not made for this device.
     banners.append(
       h(
@@ -461,10 +462,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
           h('strong', null, 'PixelPareto is made for a computer. '),
           'It converts folders of full-resolution TIFF exports from your photo editor. Phones and tablets cannot choose such folders or write next to them, and may run out of memory. Open this page on a desktop computer, ideally in Chrome or Edge.',
         ),
-        (() => {
-          const link = compareLink('On this device: can you see the difference? Try the blind comparison →');
-          return link && h('p', null, link);
-        })(),
+        mobileCompare && h('p', null, mobileCompare),
       ),
     );
   } else if (!caps.directoryPicker) {

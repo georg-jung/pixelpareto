@@ -32,6 +32,16 @@ function gitInfo(): { commit: string; modified: boolean } {
 
 const build = gitInfo();
 
+/**
+ * The product site's origin, only for links the user clicks. Empty (the
+ * default): no site links at all. Set PP_SITE_URL to the site's origin when
+ * building for a deployment that has the site (see docs/deployment.md).
+ */
+const siteOrigin = (process.env.PP_SITE_URL ?? '').replace(/\/+$/, '');
+if (siteOrigin && !/^https?:\/\/[^/\s]+$/.test(siteOrigin)) {
+  throw new Error(`PP_SITE_URL must be an absolute http(s) origin, e.g. https://example.com (got "${siteOrigin}")`);
+}
+
 const serviceWorker: Plugin = {
   name: 'pixelpareto-service-worker',
   apply: 'build',
@@ -63,10 +73,7 @@ export default defineConfig(({ mode }) => ({
     __GIT_MODIFIED__: JSON.stringify(build.modified),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
     __TEST_HOOKS__: JSON.stringify(mode === 'test' || mode === 'development'),
-    // The product site's origin, only for links the user clicks. Empty (the
-    // default, e.g. GitHub Pages builds): no site links at all. The Cloudflare
-    // deployment sets PP_SITE_URL=https://pixelpareto.com.
-    __SITE_URL__: JSON.stringify((process.env.PP_SITE_URL ?? '').replace(/\/+$/, '')),
+    __SITE_URL__: JSON.stringify(siteOrigin),
   },
   build: {
     target: 'es2022',

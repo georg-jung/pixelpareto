@@ -21,8 +21,8 @@ export const FEEDBACK_FORM = 'https://github.com/georg-jung/pixelpareto/issues/n
  * A page of the product website (`/technology/`, `/desktop/`, ...), or null
  * when the build has no site (`PP_SITE_URL` empty): then no site links are shown.
  */
-export function siteUrl(path: string): string | null {
-  return __SITE_URL__ ? `${__SITE_URL__}${path}` : null;
+export function siteUrl(path: string, site: string = __SITE_URL__): string | null {
+  return site ? `${site}${path}` : null;
 }
 
 export type BrowserFamily = 'Chrome' | 'Edge' | 'Opera' | 'Firefox' | 'Safari' | 'Other';

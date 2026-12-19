@@ -502,9 +502,10 @@ fetches nothing (docs/architecture.md, invariant 7). Site links use
 `rel="noopener noreferrer"`. **`PP_SITE_URL` is empty by default, and then
 no site link is rendered at all**: no How it works or Privacy in the footer,
 no comparison link on the phone and unsupported screens (their text stays),
-and no desktop preview (it has nothing to link to). The Cloudflare
-deployment sets `PP_SITE_URL=https://pixelpareto.com`; GitHub Pages builds
-leave it empty; the browser tests build with a test origin
+and no desktop preview (it has nothing to link to). To get them, set
+`PP_SITE_URL` to the site's origin when building for a deployment that has
+the site (see docs/deployment.md); the build refuses a value that is not an
+absolute http(s) origin. The browser tests build with a test origin
 (`playwright.config.ts`).
 
 - **Footer** (navigation "About and feedback"): "Public beta", *Feedback
@@ -542,7 +543,7 @@ leave it empty; the browser tests build with a test origin
   We're exploring PixelPareto for Mac, with native performance, direct
   export from Lightroom Classic and background processing. Planned as a
   one-time purchase of $29; this browser app stays free." (for editors
-  other than Lightroom Classic and Lightroom: "Make this part of your
+  other than Lightroom Classic, Lightroom (cloud) included: "Make this part of your
   editor's export." and "watched export folders" instead of the Lightroom
   Classic export) with *Tell me
   more →* (`/desktop/` on the site; following it counts as an answer too) and

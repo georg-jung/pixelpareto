@@ -713,8 +713,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
   function desktopNote(): HTMLElement {
     const textId = nextId('desktop');
     const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
-    // Lightroom wording only for Lightroom users.
-    const lightroom = deps.editor() === 'lightroomClassic' || deps.editor() === 'lightroom';
+    // Lightroom Classic wording only for its users (the planned export integration is Classic-only).
+    const lightroom = deps.editor() === 'lightroomClassic';
     const el = h(
       'aside',
       { class: 'invite desktop-note', 'aria-labelledby': textId },
