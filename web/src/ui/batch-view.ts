@@ -123,6 +123,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
         deps.caps.directoryPicker
           ? '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
           : '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
+        // The signature feature, before a folder makes it available.
+        scanning ? null : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       h(

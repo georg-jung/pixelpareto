@@ -348,7 +348,10 @@ Before a folder is open (the same at every level):
 - **Drop zone**: "Drop a folder of photos here", one sentence on what the
   app does (16-bit TIFF exports from your photo editor, 8-bit TIFF and PNG
   → perceptually optimized JPEGs, written next to the originals or, in
-  download mode, downloaded one by one; no editor is named), the Choose
+  download mode, downloaded one by one; no editor is named), then "Not
+  sure how much quality you need? A two-minute blind test on your own
+  photos shows you." (Find your sweet spot is the signature feature, but
+  its entry stays unavailable until a folder is open), the Choose
   folder… button, and directly below it the privacy guarantee in one
   sentence: "Your photos never leave this device: everything runs in your
   browser, nothing is uploaded." (no network at runtime,

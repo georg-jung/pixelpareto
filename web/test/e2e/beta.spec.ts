@@ -160,10 +160,7 @@ test.describe('on a phone', () => {
   const { defaultBrowserType: _, ...pixel } = devices['Pixel 7'];
   test.use(pixel);
 
-  test('@layout mobile visitors learn what PixelPareto needs and can try the comparison', async ({
-    page,
-    baseURL,
-  }) => {
+  test('@layout mobile visitors learn what PixelPareto needs and can try the comparison', async ({ page, baseURL }) => {
     const foreign = guardNetwork(page, baseURL as string);
     await gotoApp(page);
     const note = page.getByRole('note').filter({ hasText: 'PixelPareto is made for a computer.' });
