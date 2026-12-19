@@ -26,6 +26,8 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 
 export function duration(seconds: number | null): string {
   if (seconds === null || !Number.isFinite(seconds)) return '—';
+  // A batch of small files: "0s" reads like nothing happened.
+  if (seconds > 0 && seconds < 1) return '<1s';
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
