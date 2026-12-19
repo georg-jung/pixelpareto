@@ -56,9 +56,11 @@ Shows only:
   your own photos"). Simple's sidebar has only this guided comparison.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
-  detected with GPS ignored: Photography and Personal library need no
-  note; Minimal says "Photo information: Minimal" and anything else
-  "Custom photo information" (both pointing to Photographer). With GPS on and EXIF off (which carries the
+  detected with GPS ignored: Photography needs no note; Personal library
+  says what it keeps beyond it ("Photo information: Personal library, which
+  keeps camera serial numbers and names of people"), Minimal says "Photo
+  information: Minimal" and anything else "Custom photo information" (all
+  pointing to Photographer), so Simple never hides private data it writes. With GPS on and EXIF off (which carries the
   coordinates), a hint says so here and in Expert; nothing changes by
   itself.
 - **Output** line: "Full resolution · next to the originals · existing
@@ -118,14 +120,14 @@ Four questions, plus files:
 4. **Photo information**: *Photography* (the defaults: ICC, EXIF, XMP,
    IPTC, print resolution, creator and copyright on; serial numbers, edit
    history and people off), *Personal library* (Photography + serial
-   numbers and people;
-   choosing it also turns GPS on), *Minimal* (ICC profile and creator and
+   numbers and people), *Minimal* (ICC profile and creator and
    copyright only: no capture data, camera or exposure; many photographers
    keep those private but want their copyright in the file), or *Custom*
    (shown when the switches match none; edit them in Expert). Below the
    choice, the same "Include GPS location" switch as in Simple (with the
-   EXIF hint); the preset is detected with GPS ignored, and choosing
-   Photography or Minimal turns GPS off. Creator and
+   EXIF hint); the preset is detected with GPS ignored. **Only that switch
+   turns GPS on**: choosing Photography or Minimal turns it off, Personal
+   library leaves it as it is. Creator and
    copyright is its own switch across EXIF, XMP and IPTC
    (docs/metadata.md), so Minimal can keep it with those three off. A
    strict allowlist mode for public sharing is a later step.
@@ -356,9 +358,9 @@ Before a folder is open (the same at every level):
   The heading with an editor `<select>` beside it (Lightroom Classic,
   Lightroom, Capture One, darktable, Other; accessible name "Your photo
   editor"), the universal line "Export full-resolution, 16-bit RGB TIFF,
-  preferably sRGB, with all metadata; PixelPareto removes GPS, serial
-  numbers, edit history and face tags itself." (what the default
-  settings do) and the
+  preferably sRGB, with all metadata; by default, PixelPareto removes GPS,
+  serial numbers, edit history and face tags itself." ("by default": the
+  line is the same whatever is set) and the
   actions *Show detailed instructions* (opens the export
   guide for that editor) and, for Lightroom Classic only, *Download export
   preset* (a real link to the `.lrtemplate`, saved from a blob so it also
@@ -382,8 +384,7 @@ sRGB, named where the current level shows it: "Convert to sRGB under Color
 in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
 "Wide gamut → sRGB under Color" in Expert; names of people and face areas
 tagged in the editor are removed by default, kept with "People (names and
-face areas) under Metadata" ("… in Expert" at the other levels; Personal
-library would also turn GPS on), names also written as keywords stay; keep raw
+face areas) under Metadata" ("… in Expert" at the other levels), names also written as keywords stay; keep raw
 files and edits as the archive, never re-encode JPEGs; capture date and
 time (EXIF DateTimeOriginal) are preserved). The module menu of darktable
 is named in words (the ☰ glyph is `aria-hidden`); boxed UI labels are only

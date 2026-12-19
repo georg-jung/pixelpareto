@@ -414,7 +414,7 @@ describe('migration from version 1', () => {
     const personal = { ...photography, location: true, serialNumbers: true };
     const v2 = (metadata: object) => migrate({ version: 2, settings: { ...defaultSettings(), metadata }, prefs: {} });
     expect(v2(photography).settings.metadata.people).toBe(false);
-    expect(v2(personal).settings.metadata).toEqual(metadataPreset('personal'));
+    expect(v2(personal).settings.metadata).toEqual({ ...metadataPreset('personal'), location: true });
     // GPS is not part of the preset: Personal library with GPS off too.
     expect(v2({ ...personal, location: false }).settings.metadata.people).toBe(true);
     expect(v2({ ...personal, editHistory: true }).settings.metadata.people).toBe(false);
@@ -423,7 +423,7 @@ describe('migration from version 1', () => {
     expect(v2({ ...photography, people: true }).settings.metadata.people).toBe(true);
     // Version 1 had no people either.
     const m = migrate(v1({ metadata: { ...defaultSettings().metadata, location: true, serialNumbers: true } }));
-    expect(m.settings.metadata).toEqual(metadataPreset('personal'));
+    expect(m.settings.metadata).toEqual({ ...metadataPreset('personal'), location: true });
   });
 
   it('the migrated document is written as version 2 and reads back the same', () => {
@@ -657,7 +657,6 @@ describe('Photographer choices', () => {
     });
     expect(metadataPreset('personal')).toEqual({
       ...defaultSettings().metadata,
-      location: true,
       serialNumbers: true,
       people: true,
     });
@@ -678,6 +677,13 @@ describe('Photographer choices', () => {
       expect(detectMetadataPreset(s.metadata)).toBe(p.id);
       expect(s.quality).toBe(70);
     }
+    // No preset turns GPS on (only its own switch): Personal library keeps it as it is,
+    // Photography and Minimal turn it off.
+    const gpsOn = { ...defaultSettings(), metadata: { ...defaultSettings().metadata, location: true } };
+    expect(applyMetadataPreset(defaultSettings(), 'personal').metadata.location).toBe(false);
+    expect(applyMetadataPreset(gpsOn, 'personal').metadata.location).toBe(true);
+    expect(applyMetadataPreset(gpsOn, 'photography').metadata.location).toBe(false);
+    expect(applyMetadataPreset(gpsOn, 'minimal').metadata.location).toBe(false);
     // Serial numbers and people are the difference between Photography and Personal library.
     expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true, people: true })).toBe('personal');
     expect(detectMetadataPreset({ ...defaultSettings().metadata, serialNumbers: true })).toBe('custom');
@@ -687,7 +693,7 @@ describe('Photographer choices', () => {
     // GPS is a switch of its own next to the presets: ignored.
     expect(detectMetadataPreset({ ...defaultSettings().metadata, location: true })).toBe('photography');
     expect(detectMetadataPreset({ ...metadataPreset('personal'), location: false })).toBe('personal');
-    expect(metadataPreset('personal').location).toBe(true);
+    expect(metadataPreset('personal').location).toBe(false);
     expect(detectMetadataPreset({ ...defaultSettings().metadata, copyright: false })).toBe('custom');
     expect(detectMetadataPreset({ ...metadataPreset('minimal'), copyright: false })).toBe('custom');
     // The earlier Minimal (ICC and capture data) is no preset any more.

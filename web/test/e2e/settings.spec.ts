@@ -251,14 +251,13 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(hint).toHaveText('Between Balanced and Extra detail');
   expect((await storedDoc(page)).settings).toMatchObject({ effort: 'fast', progressive: 'standard' });
   await page.getByRole('group', { name: 'Photo information' }).getByText('Personal library', { exact: true }).click();
-  // Personal library turns GPS on; the switch sits under the choice and does not leave the preset.
+  // No preset turns GPS on: only its own switch, which sits under the choice and does not leave the preset.
   const gps = page.getByRole('switch', { name: 'Include GPS location' });
-  await expect(gps).toBeChecked();
-  await gps.uncheck();
+  await expect(gps).not.toBeChecked();
+  await gps.check();
   await expect(
     page.getByRole('group', { name: 'Photo information' }).getByRole('radio', { name: 'Personal library' }),
   ).toBeChecked();
-  await gps.check();
 
   // Switching levels changes nothing in the settings.
   const before = (await storedDoc(page)).settings;
@@ -272,8 +271,13 @@ test('levels: Simple by default, presets, Customize, Expert, persistence; switch
   await expect(customRadio).toBeChecked();
   await expect(customRadio).toHaveAccessibleDescription('Q90 · 4:4:4 · Fast');
   await expect(page.getByRole('switch', { name: 'Include GPS location' })).toBeChecked();
-  // Personal library is a preset, not custom photo information.
+  // Personal library is a preset, not custom photo information; Simple names what it keeps.
   await expect(page.getByText('Custom photo information (see Photographer).')).toBeHidden();
+  await expect(
+    page.getByText(
+      'Photo information: Personal library, which keeps camera serial numbers and names of people (see Photographer).',
+    ),
+  ).toBeVisible();
   await setLevel(page, 'Expert');
   await expect(page.getByRole('spinbutton', { name: 'Quality value' })).toHaveValue('90');
   await expect(page.getByRole('switch', { name: 'Edit history (develop settings)' })).toBeVisible();
