@@ -2,8 +2,7 @@
 
 import { openDialog } from './dialog';
 import { h } from './dom';
-import { siteUrl } from './feedback';
-import { feedbackLink } from './feedback-view';
+import { feedbackLink, siteLink } from './feedback-view';
 
 export const REPO_URL = 'https://github.com/georg-jung/pixelpareto';
 /** Generated in CI by scripts/third-party-licenses.sh (cargo-about); absent in dev. */
@@ -113,7 +112,7 @@ export function footer(deps: FooterDeps): HTMLElement {
   const diagnosticsBtn = h(
     'button',
     { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
-    'Copy diagnostics',
+    'Copy diagnostics…',
   );
   diagnosticsBtn.addEventListener('click', deps.showDiagnostics);
   return h(
@@ -126,8 +125,8 @@ export function footer(deps: FooterDeps): HTMLElement {
       h('span', { class: 'beta-tag' }, 'Public beta'),
       feedbackLink('Feedback (public GitHub issue)', deps.feedbackUrl),
       diagnosticsBtn,
-      h('a', { href: siteUrl('/technology/'), ...external }, 'How it works'),
-      h('a', { href: siteUrl('/privacy/'), ...external }, 'Privacy'),
+      siteLink('/technology/', 'How it works'),
+      siteLink('/privacy/', 'Privacy'),
     ),
     h(
       'p',

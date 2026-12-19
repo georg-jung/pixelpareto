@@ -220,7 +220,8 @@ materializing the same name, could.
   conversion, and that the worker is started from a fetched blob.
 - No web fonts, CDNs or analytics. Only the app's own static files are
   fetched. Links to the site and the feedback form are ordinary links
-  (docs/ux.md, "Public beta"). Vite checks for the license list at build time so the link
+  (docs/ux.md, "Public beta"). Site links exist only in builds with
+  `PP_SITE_URL` set (the Cloudflare deployment); by default there are none. Vite checks for the license list at build time so the link
   also works offline.
 - Download mode (Firefox, Safari): choosing a folder may be called an
   "upload" by the browser; the files are only read locally.

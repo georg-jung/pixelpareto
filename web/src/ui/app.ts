@@ -32,7 +32,7 @@ import { openDialog } from './dialog';
 import { h, nextId } from './dom';
 import { openExportGuide } from './export-guide';
 import { diagnosticsReport, feedbackUrl, osFamily, siteUrl } from './feedback';
-import { openDiagnostics } from './feedback-view';
+import { openDiagnostics, siteLink } from './feedback-view';
 import { fileTable } from './file-table';
 import { footer } from './footer';
 import * as fmt from './format';
@@ -365,6 +365,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   const batch = batchView({
     ctrl: controller,
     caps,
+    unsupported,
     chooseFolder,
     handleDrop,
     start,
@@ -385,8 +386,11 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
       },
     },
     desktopNote: {
-      // A Mac app: only Mac users are asked.
-      show: () => !prefs.desktopNoteDismissed && osFamily(navigator.userAgent, caps.mobile) === 'macOS',
+      // A Mac app: only Mac users are asked, and only where the site can tell more.
+      show: () =>
+        !prefs.desktopNoteDismissed &&
+        siteUrl('/desktop/') !== null &&
+        osFamily(navigator.userAgent, caps.mobile) === 'macOS',
       dismiss() {
         prefs = { ...prefs, desktopNoteDismissed: true };
         persist();
@@ -422,8 +426,8 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   guideBtn.addEventListener('click', () => openExportGuide(prefs.editor, prefs.level, setEditor));
 
   const banners = h('div', { class: 'banners' });
-  const compareLink = (text: string) =>
-    h('a', { href: siteUrl('/compare/'), target: '_blank', rel: 'noopener noreferrer' }, text);
+  // The site's blind comparison works where the app cannot (absent in builds without a site).
+  const compareLink = (text: string) => siteLink('/compare/', text);
   if (unsupported) {
     banners.append(
       h(
@@ -457,7 +461,10 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
           h('strong', null, 'PixelPareto is made for a computer. '),
           'It converts folders of full-resolution TIFF exports from your photo editor. Phones and tablets cannot choose such folders or write next to them, and may run out of memory. Open this page on a desktop computer, ideally in Chrome or Edge.',
         ),
-        h('p', null, compareLink('On this device: can you see the difference? Try the blind comparison →')),
+        (() => {
+          const link = compareLink('On this device: can you see the difference? Try the blind comparison →');
+          return link && h('p', null, link);
+        })(),
       ),
     );
   } else if (!caps.directoryPicker) {

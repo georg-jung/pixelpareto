@@ -1,10 +1,17 @@
 /**
- * The DOM side of the beta feedback (feedback.ts builds the URL and the
- * report): the feedback link and the diagnostics dialog.
+ * The DOM side of the beta feedback (feedback.ts builds the URLs and the
+ * report): links out of the app and the diagnostics dialog.
  */
 
 import { openDialog } from './dialog';
-import { h, nextId } from './dom';
+import { h, nextId, type Props } from './dom';
+import { siteUrl } from './feedback';
+
+/** A link to a page of the product website, or null when the build has no site. */
+export function siteLink(path: string, text: string, props: Props = {}): HTMLAnchorElement | null {
+  const href = siteUrl(path);
+  return href ? h('a', { ...props, href, target: '_blank', rel: 'noopener noreferrer' }, text) : null;
+}
 
 /**
  * A link to the feedback form whose prefill follows the current settings:

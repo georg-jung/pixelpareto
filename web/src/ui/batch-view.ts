@@ -11,8 +11,7 @@ import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { type Child, h, nextId, replace, setAttr, setText } from './dom';
 import { editorSelect, openExportGuide, presetLink, UNIVERSAL_ADVICE } from './export-guide';
-import { siteUrl } from './feedback';
-import { feedbackLink } from './feedback-view';
+import { feedbackLink, siteLink } from './feedback-view';
 import * as fmt from './format';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -20,6 +19,8 @@ import { existingJpegsPlace } from './settings-levels';
 export interface BatchViewDeps {
   ctrl: BatchController;
   caps: Capabilities;
+  /** The browser cannot run the encoder (no WebAssembly SIMD, WebAssembly or workers). */
+  unsupported: boolean;
   chooseFolder(): void;
   /** Called synchronously from the drop event. */
   handleDrop(dt: DataTransfer): void;
@@ -111,7 +112,6 @@ export function batchView(deps: BatchViewDeps): BatchView {
 
   // ------------------------------------------------------------ empty/drop
   function dropView(scanning: boolean): PhaseView {
-    const canRun = deps.caps.wasm && deps.caps.simd && deps.caps.workers;
     const btn = h('button', { type: 'button', class: 'btn btn-primary btn-large' }, 'Choose folder…');
     btn.addEventListener('click', () => deps.chooseFolder());
     const zone = h(
@@ -127,9 +127,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
           : '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
         // The signature feature, before a folder makes it available.
         // Not where it can never run.
-        scanning || !canRun
+        scanning || deps.unsupported
           ? null
-          : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you: choose a folder to start it.',
+          : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you. Choose a folder to start it.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       h(
@@ -669,7 +669,7 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const diagnostics = h(
       'button',
       { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
-      'Copy diagnostics',
+      'Copy diagnostics…',
     );
     diagnostics.addEventListener('click', deps.showDiagnostics);
     const feedback = h(
@@ -713,30 +713,29 @@ export function batchView(deps: BatchViewDeps): BatchView {
   function desktopNote(): HTMLElement {
     const textId = nextId('desktop');
     const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
+    // Lightroom wording only for Lightroom users.
+    const lightroom = deps.editor() === 'lightroomClassic' || deps.editor() === 'lightroom';
     const el = h(
       'aside',
       { class: 'invite desktop-note', 'aria-labelledby': textId },
       h(
         'p',
         null,
-        h('strong', { id: textId }, 'Make this part of your Lightroom workflow.'),
-        ' We’re exploring PixelPareto for Mac, with native performance, direct export from Lightroom Classic and background processing. Planned as a one-time purchase of $29; this browser app stays free.',
+        h(
+          'strong',
+          { id: textId },
+          lightroom ? 'Make this part of your Lightroom workflow.' : 'Make this part of your editor’s export.',
+        ),
+        lightroom
+          ? ' We’re exploring PixelPareto for Mac, with native performance, direct export from Lightroom Classic and background processing.'
+          : ' We’re exploring PixelPareto for Mac, with native performance, watched export folders and background processing.',
+        ' Planned as a one-time purchase of $29; this browser app stays free.',
       ),
       h(
         'div',
         { class: 'btn-row' },
-        h(
-          'a',
-          {
-            class: 'btn btn-small',
-            href: siteUrl('/desktop/'),
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            // Interest shown: not asked again (the note stays until the next summary).
-            onclick: () => deps.desktopNote.dismiss(),
-          },
-          'Tell me more →',
-        ),
+        // Shown only with a site (app.ts); following it counts as an answer too.
+        siteLink('/desktop/', 'Tell me more →', { class: 'btn btn-small', onclick: () => deps.desktopNote.dismiss() }),
         noThanks,
       ),
     );

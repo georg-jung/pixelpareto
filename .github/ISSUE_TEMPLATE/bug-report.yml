@@ -25,7 +25,7 @@ body:
     attributes:
       label: Diagnostics
       description: >-
-        In the app, use "Copy diagnostics" (footer or the result summary) and
+        In the app, use "Copy diagnostics…" (footer or the result summary) and
         paste here. It contains no file or folder names, paths, metadata values
         or image content; you can read it before copying.
       render: text

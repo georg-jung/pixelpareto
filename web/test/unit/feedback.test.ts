@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BatchItem, Stats } from '../../src/batch/controller';
 import { type Capabilities, isMobile } from '../../src/capabilities';
 import { defaultPrefs, defaultSettings } from '../../src/settings/model';
-import { browserFamily, diagnosticsReport, FEEDBACK_FORM, feedbackUrl, osFamily } from '../../src/ui/feedback';
+import { browserFamily, diagnosticsReport, FEEDBACK_FORM, feedbackUrl, osFamily, siteUrl } from '../../src/ui/feedback';
 import type { ConversionReport } from '../../src/worker/protocol';
 
 const UA = {
@@ -42,6 +42,13 @@ describe('browser and device detection', () => {
     // iPadOS: a "Mac" with a touch screen.
     expect(isMobile({ userAgent: UA.safariMac, maxTouchPoints: 5 })).toBe(true);
     expect(isMobile({ userAgent: UA.chromeMac, userAgentData: { mobile: true } })).toBe(true);
+  });
+});
+
+describe('site links', () => {
+  it('are absent in a build without a site (PP_SITE_URL unset, as in unit tests and GitHub Pages)', () => {
+    expect(__SITE_URL__).toBe('');
+    expect(siteUrl('/compare/')).toBeNull();
   });
 });
 
@@ -86,11 +93,11 @@ const caps: Capabilities = {
   mobile: false,
 };
 
-function report(i: number): ConversionReport {
+function report(i: number, compression = 'None'): ConversionReport {
   return {
     input: {
       format: 'TIFF',
-      compression: 'None',
+      compression,
       bitsPerSample: 16,
       colorModel: 'rgb',
       alphaFlattened: false,
@@ -196,7 +203,10 @@ describe('diagnostics report', () => {
     },
     items: [
       item(0, 'done', { report: report(0), outputBytes: 3_800_000 }),
-      item(1, 'done', { report: report(1), outputBytes: 3_800_000 }),
+      item(1, 'done', { report: report(1, 'Deflate (ZIP)'), outputBytes: 3_800_000 }),
+      item(4, 'done', { report: report(4, 'compression #9 Jane'), outputBytes: 3_800_000 }),
+      // The worker's catch-all for unexpected exceptions.
+      item(5, 'failed', { error: { code: 'internal', message: 'TypeError in IMG_0042' } }),
       item(2, 'failed', {
         error: { code: 'write-failed', message: 'C:\\Users\\jane\\Secret Folder\\IMG_0042.jpg is locked' },
       }),
@@ -220,8 +230,9 @@ describe('diagnostics report', () => {
     expect(text).toContain('"quality":82');
     expect(text).toContain('plan: toConvert=4 alreadyConverted=1');
     expect(text).toContain('result: done=2 failed=2');
-    expect(text).toContain('inputs: TIFF-16bit-None×2');
-    expect(text).toContain('errors: other×1, write-failed×1');
+    // Known compressions as the core names them; anything else is "other".
+    expect(text).toContain('inputs: TIFF-16bit-Deflate (ZIP)×1, TIFF-16bit-None×1, TIFF-16bit-other×1');
+    expect(text).toContain('errors: internal×1, other×1, write-failed×1');
     expect(text).toContain('medianMP=24.0');
     expect(text).toContain('medianMs decode=101 color=5 encode=900');
   });

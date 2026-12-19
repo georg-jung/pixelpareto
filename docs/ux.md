@@ -350,7 +350,7 @@ Before a folder is open (the same at every level):
   → perceptually optimized JPEGs, written next to the originals or, in
   download mode, downloaded one by one; no editor is named), then "Not
   sure how much quality you need? A two-minute blind test on your own
-  photos shows you: choose a folder to start it." (Find your sweet spot
+  photos shows you. Choose a folder to start it." (Find your sweet spot
   is the signature feature, but its entry stays unavailable until a folder
   is open; not shown where the browser cannot run the encoder), the Choose
   folder… button, and directly below it the privacy guarantee in one
@@ -498,11 +498,17 @@ Stored preferences move from version 1 to 2 (same localStorage key):
 
 Everything here is a link the user clicks or text the user copies: the app
 fetches nothing (docs/architecture.md, invariant 7). Site links use
-`__SITE_URL__` (`PP_SITE_URL`, default `https://pixelpareto.com`) and open
-in a new tab with `rel="noopener noreferrer"`.
+`__SITE_URL__` (`PP_SITE_URL`) and open in a new tab with
+`rel="noopener noreferrer"`. **`PP_SITE_URL` is empty by default, and then
+no site link is rendered at all**: no How it works or Privacy in the footer,
+no comparison link on the phone and unsupported screens (their text stays),
+and no desktop preview (it has nothing to link to). The Cloudflare
+deployment sets `PP_SITE_URL=https://pixelpareto.com`; GitHub Pages builds
+leave it empty; the browser tests build with a test origin
+(`playwright.config.ts`).
 
 - **Footer** (navigation "About and feedback"): "Public beta", *Feedback
-  (public GitHub issue)*, *Copy diagnostics*, *How it works*
+  (public GitHub issue)*, *Copy diagnostics…*, *How it works*
   (`/technology/`) and *Privacy* (`/privacy/`) on the site, above the build
   line.
 - **Feedback**: the GitHub issue form `.github/ISSUE_TEMPLATE/beta-feedback.yml`,
@@ -512,28 +518,33 @@ in a new tab with `rel="noopener noreferrer"`.
   these ids). Where feedback goes is visible: the footer link says "public
   GitHub issue", and under every summary: "How did it go?" ("Something
   wrong?" when files failed) *Send feedback* (a public GitHub issue; needs
-  a GitHub account) · *Copy diagnostics*. The link's prefill is refreshed
+  a GitHub account) · *Copy diagnostics…*. The link's prefill is refreshed
   when it is about to be used (pointer down, focus). The form itself asks
   for no photos, file names or names of people; `bug-report.yml` likewise.
-- **Copy diagnostics** opens a dialog with the report in a read-only text
+- **Copy diagnostics…** opens a dialog with the report in a read-only text
   area, so it can be read before anything is copied; *Copy to clipboard*
   copies exactly that text (or selects it where the clipboard is not
   available). The report is built from an allowlist (`ui/feedback.ts`):
   app version, commit and build date; browser family and major version, OS
   family, mobile; capabilities; engine build (relaxed SIMD or SIMD128); level
   and file options; the settings JSON; the plan's and the result's counts;
-  input formats as `TIFF-16bit-None×N`; error codes with counts (only the known codes of
-  the core and the app, never messages, which can name files; anything
+  input formats as `TIFF-16bit-Deflate (ZIP)×N` (only the format and
+  compression names the core reports, else `other`); error codes with counts
+  (only the known codes of the core and the app, including `internal` and
+  `unknown`, never messages, which can name files; anything
   else becomes `other`); sizes in MB, median megapixels and median stage timings.
   Never file or folder names, paths, error messages, metadata values
   (camera, lens, dates, places, profile names) or image content (unit
   tested).
-- **Desktop preview**: on macOS only (whatever the editor), under the
+- **Desktop preview**: on macOS only, in builds with a site, under the
   summary of a batch that converted at least one photo with no failures
   (never on errors, a cancel, in the plan or mid-batch), a quiet card: "**Make this part of your Lightroom workflow.**
   We're exploring PixelPareto for Mac, with native performance, direct
   export from Lightroom Classic and background processing. Planned as a
-  one-time purchase of $29; this browser app stays free." with *Tell me
+  one-time purchase of $29; this browser app stays free." (for editors
+  other than Lightroom Classic and Lightroom: "Make this part of your
+  editor's export." and "watched export folders" instead of the Lightroom
+  Classic export) with *Tell me
   more →* (`/desktop/` on the site; following it counts as an answer too) and
   *No thanks*, which hides it for good (`prefs.desktopNoteDismissed`, a
   boolean; Reset keeps it) and moves focus to the summary's first action. It says "exploring" and "planned": nothing

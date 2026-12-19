@@ -8,9 +8,11 @@
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { devices, expect, type Page, test } from '@playwright/test';
-import { gotoApp, guardNetwork, openFolder, startAndFinish, writeFolder } from './helpers';
+import { gotoApp, guardNetwork, openFolder, TEST_SITE as SITE, startAndFinish, writeFolder } from './helpers';
 
-const SITE = 'https://pixelpareto.com';
+const VERSION = (
+  JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }
+).version;
 const MAC_UA = devices['Desktop Safari'].userAgent;
 
 async function seriousViolations(page: Page) {
@@ -42,7 +44,7 @@ test('@layout footer: site links, prefilled feedback and an inspectable diagnost
   const url = new URL((await feedback.getAttribute('href')) as string);
   expect(url.origin + url.pathname).toBe('https://github.com/georg-jung/pixelpareto/issues/new');
   const params = Object.fromEntries(url.searchParams);
-  expect(params).toEqual({ template: 'beta-feedback.yml', version: '0.1.0', level: 'simple', browser: 'Chrome' });
+  expect(params).toEqual({ template: 'beta-feedback.yml', version: VERSION, level: 'simple', browser: 'Chrome' });
   // The form exists and has a field for every prefilled value, so link and form cannot drift apart.
   const form = readFileSync(new URL(`../../../.github/ISSUE_TEMPLATE/${params.template}`, import.meta.url), 'utf8');
   for (const id of ['version', 'level', 'browser', 'diagnostics']) expect(form).toMatch(new RegExp(`\\bid: ${id}\\n`));
@@ -59,7 +61,7 @@ test('@layout footer: site links, prefilled feedback and an inspectable diagnost
   await openFolder(page, 'Smith Wedding');
   await startAndFinish(page);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await footer(page).getByRole('button', { name: 'Copy diagnostics' }).click();
+  await footer(page).getByRole('button', { name: 'Copy diagnostics…' }).click();
   const dlg = page.getByRole('dialog', { name: 'Diagnostics' });
   await expect(dlg).toBeVisible();
   const text = dlg.getByRole('textbox', { name: 'Diagnostics report' });
@@ -67,7 +69,8 @@ test('@layout footer: site links, prefilled feedback and an inspectable diagnost
   const report = await text.inputValue();
   expect(report).toContain('result: done=1 failed=1');
   expect(report).toContain('level: expert');
-  expect(report).toMatch(/errors: [a-z-]+×1/);
+  expect(report).toContain('errors: unsupported-format×1');
+  expect(report).toContain('inputs: TIFF-16bit-None×1');
   for (const secret of ['Smith', 'Wedding', 'IMG_0042', 'Jane', 'broken']) expect(report).not.toContain(secret);
   expect(await seriousViolations(page)).toEqual([]);
   await dlg.getByRole('button', { name: 'Copy to clipboard' }).click();
@@ -75,7 +78,7 @@ test('@layout footer: site links, prefilled feedback and an inspectable diagnost
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(report);
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
-  await expect(footer(page).getByRole('button', { name: 'Copy diagnostics' })).toBeFocused();
+  await expect(footer(page).getByRole('button', { name: 'Copy diagnostics…' })).toBeFocused();
   expect(foreign).toEqual([]);
 });
 
@@ -133,6 +136,17 @@ test.describe('on a Mac', () => {
     await expect(page.locator('.sum-title')).toHaveText('✓ 1 photo converted.');
     await expect(page.getByText('Make this part of your Lightroom workflow.')).toHaveCount(0);
     expect((await storedPrefs(page)).desktopNoteDismissed).toBe(true);
+  });
+
+  test('the preview speaks of Lightroom only to Lightroom users', async ({ page }) => {
+    await gotoApp(page);
+    await page.getByRole('combobox', { name: 'Your photo editor' }).selectOption('darktable');
+    await writeFolder(page, 'dt', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
+    await openFolder(page, 'dt');
+    await startAndFinish(page);
+    const note = page.getByRole('complementary', { name: 'Make this part of your editor’s export.' });
+    await expect(note).toContainText('watched export folders');
+    await expect(note).not.toContainText('Lightroom');
   });
 
   test('Tell me more counts as an answer: the preview is not shown again', async ({ page }) => {

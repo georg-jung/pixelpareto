@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thank you for trying the PixelPareto beta. **This issue is public.**
-        Please don't attach photos or screenshots that show file or folder
+        Please don't attach photos, or screenshots that show file or folder
         names, and don't paste names of clients, places or people.
   - type: textarea
     id: result
@@ -59,7 +59,7 @@ body:
     attributes:
       label: Diagnostics (optional)
       description: >-
-        In the app, use "Copy diagnostics" and paste here. It contains no file
+        In the app, use "Copy diagnostics…" and paste here. It contains no file
         or folder names, paths, metadata values or image content; you can
         read it before copying.
       render: text

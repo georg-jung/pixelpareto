@@ -17,9 +17,12 @@ import type { WasmInfo } from '../worker/protocol';
 /** The beta feedback issue form (.github/ISSUE_TEMPLATE/beta-feedback.yml); its field ids are prefilled. */
 export const FEEDBACK_FORM = 'https://github.com/georg-jung/pixelpareto/issues/new?template=beta-feedback.yml';
 
-/** A page of the product website (`/technology/`, `/desktop/`, ...). */
-export function siteUrl(path: string): string {
-  return `${__SITE_URL__}${path}`;
+/**
+ * A page of the product website (`/technology/`, `/desktop/`, ...), or null
+ * when the build has no site (`PP_SITE_URL` empty): then no site links are shown.
+ */
+export function siteUrl(path: string): string | null {
+  return __SITE_URL__ ? `${__SITE_URL__}${path}` : null;
 }
 
 export type BrowserFamily = 'Chrome' | 'Edge' | 'Opera' | 'Firefox' | 'Safari' | 'Other';
@@ -74,11 +77,17 @@ const ERROR_CODES = new Set([
   'not-found',
   'read-failed',
   'write-failed',
+  'internal',
+  'unknown',
 ]);
 
-/** A short enum-like report value (format, compression) or "other": never free text. */
-function token(v: string): string {
-  return /^[A-Za-z0-9-]{1,16}$/.test(v) ? v : 'other';
+/** Values the core reports for the source (decode.rs `format`, `compression_name`). */
+const FORMATS = new Set(['TIFF', 'PNG']);
+const COMPRESSIONS = new Set(['None', 'LZW', 'Deflate (ZIP)', 'Deflate', 'PackBits', 'JPEG', 'LZMA', 'Zstandard']);
+
+/** One of the known values (or the core's "compression #N"), else "other": never free text. */
+function known(v: string, values: ReadonlySet<string>): string {
+  return values.has(v) || /^compression #\d{1,5}$/.test(v) ? v : 'other';
 }
 
 function median(xs: number[]): number | null {
@@ -146,7 +155,7 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
     const done = d.items.filter((i) => i.status === 'done');
     const formats = done.map((i) => {
       const r = i.report?.input;
-      return r ? `${token(r.format)}-${r.bitsPerSample}bit-${token(r.compression)}` : 'unknown';
+      return r ? `${known(r.format, FORMATS)}-${r.bitsPerSample}bit-${known(r.compression, COMPRESSIONS)}` : 'unknown';
     });
     if (formats.length) lines.push(`inputs: ${counts(formats)}`);
     const errors = d.items
