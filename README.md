@@ -73,8 +73,8 @@ cargo run --release -p pixelpareto-cli -- --help
 ## Exporting from your editor
 
 Export **full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata**; PixelPareto removes GPS, serial numbers, edit history and
-face tags (names and face areas) itself. Names your editor also writes as
+metadata**; by default, PixelPareto removes GPS, serial numbers, edit
+history and face tags (names and face areas) itself. Names your editor also writes as
 keywords stay; remove them there if needed. Compression None or ZIP (LZW
 and PackBits work too; not JPEG inside TIFF), integer samples (not
 floating point, HDR output off), no output resizing, sharpening or

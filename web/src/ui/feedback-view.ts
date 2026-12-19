@@ -15,8 +15,9 @@ export function siteLink(path: string, text: string, props: Props = {}): HTMLAnc
 
 /**
  * A link to the feedback form whose prefill follows the current settings:
- * the href is refreshed whenever the link is about to be used (pointer,
- * keyboard focus), which covers middle click and "open in new tab".
+ * the href is refreshed whenever the link is about to be used (hover,
+ * pointer, keyboard focus, click), which covers the status bar, middle
+ * click, "open in new tab" and screen-reader activation.
  */
 export function feedbackLink(text: string, url: () => string): HTMLAnchorElement {
   const a = h(
@@ -30,8 +31,7 @@ export function feedbackLink(text: string, url: () => string): HTMLAnchorElement
     text,
   );
   const refresh = () => a.setAttribute('href', url());
-  a.addEventListener('pointerdown', refresh);
-  a.addEventListener('focus', refresh);
+  for (const ev of ['pointerenter', 'pointerdown', 'focus', 'click']) a.addEventListener(ev, refresh);
   return a;
 }
 

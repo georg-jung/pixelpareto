@@ -138,16 +138,18 @@ test.describe('on a Mac', () => {
     expect((await storedPrefs(page)).desktopNoteDismissed).toBe(true);
   });
 
-  test('the preview speaks of Lightroom only to Lightroom users', async ({ page }) => {
-    await gotoApp(page);
-    await page.getByRole('combobox', { name: 'Your photo editor' }).selectOption('darktable');
-    await writeFolder(page, 'dt', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
-    await openFolder(page, 'dt');
-    await startAndFinish(page);
-    const note = page.getByRole('complementary', { name: 'Make this part of your editor’s export.' });
-    await expect(note).toContainText('watched export folders');
-    await expect(note).not.toContainText('Lightroom');
-  });
+  for (const editor of ['darktable', 'lightroom'] as const) {
+    test(`the preview speaks of Lightroom Classic only to its users, not to ${editor}`, async ({ page }) => {
+      await gotoApp(page);
+      await page.getByRole('combobox', { name: 'Your photo editor' }).selectOption(editor);
+      await writeFolder(page, 'ed', [{ path: 'a.tif', tiff: { width: 64, height: 48, seed: 1 } }]);
+      await openFolder(page, 'ed');
+      await startAndFinish(page);
+      const note = page.getByRole('complementary', { name: 'Make this part of your editor’s export.' });
+      await expect(note).toContainText('watched export folders');
+      await expect(note).not.toContainText('Lightroom');
+    });
+  }
 
   test('Tell me more counts as an answer: the preview is not shown again', async ({ page }) => {
     await gotoApp(page);
@@ -159,6 +161,9 @@ test.describe('on a Mac', () => {
     // Click it without opening the site.
     await more.evaluate((a) => a.addEventListener('click', (e) => e.preventDefault()));
     await more.click();
+    // Answered: gone now, and not shown again.
+    await expect(more).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Check folder again' })).toBeFocused();
     expect((await storedPrefs(page)).desktopNoteDismissed).toBe(true);
   });
 });

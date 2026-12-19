@@ -2,9 +2,9 @@
 
 import { openDialog } from './dialog';
 import { h } from './dom';
+import { REPO_URL } from './feedback';
 import { feedbackLink, siteLink } from './feedback-view';
 
-export const REPO_URL = 'https://github.com/georg-jung/pixelpareto';
 /** Generated in CI by scripts/third-party-licenses.sh (cargo-about); absent in dev. */
 export const THIRD_PARTY_URL = './third-party-licenses.html';
 

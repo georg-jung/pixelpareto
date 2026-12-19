@@ -178,6 +178,15 @@ code {
   background: var(--surface-3);
 }
 
+/* A link that looks like a button ("Tell me more →"): not the link style. */
+a.btn {
+  text-decoration: none;
+}
+
+a.btn:hover {
+  color: var(--text);
+}
+
 .btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: translate(var(--press), var(--press));
   box-shadow: 0 0 0 var(--sh);
@@ -369,12 +378,7 @@ code {
 }
 
 .banner a {
-  color: var(--text);
   font-weight: 650;
-}
-
-.banner a:hover {
-  color: var(--accent);
 }
 
 .layout {
@@ -441,12 +445,10 @@ code {
   gap: 6px 18px;
 }
 
-.footer-links a,
 .footer-links .linkbtn {
   color: var(--text);
 }
 
-.footer-links a:hover,
 .footer-links .linkbtn:hover {
   color: var(--accent);
 }
@@ -464,7 +466,6 @@ code {
 .diag-text {
   display: block;
   width: 100%;
-  margin-top: 12px;
   padding: 10px 12px;
   border: 2px solid var(--line-2);
   background: var(--bg);
@@ -478,6 +479,7 @@ code {
 
 .diag-status {
   flex: 1;
+  align-self: center;
   color: var(--muted);
   font-size: 13px;
 }

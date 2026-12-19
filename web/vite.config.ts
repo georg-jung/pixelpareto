@@ -38,8 +38,18 @@ const build = gitInfo();
  * building for a deployment that has the site (see docs/deployment.md).
  */
 const siteOrigin = (process.env.PP_SITE_URL ?? '').replace(/\/+$/, '');
-if (siteOrigin && !/^https?:\/\/[^/\s]+$/.test(siteOrigin)) {
+if (siteOrigin && !isOrigin(siteOrigin)) {
   throw new Error(`PP_SITE_URL must be an absolute http(s) origin, e.g. https://example.com (got "${siteOrigin}")`);
+}
+
+/** Exactly an http(s) origin: no path, query, fragment or credentials (links append paths to it). */
+function isOrigin(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.origin === v;
+  } catch {
+    return false;
+  }
 }
 
 const serviceWorker: Plugin = {

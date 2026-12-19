@@ -558,7 +558,7 @@ export function startApp(root: HTMLElement, caps: Capabilities): App {
   });
 
   // ------------------------------------------------------------ engine probe
-  if (caps.wasm && caps.simd && caps.workers) {
+  if (!unsupported) {
     const probe = WorkerClient.spawn();
     probe.ready.then(
       (info) => {

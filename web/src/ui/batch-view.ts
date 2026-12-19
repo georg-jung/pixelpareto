@@ -680,8 +680,9 @@ export function batchView(deps: BatchViewDeps): BatchView {
       ' (a public GitHub issue; needs a GitHub account) · ',
       diagnostics,
     );
-    // Only after a batch that wrote everything it planned: never on errors or a cancel.
-    const success = !cancelled && st.done > 0 && st.failed === 0;
+    // Only after a batch that wrote everything it planned: never on errors,
+    // cleanup problems or a cancel.
+    const success = !cancelled && st.done > 0 && st.failed === 0 && ctrl.cleanupProblems.length === 0;
     const el = h(
       'section',
       { class: `phase panel summary${cancelled ? ' is-cancelled' : ''}`, 'aria-labelledby': 'sum-h' },
@@ -715,9 +716,10 @@ export function batchView(deps: BatchViewDeps): BatchView {
     const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
     // Lightroom Classic wording only for its users (the planned export integration is Classic-only).
     const lightroom = deps.editor() === 'lightroomClassic';
+    const more = siteLink('/desktop/', 'Tell me more →', { class: 'btn btn-small' });
     const el = h(
       'aside',
-      { class: 'invite desktop-note', 'aria-labelledby': textId },
+      { class: 'invite', 'aria-labelledby': textId },
       h(
         'p',
         null,
@@ -734,17 +736,24 @@ export function batchView(deps: BatchViewDeps): BatchView {
       h(
         'div',
         { class: 'btn-row' },
-        // Shown only with a site (app.ts); following it counts as an answer too.
-        siteLink('/desktop/', 'Tell me more →', { class: 'btn btn-small', onclick: () => deps.desktopNote.dismiss() }),
+        // Shown only with a site (app.ts).
+        more,
         noThanks,
       ),
     );
-    noThanks.addEventListener('click', () => {
+    // An answer either way: following "Tell me more" (also by middle click) or "No thanks".
+    const answer = () => {
       deps.desktopNote.dismiss();
       // The note is gone: keep keyboard users at the summary's actions.
       const next = el.closest('.summary')?.querySelector<HTMLElement>('.folder-head button:not([disabled])');
       el.remove();
       (next ?? document.getElementById('main'))?.focus();
+    };
+    noThanks.addEventListener('click', answer);
+    // After the browser has taken the click (a new tab), not before.
+    more?.addEventListener('click', () => setTimeout(answer));
+    more?.addEventListener('auxclick', (e) => {
+      if (e.button === 1) setTimeout(answer);
     });
     return el;
   }

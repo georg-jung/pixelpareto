@@ -169,7 +169,8 @@ const stats: Stats = {
   skipped: 0,
   remaining: 0,
   active: 0,
-  mpPerSecond: 12.5,
+  // Long after the run: the recent-window throughput is gone.
+  mpPerSecond: null,
   filesPerMinute: 30,
   etaSeconds: null,
   inputBytesDone: 288_000_000,
@@ -235,5 +236,7 @@ describe('diagnostics report', () => {
     expect(text).toContain('errors: internal×1, other×1, write-failed×1');
     expect(text).toContain('medianMP=24.0');
     expect(text).toContain('medianMs decode=101 color=5 encode=900');
+    // Whole-batch throughput: 3 × 24 MP in 4.2 s.
+    expect(text).toContain('MPperS=17.14');
   });
 });

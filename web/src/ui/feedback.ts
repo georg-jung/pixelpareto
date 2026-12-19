@@ -14,8 +14,10 @@ import type { Capabilities } from '../capabilities';
 import { type Prefs, type Settings, toWireSettings } from '../settings/model';
 import type { WasmInfo } from '../worker/protocol';
 
+export const REPO_URL = 'https://github.com/georg-jung/pixelpareto';
+
 /** The beta feedback issue form (.github/ISSUE_TEMPLATE/beta-feedback.yml); its field ids are prefilled. */
-export const FEEDBACK_FORM = 'https://github.com/georg-jung/pixelpareto/issues/new?template=beta-feedback.yml';
+export const FEEDBACK_FORM = `${REPO_URL}/issues/new?template=beta-feedback.yml`;
 
 /**
  * A page of the product website (`/technology/`, `/desktop/`, ...), or null
@@ -27,14 +29,21 @@ export function siteUrl(path: string, site: string = __SITE_URL__): string | nul
 
 export type BrowserFamily = 'Chrome' | 'Edge' | 'Opera' | 'Firefox' | 'Safari' | 'Other';
 
+/** In order: Edge and Opera also say Chrome, Chrome also says Safari. */
+const BROWSERS: readonly [BrowserFamily, RegExp][] = [
+  ['Edge', /Edg(?:e|A|iOS)?\/(\d+)/],
+  ['Opera', /OPR\/(\d+)/],
+  ['Firefox', /(?:Firefox|FxiOS)\/(\d+)/],
+  ['Chrome', /(?:Chrome|CriOS)\/(\d+)/],
+  ['Safari', /Version\/(\d+).*Safari\//],
+];
+
 /** Browser family and major version from the user agent string. */
 export function browserFamily(ua: string): { family: BrowserFamily; major: string | null } {
-  const m = (re: RegExp) => ua.match(re)?.[1] ?? null;
-  if (/Edg(e|A|iOS)?\//.test(ua)) return { family: 'Edge', major: m(/Edg(?:e|A|iOS)?\/(\d+)/) };
-  if (/OPR\//.test(ua)) return { family: 'Opera', major: m(/OPR\/(\d+)/) };
-  if (/Firefox\/|FxiOS\//.test(ua)) return { family: 'Firefox', major: m(/(?:Firefox|FxiOS)\/(\d+)/) };
-  if (/Chrome\/|CriOS\//.test(ua)) return { family: 'Chrome', major: m(/(?:Chrome|CriOS)\/(\d+)/) };
-  if (/Safari\//.test(ua) && /Version\//.test(ua)) return { family: 'Safari', major: m(/Version\/(\d+)/) };
+  for (const [family, re] of BROWSERS) {
+    const m = ua.match(re);
+    if (m) return { family, major: m[1] ?? null };
+  }
   return { family: 'Other', major: null };
 }
 
@@ -73,7 +82,6 @@ const ERROR_CODES = new Set([
   'cancelled',
   'crashed',
   'worker-failed',
-  'not-open',
   'not-found',
   'read-failed',
   'write-failed',
@@ -85,9 +93,9 @@ const ERROR_CODES = new Set([
 const FORMATS = new Set(['TIFF', 'PNG']);
 const COMPRESSIONS = new Set(['None', 'LZW', 'Deflate (ZIP)', 'Deflate', 'PackBits', 'JPEG', 'LZMA', 'Zstandard']);
 
-/** One of the known values (or the core's "compression #N"), else "other": never free text. */
-function known(v: string, values: ReadonlySet<string>): string {
-  return values.has(v) || /^compression #\d{1,5}$/.test(v) ? v : 'other';
+/** A known compression (or the core's "compression #N"), else "other": never free text. */
+function compression(v: string): string {
+  return COMPRESSIONS.has(v) || /^compression #\d{1,5}$/.test(v) ? v : 'other';
 }
 
 function median(xs: number[]): number | null {
@@ -155,7 +163,9 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
     const done = d.items.filter((i) => i.status === 'done');
     const formats = done.map((i) => {
       const r = i.report?.input;
-      return r ? `${known(r.format, FORMATS)}-${r.bitsPerSample}bit-${known(r.compression, COMPRESSIONS)}` : 'unknown';
+      return r
+        ? `${FORMATS.has(r.format) ? r.format : 'other'}-${r.bitsPerSample}bit-${compression(r.compression)}`
+        : 'unknown';
     });
     if (formats.length) lines.push(`inputs: ${counts(formats)}`);
     const errors = d.items
@@ -167,12 +177,15 @@ export function diagnosticsReport(d: DiagnosticsInput): string {
       lines.push(
         `sizes: inputMB=${(st.inputBytesDone / 1e6).toFixed(1)} outputMB=${(st.outputBytesDone / 1e6).toFixed(1)} medianMP=${(median(mp) ?? 0).toFixed(1)} convertedToSrgb=${done.filter((i) => i.report?.color.convertedToSrgb).length}`,
       );
+      // Over the whole batch: the controller's figure is a recent window, empty a minute after the run.
+      const totalMp = mp.reduce((a, b) => a + b, 0);
+      const mpPerS = st.elapsedMs > 0 ? (totalMp / (st.elapsedMs / 1000)).toFixed(2) : '?';
       const stages = ['decode', 'color', 'encode', 'metadata', 'measure'] as const;
       const perStage = stages.map(
         (k) => `${k}=${Math.round(median(done.map((i) => i.report?.timingsMs[k] ?? 0)) ?? 0)}`,
       );
       lines.push(
-        `timings: elapsedS=${(st.elapsedMs / 1000).toFixed(1)} MPperS=${st.mpPerSecond === null ? '?' : st.mpPerSecond.toFixed(2)} medianMs ${perStage.join(' ')}`,
+        `timings: elapsedS=${(st.elapsedMs / 1000).toFixed(1)} MPperS=${mpPerS} medianMs ${perStage.join(' ')}`,
       );
     }
   }
