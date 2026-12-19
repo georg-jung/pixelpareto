@@ -293,17 +293,19 @@ export function simpleView(k: Kit): HTMLElement {
     k.compareEntry(false),
   );
 
-  // Photography and Personal library differ in more than GPS but need no
-  // note here; Minimal and custom combinations are named.
+  // Photography (the default) needs no note. Anything else is named, and
+  // what Personal library keeps beyond it, which matters before sharing.
   const metaCustom = h('p', { class: 'hint' });
   k.onSync(() => {
     const id = detectMetadataPreset(k.st().metadata);
-    metaCustom.hidden = id === 'photography' || id === 'personal';
+    metaCustom.hidden = id === 'photography';
     setText(
       metaCustom,
       id === 'minimal'
         ? 'Photo information: Minimal (see Photographer).'
-        : 'Custom photo information (see Photographer).',
+        : id === 'personal'
+          ? 'Photo information: Personal library, which keeps camera serial numbers and names of people (see Photographer).'
+          : 'Custom photo information (see Photographer).',
     );
   });
   const info = h(

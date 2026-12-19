@@ -11,6 +11,7 @@ import { STAGE_LABELS, STAGES } from '../worker/protocol';
 import { openHelp } from './dialog';
 import { type Child, h, nextId, replace, setAttr, setText } from './dom';
 import { editorSelect, openExportGuide, presetLink, UNIVERSAL_ADVICE } from './export-guide';
+import { feedbackLink, siteLink } from './feedback-view';
 import * as fmt from './format';
 import { frontierFigure } from './logo';
 import { existingJpegsPlace } from './settings-levels';
@@ -18,6 +19,8 @@ import { existingJpegsPlace } from './settings-levels';
 export interface BatchViewDeps {
   ctrl: BatchController;
   caps: Capabilities;
+  /** The browser cannot run the encoder (no WebAssembly SIMD, WebAssembly or workers). */
+  unsupported: boolean;
   chooseFolder(): void;
   /** Called synchronously from the drop event. */
   handleDrop(dt: DataTransfer): void;
@@ -42,6 +45,15 @@ export interface BatchViewDeps {
     /** "No thanks": never shown again. */
     dismiss(): void;
   };
+  /** The planned desktop app, after a successful batch until "No thanks". */
+  desktopNote: {
+    show(): boolean;
+    dismiss(): void;
+  };
+  /** The voluntary feedback form (a link the user clicks). */
+  feedbackUrl(): string;
+  /** Show the diagnostics report (read before anything is copied). */
+  showDiagnostics(): void;
 }
 
 export interface BatchView {
@@ -113,6 +125,11 @@ export function batchView(deps: BatchViewDeps): BatchView {
         deps.caps.directoryPicker
           ? '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, written next to the originals.'
           : '16-bit TIFF exports from your photo editor (8-bit TIFF and PNG work too) become perceptually optimized JPEGs, downloaded one by one in this browser.',
+        // The signature feature, before a folder makes it available.
+        // Not where it can never run.
+        scanning || deps.unsupported
+          ? null
+          : ' Not sure how much quality you need? A two-minute blind test on your own photos shows you. Choose a folder to start it.',
       ),
       scanning ? h('div', { class: 'drop-busy', 'aria-hidden': 'true' }) : h('div', { class: 'drop-actions' }, btn),
       h(
@@ -649,6 +666,23 @@ export function batchView(deps: BatchViewDeps): BatchView {
           )
         : null;
 
+    const diagnostics = h(
+      'button',
+      { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
+      'Copy diagnostics…',
+    );
+    diagnostics.addEventListener('click', deps.showDiagnostics);
+    const feedback = h(
+      'p',
+      { class: 'feedback-line small' },
+      st.failed > 0 ? 'Something wrong? ' : 'How did it go? ',
+      feedbackLink('Send feedback', deps.feedbackUrl),
+      ' (a public GitHub issue; needs a GitHub account) · ',
+      diagnostics,
+    );
+    // Only after a batch that wrote everything it planned: never on errors,
+    // cleanup problems or a cancel.
+    const success = !cancelled && st.done > 0 && st.failed === 0 && ctrl.cleanupProblems.length === 0;
     const el = h(
       'section',
       { class: `phase panel summary${cancelled ? ' is-cancelled' : ''}`, 'aria-labelledby': 'sum-h' },
@@ -661,6 +695,8 @@ export function batchView(deps: BatchViewDeps): BatchView {
       failedBox,
       verify,
       sizeNote,
+      feedback,
+      success && deps.desktopNote.show() ? desktopNote() : null,
     );
     return {
       el,
@@ -669,6 +705,57 @@ export function batchView(deps: BatchViewDeps): BatchView {
         for (const b of buttons) b.disabled = starting;
       },
     };
+  }
+
+  /**
+   * The planned Mac app: a preview, not a product. Shown to Mac users under a
+   * successful summary; "No thanks" or "Tell me more" ends it for good.
+   */
+  function desktopNote(): HTMLElement {
+    const textId = nextId('desktop');
+    const noThanks = h('button', { type: 'button', class: 'btn btn-quiet btn-small' }, 'No thanks');
+    // Lightroom Classic wording only for its users (the planned export integration is Classic-only).
+    const lightroom = deps.editor() === 'lightroomClassic';
+    const more = siteLink('/desktop/', 'Tell me more →', { class: 'btn btn-small' });
+    const el = h(
+      'aside',
+      { class: 'invite', 'aria-labelledby': textId },
+      h(
+        'p',
+        null,
+        h(
+          'strong',
+          { id: textId },
+          lightroom ? 'Make this part of your Lightroom workflow.' : 'Make this part of your editor’s export.',
+        ),
+        lightroom
+          ? ' We’re exploring PixelPareto for Mac, with native performance, direct export from Lightroom Classic and background processing.'
+          : ' We’re exploring PixelPareto for Mac, with native performance, watched export folders and background processing.',
+        ' Planned as a one-time purchase of $29; this browser app stays free.',
+      ),
+      h(
+        'div',
+        { class: 'btn-row' },
+        // Shown only with a site (app.ts).
+        more,
+        noThanks,
+      ),
+    );
+    // An answer either way: following "Tell me more" (also by middle click) or "No thanks".
+    const answer = () => {
+      deps.desktopNote.dismiss();
+      // The note is gone: keep keyboard users at the summary's actions.
+      const next = el.closest('.summary')?.querySelector<HTMLElement>('.folder-head button:not([disabled])');
+      el.remove();
+      (next ?? document.getElementById('main'))?.focus();
+    };
+    noThanks.addEventListener('click', answer);
+    // After the browser has taken the click (a new tab), not before.
+    more?.addEventListener('click', () => setTimeout(answer));
+    more?.addEventListener('auxclick', (e) => {
+      if (e.button === 1) setTimeout(answer);
+    });
+    return el;
   }
 
   function group(phase: Phase): { key: string; make: () => PhaseView } {

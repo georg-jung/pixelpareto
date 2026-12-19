@@ -1,0 +1,65 @@
+name: Beta feedback
+description: Tell us how PixelPareto worked for your photos.
+title: "Beta feedback: "
+labels: ["beta-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying the PixelPareto beta. **This issue is public.**
+        Please don't attach photos, or screenshots that show file or folder
+        names, and don't paste names of clients, places or people.
+  - type: textarea
+    id: result
+    attributes:
+      label: Did the result meet your expectations?
+      description: Quality, file sizes, speed, anything that surprised you.
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you use it for your next shoot?
+      options:
+        - "Yes"
+        - Maybe
+        - "No"
+  - type: dropdown
+    id: editor
+    attributes:
+      label: Which photo editor do you export from?
+      options:
+        - Lightroom Classic
+        - Lightroom
+        - Capture One
+        - darktable
+        - Other
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What would fit your workflow better?
+      description: For example a missing format, setting or integration.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in by the app.
+  - type: input
+    id: level
+    attributes:
+      label: Settings level
+      description: Simple, Photographer or Expert. Filled in by the app.
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: Filled in by the app.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: >-
+        In the app, use "Copy diagnostics…" and paste here. It contains no file
+        or folder names, paths, metadata values or image content; you can
+        read it before copying.
+      render: text

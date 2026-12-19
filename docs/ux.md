@@ -56,9 +56,11 @@ Shows only:
   your own photos"). Simple's sidebar has only this guided comparison.
 - **Photo information**: "Include GPS location" (off by default). Other
   metadata follows the current settings. The photo-information preset is
-  detected with GPS ignored: Photography and Personal library need no
-  note; Minimal says "Photo information: Minimal" and anything else
-  "Custom photo information" (both pointing to Photographer). With GPS on and EXIF off (which carries the
+  detected with GPS ignored: Photography needs no note; Personal library
+  says what it keeps beyond it ("Photo information: Personal library, which
+  keeps camera serial numbers and names of people"), Minimal says "Photo
+  information: Minimal" and anything else "Custom photo information" (all
+  pointing to Photographer), so Simple never hides private data it writes. With GPS on and EXIF off (which carries the
   coordinates), a hint says so here and in Expert; nothing changes by
   itself.
 - **Output** line: "Full resolution · next to the originals · existing
@@ -118,14 +120,14 @@ Four questions, plus files:
 4. **Photo information**: *Photography* (the defaults: ICC, EXIF, XMP,
    IPTC, print resolution, creator and copyright on; serial numbers, edit
    history and people off), *Personal library* (Photography + serial
-   numbers and people;
-   choosing it also turns GPS on), *Minimal* (ICC profile and creator and
+   numbers and people), *Minimal* (ICC profile and creator and
    copyright only: no capture data, camera or exposure; many photographers
    keep those private but want their copyright in the file), or *Custom*
    (shown when the switches match none; edit them in Expert). Below the
    choice, the same "Include GPS location" switch as in Simple (with the
-   EXIF hint); the preset is detected with GPS ignored, and choosing
-   Photography or Minimal turns GPS off. Creator and
+   EXIF hint); the preset is detected with GPS ignored. **Only that switch
+   turns GPS on**: choosing Photography or Minimal turns it off, Personal
+   library leaves it as it is. Creator and
    copyright is its own switch across EXIF, XMP and IPTC
    (docs/metadata.md), so Minimal can keep it with those three off. A
    strict allowlist mode for public sharing is a later step.
@@ -346,7 +348,11 @@ Before a folder is open (the same at every level):
 - **Drop zone**: "Drop a folder of photos here", one sentence on what the
   app does (16-bit TIFF exports from your photo editor, 8-bit TIFF and PNG
   → perceptually optimized JPEGs, written next to the originals or, in
-  download mode, downloaded one by one; no editor is named), the Choose
+  download mode, downloaded one by one; no editor is named), then "Not
+  sure how much quality you need? A two-minute blind test on your own
+  photos shows you. Choose a folder to start it." (Find your sweet spot
+  is the signature feature, but its entry stays unavailable until a folder
+  is open; not shown where the browser cannot run the encoder), the Choose
   folder… button, and directly below it the privacy guarantee in one
   sentence: "Your photos never leave this device: everything runs in your
   browser, nothing is uploaded." (no network at runtime,
@@ -356,9 +362,9 @@ Before a folder is open (the same at every level):
   The heading with an editor `<select>` beside it (Lightroom Classic,
   Lightroom, Capture One, darktable, Other; accessible name "Your photo
   editor"), the universal line "Export full-resolution, 16-bit RGB TIFF,
-  preferably sRGB, with all metadata; PixelPareto removes GPS, serial
-  numbers, edit history and face tags itself." (what the default
-  settings do) and the
+  preferably sRGB, with all metadata; by default, PixelPareto removes GPS,
+  serial numbers, edit history and face tags itself." ("by default": the
+  line is the same whatever is set) and the
   actions *Show detailed instructions* (opens the export
   guide for that editor) and, for Lightroom Classic only, *Download export
   preset* (a real link to the `.lrtemplate`, saved from a blob so it also
@@ -382,8 +388,7 @@ sRGB, named where the current level shows it: "Convert to sRGB under Color
 in Photographer" in Simple, "Convert to sRGB under Color" in Photographer,
 "Wide gamut → sRGB under Color" in Expert; names of people and face areas
 tagged in the editor are removed by default, kept with "People (names and
-face areas) under Metadata" ("… in Expert" at the other levels; Personal
-library would also turn GPS on), names also written as keywords stay; keep raw
+face areas) under Metadata" ("… in Expert" at the other levels), names also written as keywords stay; keep raw
 files and edits as the archive, never re-encode JPEGs; capture date and
 time (EXIF DateTimeOriginal) are preserved). The module menu of darktable
 is named in words (the ☰ glyph is `aria-hidden`); boxed UI labels are only
@@ -488,6 +493,75 @@ Stored preferences move from version 1 to 2 (same localStorage key):
   Compact) are not stored, so nothing else migrates. Settings that equal
   an old preset are kept as they are; if they match a new preset by
   effective values (chroma `auto` resolved), they show as that preset.
+
+## Public beta
+
+Everything here is a link the user clicks or text the user copies: the app
+fetches nothing (docs/architecture.md, invariant 7). Site links use
+`__SITE_URL__` (`PP_SITE_URL`) and open in a new tab with
+`rel="noopener noreferrer"`. **`PP_SITE_URL` is empty by default, and then
+no site link is rendered at all**: no How it works or Privacy in the footer,
+no comparison link on the phone and unsupported screens (their text stays),
+and no desktop preview (it has nothing to link to). To get them, set
+`PP_SITE_URL` to the site's origin when building for a deployment that has
+the site (see docs/deployment.md); the build refuses a value that is not an
+absolute http(s) origin. The browser tests build with a test origin
+(`playwright.config.ts`).
+
+- **Footer** (navigation "About and feedback"): "Public beta", *Feedback
+  (public GitHub issue)*, *Copy diagnostics…*, *How it works*
+  (`/technology/`) and *Privacy* (`/privacy/`) on the site, above the build
+  line.
+- **Feedback**: the GitHub issue form `.github/ISSUE_TEMPLATE/beta-feedback.yml`,
+  prefilled with exactly three fields (ids `version`, `level`, `browser`: the
+  app version, the current level and the browser family, e.g. "Chrome"; no
+  version number, OS or anything else; an e2e test checks that the form has
+  these ids). Where feedback goes is visible: the footer link says "public
+  GitHub issue", and under every summary: "How did it go?" ("Something
+  wrong?" when files failed) *Send feedback* (a public GitHub issue; needs
+  a GitHub account) · *Copy diagnostics…*. The link's prefill is refreshed
+  when it is about to be used (pointer down, focus). The form itself asks
+  for no photos, file names or names of people; `bug-report.yml` likewise.
+- **Copy diagnostics…** opens a dialog with the report in a read-only text
+  area, so it can be read before anything is copied; *Copy to clipboard*
+  copies exactly that text (or selects it where the clipboard is not
+  available). The report is built from an allowlist (`ui/feedback.ts`):
+  app version, commit and build date; browser family and major version, OS
+  family, mobile; capabilities; engine build (relaxed SIMD or SIMD128); level
+  and file options; the settings JSON; the plan's and the result's counts;
+  input formats as `TIFF-16bit-Deflate (ZIP)×N` (only the format and
+  compression names the core reports, else `other`); error codes with counts
+  (only the known codes of the core and the app, including `internal` and
+  `unknown`, never messages, which can name files; anything
+  else becomes `other`); sizes in MB, median megapixels and median stage timings.
+  Never file or folder names, paths, error messages, metadata values
+  (camera, lens, dates, places, profile names) or image content (unit
+  tested).
+- **Desktop preview**: on macOS only, in builds with a site, under the
+  summary of a batch that converted at least one photo with no failures
+  (never on errors, a cancel, in the plan or mid-batch), a quiet card: "**Make this part of your Lightroom workflow.**
+  We're exploring PixelPareto for Mac, with native performance, direct
+  export from Lightroom Classic and background processing. Planned as a
+  one-time purchase of $29; this browser app stays free." (for editors
+  other than Lightroom Classic, Lightroom (cloud) included: "Make this part of your
+  editor's export." and "watched export folders" instead of the Lightroom
+  Classic export) with *Tell me
+  more →* (`/desktop/` on the site; following it counts as an answer too) and
+  *No thanks*, which hides it for good (`prefs.desktopNoteDismissed`, a
+  boolean; Reset keeps it) and moves focus to the summary's first action. It says "exploring" and "planned": nothing
+  can be bought.
+- **Phones and tablets** (user agent, or iPadOS's touch "Mac"): instead of
+  the Download mode banner, a note: "PixelPareto is made for a computer."
+  (folders of full-resolution TIFF exports, which phones and tablets cannot
+  choose or write next to, and may not have the memory for; open it on a
+  desktop computer, ideally Chrome or Edge) and a link to the site's blind
+  comparison (`/compare/`), which works there. The app stays usable; its
+  memory budget assumes 2 GB where the device does not say.
+- **Unsupported browsers** (no WebAssembly SIMD, WebAssembly or workers):
+  the error banner says what is missing and what works (Chrome or Edge
+  write into the folder; Firefox and Safari 16.4+ download), with the same
+  comparison link. The footer says "engine unavailable" instead of
+  "engine loading…".
 
 ## Not now
 

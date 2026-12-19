@@ -17,7 +17,7 @@ const EDITORS: readonly { value: Editor; label: string }[] = [
 
 /** What every editor should export (the landing page's one line). */
 export const UNIVERSAL_ADVICE =
-  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and face tags itself.';
+  'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; by default, PixelPareto removes GPS, serial numbers, edit history and face tags itself.';
 
 /** Lightroom Classic export preset shipped next to index.html (web/public). */
 const PRESET_URL = './pixelpareto-tiff.lrtemplate';

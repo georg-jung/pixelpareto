@@ -32,6 +32,26 @@ function gitInfo(): { commit: string; modified: boolean } {
 
 const build = gitInfo();
 
+/**
+ * The product site's origin, only for links the user clicks. Empty (the
+ * default): no site links at all. Set PP_SITE_URL to the site's origin when
+ * building for a deployment that has the site (see docs/deployment.md).
+ */
+const siteOrigin = (process.env.PP_SITE_URL ?? '').replace(/\/+$/, '');
+if (siteOrigin && !isOrigin(siteOrigin)) {
+  throw new Error(`PP_SITE_URL must be an absolute http(s) origin, e.g. https://example.com (got "${siteOrigin}")`);
+}
+
+/** Exactly an http(s) origin: no path, query, fragment or credentials (links append paths to it). */
+function isOrigin(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.origin === v;
+  } catch {
+    return false;
+  }
+}
+
 const serviceWorker: Plugin = {
   name: 'pixelpareto-service-worker',
   apply: 'build',
@@ -63,6 +83,7 @@ export default defineConfig(({ mode }) => ({
     __GIT_MODIFIED__: JSON.stringify(build.modified),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
     __TEST_HOOKS__: JSON.stringify(mode === 'test' || mode === 'development'),
+    __SITE_URL__: JSON.stringify(siteOrigin),
   },
   build: {
     target: 'es2022',

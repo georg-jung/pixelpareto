@@ -283,19 +283,20 @@ export const METADATA_PRESETS: readonly { id: MetadataPresetId; name: string; su
   {
     id: 'personal',
     name: 'Personal library',
-    summary: 'Photography plus serial numbers and people; turns GPS location on.',
+    summary: 'Photography plus serial numbers and people (names and face areas).',
   },
   { id: 'minimal', name: 'Minimal', summary: 'Color profile, creator and copyright only. No capture data.' },
 ];
 
 /**
- * Photography is the default metadata; Personal library adds location,
- * serial numbers and people (names and face areas); Minimal keeps only the ICC profile and creator/copyright
- * (which the core writes even with EXIF, XMP and IPTC off).
+ * Photography is the default metadata; Personal library adds serial numbers
+ * and people (names and face areas); Minimal keeps only the ICC profile and
+ * creator/copyright (which the core writes even with EXIF, XMP and IPTC off).
+ * GPS location is off in all three: only its own switch turns it on.
  */
 export function metadataPreset(id: MetadataPresetId): MetadataSettings {
   const m = defaultMetadata();
-  if (id === 'personal') return { ...m, location: true, serialNumbers: true, people: true };
+  if (id === 'personal') return { ...m, serialNumbers: true, people: true };
   if (id === 'minimal') {
     return {
       icc: true,
@@ -325,8 +326,12 @@ export function detectMetadataPreset(m: MetadataSettings): MetadataPresetId | 'c
   return 'custom';
 }
 
+/**
+ * The preset's switches. GPS is never turned on by a preset, only by its own
+ * switch: Personal library keeps it as it is, Photography and Minimal turn it off.
+ */
 export function applyMetadataPreset(s: Settings, id: MetadataPresetId): Settings {
-  return { ...s, metadata: metadataPreset(id) };
+  return { ...s, metadata: { ...metadataPreset(id), location: id === 'personal' && s.metadata.location } };
 }
 
 // ------------------------------------------------------------ descriptions

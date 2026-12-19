@@ -9,6 +9,9 @@
 import { expect, type Page } from '@playwright/test';
 import { makeTiff, type TiffOptions } from '../support/tiff';
 
+/** The product site origin the test build links to (playwright.config.ts sets PP_SITE_URL). */
+export const TEST_SITE = 'https://site.pixelpareto.test';
+
 export type FileSpec =
   { path: string; tiff: TiffOptions } | { path: string; text: string } | { path: string; base64: string };
 

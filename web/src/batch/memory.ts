@@ -37,10 +37,10 @@ export function estimateJobBytes(pixels: number, measured: boolean, inputBytes =
 /**
  * Memory all workers together may hold: half the device memory, at least
  * 1 GiB. `navigator.deviceMemory` is capped at 8 (GB) and absent outside
- * Chromium; 8 is assumed when it is missing.
+ * Chromium; 8 is assumed when it is missing, 2 on phones and tablets.
  */
-export function memoryBudget(deviceMemoryGb: number | undefined): number {
-  const gb = deviceMemoryGb && deviceMemoryGb > 0 ? deviceMemoryGb : 8;
+export function memoryBudget(deviceMemoryGb: number | undefined, mobile = false): number {
+  const gb = deviceMemoryGb && deviceMemoryGb > 0 ? deviceMemoryGb : mobile ? 2 : 8;
   return Math.max(GIB, 0.5 * gb * GIB);
 }
 

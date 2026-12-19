@@ -74,6 +74,8 @@ export interface Prefs {
   inviteDismissed: boolean;
   /** Only this short choice is stored, never anything about the user's files. */
   editor: Editor;
+  /** "No thanks" on the desktop app preview after a batch: it is not shown again. Only this boolean is stored. */
+  desktopNoteDismissed: boolean;
 }
 
 export const CHROMA_VALUES: readonly Chroma[] = ['auto', '444', '422', '420'];
@@ -160,6 +162,7 @@ export function defaultPrefs(): Prefs {
     sweetSpotPhotos: null,
     inviteDismissed: false,
     editor: 'lightroomClassic',
+    desktopNoteDismissed: false,
   };
 }
 
@@ -265,6 +268,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
         : d.sweetSpotPhotos,
     inviteDismissed: bool(raw.inviteDismissed, d.inviteDismissed),
     editor: oneOf(EDITOR_VALUES, raw.editor, d.editor),
+    desktopNoteDismissed: bool(raw.desktopNoteDismissed, d.desktopNoteDismissed),
   };
 }
 

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { TEST_SITE } from './test/e2e/helpers';
 
 const PORT = 4317;
 
@@ -44,5 +45,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // Site links are built in only with a site origin (empty by default).
+    env: { PP_SITE_URL: TEST_SITE },
   },
 });

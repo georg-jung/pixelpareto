@@ -1,0 +1,31 @@
+name: Bug report
+description: Something went wrong in PixelPareto.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Please don't attach photos, file or folder
+        names, or metadata (camera serials, GPS, names of people). The
+        diagnostics below are enough for most problems.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead (the error text helps; leave out file names).
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: e.g. Chrome 143 on macOS
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        In the app, use "Copy diagnostics…" (footer or the result summary) and
+        paste here. It contains no file or folder names, paths, metadata values
+        or image content; you can read it before copying.
+      render: text

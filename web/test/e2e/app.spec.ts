@@ -228,7 +228,7 @@ test('@layout landing: the editor choice switches the actions, keeps the layout 
   const section = page.getByRole('region', { name: 'Exporting from your editor' });
   await expect(section).toBeVisible();
   await expect(section).toContainText(
-    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; PixelPareto removes GPS, serial numbers, edit history and face tags itself.',
+    'Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all metadata; by default, PixelPareto removes GPS, serial numbers, edit history and face tags itself.',
   );
   const editor = section.getByRole('combobox', { name: 'Your photo editor' });
   await expect(editor).toHaveValue('lightroomClassic');

@@ -2,8 +2,9 @@
 
 import { openDialog } from './dialog';
 import { h } from './dom';
+import { REPO_URL } from './feedback';
+import { feedbackLink, siteLink } from './feedback-view';
 
-export const REPO_URL = 'https://github.com/georg-jung/pixelpareto';
 /** Generated in CI by scripts/third-party-licenses.sh (cargo-about); absent in dev. */
 export const THIRD_PARTY_URL = './third-party-licenses.html';
 
@@ -91,27 +92,49 @@ export function openLicenses(): void {
   });
 }
 
-export function footer(engine: HTMLElement): HTMLElement {
+export interface FooterDeps {
+  engine: HTMLElement;
+  /** The feedback form, prefilled for the current level. */
+  feedbackUrl(): string;
+  /** Show the diagnostics report. */
+  showDiagnostics(): void;
+}
+
+const external = { target: '_blank', rel: 'noopener noreferrer' };
+
+export function footer(deps: FooterDeps): HTMLElement {
+  const { engine } = deps;
   const build = __GIT_COMMIT__
-    ? h(
-        'a',
-        { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer', title: `Built ${__BUILD_DATE__}` },
-        __GIT_COMMIT__.slice(0, 7),
-      )
+    ? h('a', { href: sourceUrl(), ...external, title: `Built ${__BUILD_DATE__}` }, __GIT_COMMIT__.slice(0, 7))
     : h('span', { title: `Built ${__BUILD_DATE__}` }, __GIT_MODIFIED__ ? 'local build (modified)' : 'local build');
   const licensesBtn = h('button', { type: 'button', class: 'linkbtn' }, 'Licenses');
   licensesBtn.addEventListener('click', openLicenses);
+  const diagnosticsBtn = h(
+    'button',
+    { type: 'button', class: 'linkbtn', 'aria-haspopup': 'dialog' },
+    'Copy diagnostics…',
+  );
+  diagnosticsBtn.addEventListener('click', deps.showDiagnostics);
   return h(
     'footer',
     { class: 'footer' },
     h('p', { class: 'privacy' }, 'Everything runs on this device. Your photos never leave it.'),
+    h(
+      'nav',
+      { class: 'footer-links', 'aria-label': 'About and feedback' },
+      h('span', { class: 'beta-tag' }, 'Public beta'),
+      feedbackLink('Feedback (public GitHub issue)', deps.feedbackUrl),
+      diagnosticsBtn,
+      siteLink('/technology/', 'How it works'),
+      siteLink('/privacy/', 'Privacy'),
+    ),
     h(
       'p',
       { class: 'footer-meta mono' },
       h('span', null, `v${__APP_VERSION__}`),
       build,
       engine,
-      h('a', { href: sourceUrl(), target: '_blank', rel: 'noopener noreferrer' }, 'Source code (AGPL-3.0)'),
+      h('a', { href: sourceUrl(), ...external }, 'Source code (AGPL-3.0)'),
       licensesBtn,
       __HAS_LICENSES__ && h('a', { href: THIRD_PARTY_URL, target: '_blank', rel: 'noopener' }, 'Third-party licenses'),
     ),

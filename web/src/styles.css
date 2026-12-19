@@ -178,6 +178,15 @@ code {
   background: var(--surface-3);
 }
 
+/* A link that looks like a button ("Tell me more →"): not the link style. */
+a.btn {
+  text-decoration: none;
+}
+
+a.btn:hover {
+  color: var(--text);
+}
+
 .btn:active:not(:disabled, [aria-disabled="true"]) {
   transform: translate(var(--press), var(--press));
   box-shadow: 0 0 0 var(--sh);
@@ -364,6 +373,14 @@ code {
   background: var(--danger-tint);
 }
 
+.banner p + p {
+  margin-top: 6px;
+}
+
+.banner a {
+  font-weight: 650;
+}
+
 .layout {
   flex: 1;
   display: grid;
@@ -419,6 +436,52 @@ code {
 .footer-meta a:hover,
 .footer-meta .linkbtn:hover {
   color: var(--accent);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.footer-links .linkbtn {
+  color: var(--text);
+}
+
+.footer-links .linkbtn:hover {
+  color: var(--accent);
+}
+
+.beta-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  font: 600 11px / 1.5 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* The diagnostics report: shown read-only before it is copied. */
+.diag-text {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--line-2);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diag-status {
+  flex: 1;
+  align-self: center;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .engine[data-state="ready"]::before {
@@ -780,6 +843,11 @@ code {
 
 .invite strong {
   color: var(--text);
+}
+
+.feedback-line {
+  margin-top: 14px;
+  color: var(--muted);
 }
 
 .bar-row {

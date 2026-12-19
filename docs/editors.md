@@ -36,8 +36,8 @@ Lightroom Classic guide names its own option (Remove Person Info).
 ## Universal advice (landing page)
 
 "Export full-resolution, 16-bit RGB TIFF, preferably sRGB, with all
-metadata; PixelPareto removes GPS, serial numbers, edit history and face
-tags itself." Only what the default settings do (names in keywords stay,
+metadata; by default, PixelPareto removes GPS, serial numbers, edit
+history and face tags itself." Only what the default settings do (names in keywords stay,
 said in the notes). Derived from the
 requirements above, not from any one editor.
 
