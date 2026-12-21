@@ -18,7 +18,8 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    the high-effort preset useful for camera-sized images.
 3. **Adaptive quantization is computed and discarded** in that fallback
    path (legacy trellis with `AqCoupling::OFF`): output is byte-identical
-   with AQ on or off, ~3–5 % of encode time wasted.
+   with AQ on or off, ~3–5 % of encode time wasted natively and ~10–16 % in
+   WASM (V8, x86-64). Skipped on the fork branch described under item 8.
 4. **Legacy AC trellis performance** (`encode/trellis/ac.rs`): per-block
    recomputation of `1/q²` tables and `powf` constants, a second integer
    division pass, no early exit for empty blocks, a dense O(n²) lookback,
@@ -83,3 +84,13 @@ marked otherwise; re-check against the current zenjpeg release before filing.
    its own segments and never emits Extended XMP.
 7. **`sharp_yuv` / gamma-aware downsampling** had no effect on f32 input in
    our tests (not verified in depth).
+8. **Per-block overhead around the vectorized trellis** (2026-12-21,
+   profiled with PixelPareto as the caller on zenjpeg `main`, which already
+   has the SIMD AC trellis of item 4): repeated setup per block in the AC
+   trellis, a scalar DC trellis, a scan over all 63 coefficients per
+   progressive scan, software `fmaf` in the AQ pre-erosion on wasm32, and
+   full setup for blocks whose AC rounds to zero. Fixed on the fork branch
+   `claude/optimistic-turing-eqxybn`; timings are in its pull request.
+   Not worth it: pruning the trellis search. Fewer candidates per
+   coefficient gave no measurable speedup, and a lookback of 8 costs 5–6 %
+   in size at equal SSIMULACRA2 (6 photos, 0.7 MP).
