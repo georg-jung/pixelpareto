@@ -278,37 +278,15 @@ fn push_ycbcr(
     for p in &mut planes {
         p.try_reserve_exact(n)
             .map_err(|_| Error::OutOfMemory("encoder staging buffer".into()))?;
+        p.resize(n, 0.0);
     }
-    let scale = match input.samples {
-        Samples::U16(_) => 255.0 / 65535.0,
-        Samples::U8(_) => 1.0,
-    };
     let mut y = 0;
     while y < h {
         let rows = BAND_ROWS.min(h - y);
         let range = y * w * 3..(y + rows) * w * 3;
-        for p in &mut planes {
-            p.clear();
-        }
-        let [py, pcb, pcr] = &mut planes;
-        let mut push = |r: f32, g: f32, b: f32| {
-            let (r, g, b) = (r * scale, g * scale, b * scale);
-            let luma = KR * r + KG * g + KB * b;
-            py.push(luma - 128.0);
-            pcb.push((b - luma) * (0.5 / (1.0 - KB)));
-            pcr.push((r - luma) * (0.5 / (1.0 - KR)));
-        };
         match input.samples {
-            Samples::U16(v) => v[range]
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .for_each(|p| push(f32::from(p[0]), f32::from(p[1]), f32::from(p[2]))),
-            Samples::U8(v) => v[range]
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .for_each(|p| push(f32::from(p[0]), f32::from(p[1]), f32::from(p[2]))),
+            Samples::U16(v) => to_ycbcr(&v[range], 255.0 / 65535.0, &mut planes),
+            Samples::U8(v) => to_ycbcr(&v[range], 1.0, &mut planes),
         }
         encoder
             .push(
@@ -328,4 +306,64 @@ fn push_ycbcr(
         progress(y as f32 / h as f32);
     }
     Ok(Pending::Planar(encoder))
+}
+
+/// Centered YCbCr of interleaved RGB, into the starts of the planes.
+///
+/// Loops over short chunks of separate channels, because that vectorizes and
+/// one loop from interleaved to planar does not.
+fn to_ycbcr<T: Copy + Into<f32>>(rgb: &[T], scale: f32, planes: &mut [Vec<f32>; 3]) {
+    const N: usize = 64;
+    let [py, pcb, pcr] = planes;
+    let out = py
+        .chunks_mut(N)
+        .zip(pcb.chunks_mut(N))
+        .zip(pcr.chunks_mut(N));
+    let (mut r, mut g, mut b) = ([0f32; N], [0f32; N], [0f32; N]);
+    for (px, ((py, pcb), pcr)) in rgb.chunks(3 * N).zip(out) {
+        let px = px.as_chunks::<3>().0;
+        for (((p, r), g), b) in px.iter().zip(&mut r).zip(&mut g).zip(&mut b) {
+            *r = p[0].into() * scale;
+            *g = p[1].into() * scale;
+            *b = p[2].into() * scale;
+        }
+        let n = px.len();
+        let (py, pcb, pcr) = (&mut py[..n], &mut pcb[..n], &mut pcr[..n]);
+        let (r, g, b) = (&r[..n], &g[..n], &b[..n]);
+        for i in 0..n {
+            let luma = KR * r[i] + KG * g[i] + KB * b[i];
+            py[i] = luma - 128.0;
+            pcb[i] = (b[i] - luma) * (0.5 / (1.0 - KB));
+            pcr[i] = (r[i] - luma) * (0.5 / (1.0 - KR));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunked_ycbcr_matches_the_per_pixel_formula() {
+        let scale = 255.0 / 65535.0;
+        for n in [1, 2, 63, 64, 65, 200] {
+            let rgb: Vec<u16> = (0..n * 3).map(|i| (i * 40_503 % 65_536) as u16).collect();
+            // Longer than the input, like the last band of an image.
+            let mut planes = [(); 3].map(|()| vec![-1.0f32; n + 70]);
+            to_ycbcr(&rgb, scale, &mut planes);
+            for (i, p) in rgb.as_chunks::<3>().0.iter().enumerate() {
+                let [r, g, b] = p.map(|c| f32::from(c) * scale);
+                let luma = KR * r + KG * g + KB * b;
+                let expected = [
+                    luma - 128.0,
+                    (b - luma) * (0.5 / (1.0 - KB)),
+                    (r - luma) * (0.5 / (1.0 - KR)),
+                ];
+                for (plane, e) in planes.iter().zip(expected) {
+                    assert_eq!(plane[i].to_bits(), e.to_bits(), "pixel {i} of {n}");
+                }
+            }
+            assert!(planes.iter().all(|p| p[n..].iter().all(|&v| v == -1.0)));
+        }
+    }
 }
